@@ -19,7 +19,7 @@ import { ResignationRequestsPage } from './pages/admin/ResignationRequestsPage';
 import { SalarySlipsPage } from './pages/admin/SalarySlipsPage';
 import { StaffListPage } from './pages/admin/StaffListPage';
 import { TermsPage } from './pages/admin/TermsPage';
-import { LoginPage } from './pages/LoginPage';
+import { LandingPage } from './pages/LandingPage';
 import { StaffBankDetailsPage } from './pages/staff/StaffBankDetailsPage';
 import { StaffDashboardPage } from './pages/staff/StaffDashboardPage';
 import { StaffHelpPage } from './pages/staff/StaffHelpPage';
@@ -55,7 +55,7 @@ const AppContent: React.FC = () => {
   }
 
   if (!currentUser || !role) {
-    return <LoginPage />;
+    return <LandingPage />;
   }
 
   const isManagement = role === 'SUPER_ADMIN' || role === 'HR';
