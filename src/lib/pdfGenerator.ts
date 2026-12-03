@@ -58,6 +58,26 @@ function pdfCurrency(amount: number): string {
  * fonts have no Devanagari glyphs or shaping, so Sanskrit footers would render
  * broken if drawn with doc.text().
  */
+const SHLOKA_LINES = [
+  'कर्मण्येवाधिकारस्ते मा फलेषु कदाचन।',
+  'मा कर्मफलहेतुर्भूर्मा ते सङ्गोऽस्त्वकर्मणि॥',
+];
+
+/**
+ * Removes the Gita shloka from configured footer text so it is not rendered
+ * twice (once as the fixed bottom-center shloka and once as the footer).
+ */
+function stripShloka(text: string): string {
+  let result = text;
+  for (const line of SHLOKA_LINES) {
+    const pattern = line
+      .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      .replace(/\s+/g, '\\s*');
+    result = result.replace(new RegExp(pattern, 'g'), ' ');
+  }
+  return result.replace(/\s+/g, ' ').trim();
+}
+
 function renderTextImage(
   text: string,
   fontPx: number,
@@ -565,11 +585,7 @@ export function generateSalarySlipPDF(data: SalarySlipPDFData): jsPDF {
 
   // Bhagavad Gita shloka, shaped via canvas so Devanagari renders correctly
   // and stays centered just above the footer.
-  const shlokaLines = [
-    'कर्मण्येवाधिकारस्ते मा फलेषु कदाचन।',
-    'मा कर्मफलहेतुर्भूर्मा ते सङ्गोऽस्त्वकर्मणि॥',
-  ];
-  const shlokaImages = shlokaLines
+  const shlokaImages = SHLOKA_LINES
     .map((line) => renderTextImage(line, 40, contentWidth - 40, '#64748b'))
     .filter(
       (img): img is { dataUrl: string; widthMm: number; heightMm: number } => img !== null
@@ -593,33 +609,38 @@ export function generateSalarySlipPDF(data: SalarySlipPDFData): jsPDF {
     });
   }
 
-  const footerNoteRaw =
-    company.salarySlipFooter || 'Confidential - Strictly for employee reference only. Topclues Solutions.';
-  const footerImage = /[\u0900-\u097F]/.test(footerNoteRaw)
-    ? renderTextImage(footerNoteRaw, 40, contentWidth - 8)
-    : null;
+  const configuredFooter =
+    company.salarySlipFooter?.trim() ||
+    'Confidential - Strictly for employee reference only. Topclues Solutions.';
+  const footerNoteRaw = stripShloka(configuredFooter);
 
-  if (footerImage) {
-    doc.addImage(
-      footerImage.dataUrl,
-      'PNG',
-      pageWidth / 2 - footerImage.widthMm / 2,
-      footerY - footerImage.heightMm / 2,
-      footerImage.widthMm,
-      footerImage.heightMm
-    );
-  } else {
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7);
-    doc.setTextColor(148, 163, 184);
-    const footerLines = doc.splitTextToSize(
-      pdfSafeText(footerNoteRaw),
-      innerWidth - 8
-    ) as string[];
-    const footerStartY = footerY - (footerLines.length - 1) * 3.2;
-    footerLines.forEach((line, idx) => {
-      doc.text(line, pageWidth / 2, footerStartY + idx * 3.2, { align: 'center' });
-    });
+  if (footerNoteRaw) {
+    const footerImage = /[\u0900-\u097F]/.test(footerNoteRaw)
+      ? renderTextImage(footerNoteRaw, 40, contentWidth - 8)
+      : null;
+
+    if (footerImage) {
+      doc.addImage(
+        footerImage.dataUrl,
+        'PNG',
+        pageWidth / 2 - footerImage.widthMm / 2,
+        footerY - footerImage.heightMm / 2,
+        footerImage.widthMm,
+        footerImage.heightMm
+      );
+    } else {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7);
+      doc.setTextColor(148, 163, 184);
+      const footerLines = doc.splitTextToSize(
+        pdfSafeText(footerNoteRaw),
+        innerWidth - 8
+      ) as string[];
+      const footerStartY = footerY - (footerLines.length - 1) * 3.2;
+      footerLines.forEach((line, idx) => {
+        doc.text(line, pageWidth / 2, footerStartY + idx * 3.2, { align: 'center' });
+      });
+    }
   }
 
   return doc;
