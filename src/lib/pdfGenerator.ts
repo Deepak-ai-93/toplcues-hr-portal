@@ -32,6 +32,27 @@ export function getSalarySlipFileName(fullName: string, monthName: string, year:
 }
 
 /**
+ * jsPDF's built-in Helvetica font uses WinAnsi encoding, which has no glyph for
+ * the Indian Rupee sign or several typographic characters. Replace them with
+ * safe equivalents so text never renders as a broken/overlapping glyph.
+ */
+function pdfSafeText(value: string | number | null | undefined): string {
+  return String(value ?? '')
+    .replace(/₹/g, 'Rs. ')
+    .replace(/[–—]/g, '-')
+    .replace(/[“”]/g, '"')
+    .replace(/[‘’]/g, "'")
+    .replace(/[^\x20-\x7E]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Currency formatted for the PDF (no ₹ glyph). */
+function pdfCurrency(amount: number): string {
+  return pdfSafeText(formatIndianCurrency(amount));
+}
+
+/**
  * Rasterizes a line of text with the browser's text shaper. jsPDF's built-in
  * fonts have no Devanagari glyphs or shaping, so Sanskrit footers would render
  * broken if drawn with doc.text().
@@ -108,244 +129,372 @@ export function generateSalarySlipPDF(data: SalarySlipPDFData): jsPDF {
   const pageHeight = 297;
   const margin = 14;
   const contentWidth = pageWidth - margin * 2; // 182mm
+  const innerLeft = margin + 4; // 18mm
+  const innerRight = margin + contentWidth - 4; // 192mm
+  const innerWidth = contentWidth - 8; // 174mm
 
   // Outer border
   doc.setDrawColor(200, 205, 215);
   doc.setLineWidth(0.4);
   doc.rect(margin, margin, contentWidth, pageHeight - margin * 2);
 
-  let y = margin + 8;
+  let y = margin + 9;
 
-  // Header Zone: Company Name & Brand
+  // ---------------------------------------------------------------------------
+  // Header
+  // ---------------------------------------------------------------------------
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(16);
-  doc.setTextColor(15, 23, 42); // slate-900
-  doc.text(company.companyName || 'Topclues Solutions', pageWidth / 2, y, { align: 'center' });
+  doc.setTextColor(15, 23, 42);
+  doc.text(pdfSafeText(company.companyName || 'Topclues Solutions'), pageWidth / 2, y, {
+    align: 'center',
+  });
 
-  y += 5;
+  y += 6;
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
-  doc.setTextColor(100, 116, 139); // slate-500
-  const addressLine = company.registeredAddress || 'Registered Office: Topclues Solutions, India';
-  doc.text(addressLine, pageWidth / 2, y, { align: 'center' });
+  doc.setTextColor(100, 116, 139);
+  const addressLine = pdfSafeText(
+    company.registeredAddress || 'Registered Office: Topclues Solutions, India'
+  );
+  const addressLines = doc.splitTextToSize(addressLine, innerWidth - 8) as string[];
+  addressLines.forEach((line) => {
+    doc.text(line, pageWidth / 2, y, { align: 'center' });
+    y += 4;
+  });
 
-  y += 4;
-  doc.text(`Email: ${company.companyEmail || 'hr@topclues.in'}  |  Phone: ${company.companyPhone || '+91 98765 43210'}`, pageWidth / 2, y, { align: 'center' });
+  const contactLine = pdfSafeText(
+    `Email: ${company.companyEmail || 'hr@topclues.in'}  |  Phone: ${company.companyPhone || '+91 98765 43210'}`
+  );
+  const contactLines = doc.splitTextToSize(contactLine, innerWidth - 8) as string[];
+  contactLines.forEach((line) => {
+    doc.text(line, pageWidth / 2, y, { align: 'center' });
+    y += 4;
+  });
 
-  y += 3;
   doc.setDrawColor(226, 232, 240);
-  doc.line(margin + 4, y, margin + contentWidth - 4, y);
+  doc.line(innerLeft, y, innerRight, y);
 
-  // Title Box
+  // ---------------------------------------------------------------------------
+  // Title
+  // ---------------------------------------------------------------------------
   y += 6;
   doc.setFillColor(248, 250, 252);
-  doc.rect(margin + 4, y - 4, contentWidth - 8, 8, 'F');
+  doc.rect(innerLeft, y, innerWidth, 8, 'F');
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10.5);
   doc.setTextColor(30, 41, 59);
-  doc.text(`PAYSLIP FOR THE MONTH OF ${monthName.toUpperCase()} ${year}`, pageWidth / 2, y + 1.5, { align: 'center' });
+  doc.text(
+    pdfSafeText(`PAYSLIP FOR THE MONTH OF ${monthName.toUpperCase()} ${year}`),
+    pageWidth / 2,
+    y + 5.4,
+    { align: 'center' }
+  );
 
-  // Slip Metadata Strip (Slip No, Version, Gen Date)
-  y += 9;
+  // Slip metadata strip
+  y += 13;
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
   doc.setTextColor(100, 116, 139);
-  doc.text(`Slip No: ${slipNumber}`, margin + 6, y);
-  doc.text(`Version: v${version}`, pageWidth / 2, y, { align: 'center' });
-  doc.text(`Generated: ${formatKolkataDateTime(new Date())}`, margin + contentWidth - 6, y, { align: 'right' });
+  doc.text(pdfSafeText(`Slip No: ${slipNumber}`), innerLeft + 2, y);
+  doc.text(pdfSafeText(`Version: v${version}`), pageWidth / 2, y, { align: 'center' });
+  doc.text(
+    pdfSafeText(`Generated: ${formatKolkataDateTime(new Date())}`),
+    innerRight - 2,
+    y,
+    { align: 'right' }
+  );
 
   y += 4;
-  doc.line(margin + 4, y, margin + contentWidth - 4, y);
+  doc.line(innerLeft, y, innerRight, y);
 
-  // Employee Information Grid (Two columns)
-  y += 5;
-  const col1Left = margin + 6;
-  const col1Val = margin + 48;
-  const col2Left = margin + 98;
-  const col2Val = margin + 140;
+  // ---------------------------------------------------------------------------
+  // Employee information grid
+  // ---------------------------------------------------------------------------
+  y += 6;
+
+  const col1LabelX = innerLeft + 2; // 20
+  const col1ValX = innerLeft + 40; // 58
+  const col2LabelX = innerLeft + 88; // 106
+  const col2ValX = innerLeft + 128; // 146
+  const col1ValMax = col2LabelX - 4 - col1ValX;
+  const col2ValMax = innerRight - col2ValX;
+
+  const fitValue = (value: string, maxWidth: number): string => {
+    let text = pdfSafeText(value);
+    if (doc.getTextWidth(text) <= maxWidth) return text;
+    while (text.length > 1 && doc.getTextWidth(`${text}...`) > maxWidth) {
+      text = text.slice(0, -1);
+    }
+    return `${text.trimEnd()}...`;
+  };
 
   const infoRow = (label1: string, val1: string, label2: string, val2: string) => {
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(100, 116, 139);
     doc.setFontSize(8.5);
-    doc.text(label1, col1Left, y);
-    doc.text(label2, col2Left, y);
+    doc.text(pdfSafeText(label1), col1LabelX, y);
+    doc.text(pdfSafeText(label2), col2LabelX, y);
 
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(15, 23, 42);
-    doc.text(val1, col1Val, y);
-    doc.text(val2, col2Val, y);
-    y += 5;
+    doc.text(fitValue(val1, col1ValMax), col1ValX, y);
+    doc.text(fitValue(val2, col2ValMax), col2ValX, y);
+    y += 5.2;
   };
 
-  infoRow('Employee Code:', record.employeeCode || '-', 'Date of Joining:', formatKolkataDate(record.dateOfJoining));
+  infoRow(
+    'Employee Code:',
+    record.employeeCode || '-',
+    'Date of Joining:',
+    formatKolkataDate(record.dateOfJoining)
+  );
   infoRow('Employee Name:', record.fullName || '-', 'Department:', record.department || '-');
   infoRow('Designation:', record.designation || '-', 'Bank Name:', record.bankName || 'HDFC Bank');
-  infoRow('Bank Account:', record.accountNumberMasked || 'XXXXXX1234', 'IFSC Code:', record.ifsc || 'HDFC0001234');
-  infoRow('Payroll Days:', String(record.payrollDays), 'Monthly Salary:', formatIndianCurrency(record.monthlySalary));
+  infoRow(
+    'Bank Account:',
+    record.accountNumberMasked || 'XXXXXX1234',
+    'IFSC Code:',
+    record.ifsc || 'HDFC0001234'
+  );
+  infoRow(
+    'Payroll Days:',
+    String(record.payrollDays),
+    'Monthly Salary:',
+    pdfCurrency(record.monthlySalary)
+  );
 
-  y += 2;
-  doc.line(margin + 4, y, margin + contentWidth - 4, y);
+  y += 1;
+  doc.line(innerLeft, y, innerRight, y);
 
-  // Table Headers: Earnings vs Deductions
-  y += 5;
-  const tableW = contentWidth - 8;
-  const halfW = tableW / 2;
+  // ---------------------------------------------------------------------------
+  // Earnings / Deductions table
+  // ---------------------------------------------------------------------------
+  y += 6;
 
-  // Earnings Header
+  const tableW = innerWidth; // 174
+  const halfW = tableW / 2; // 87
+  const leftBoxX = innerLeft; // 18
+  const rightBoxX = innerLeft + halfW + 2; // 107
+  const leftLabelX = innerLeft + 2; // 20
+  const rightLabelX = innerLeft + halfW + 6; // 111
+  const leftAmountRight = innerLeft + halfW - 4; // 97
+  const rightAmountRight = innerRight - 2; // 190
+  const amountReserve = 24;
+  const leftLabelW = leftAmountRight - amountReserve - leftLabelX;
+  const rightLabelW = rightAmountRight - amountReserve - rightLabelX;
+
+  // Headers
   doc.setFillColor(241, 245, 249);
-  doc.rect(margin + 4, y - 4, halfW - 2, 7, 'F');
+  doc.rect(leftBoxX, y - 1, halfW - 2, 8, 'F');
+  doc.rect(rightBoxX, y - 1, halfW - 2, 8, 'F');
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
   doc.setTextColor(15, 23, 42);
-  doc.text('EARNINGS / ADDITIONS', margin + 6, y + 0.5);
-  doc.text('AMOUNT (INR)', margin + halfW - 4, y + 0.5, { align: 'right' });
+  doc.text('EARNINGS / ADDITIONS', leftLabelX, y + 4.2);
+  doc.text('AMOUNT (INR)', leftAmountRight, y + 4.2, { align: 'right' });
+  doc.text('DEDUCTIONS', rightLabelX, y + 4.2);
+  doc.text('AMOUNT (INR)', rightAmountRight, y + 4.2, { align: 'right' });
 
-  // Deductions Header
-  doc.setFillColor(241, 245, 249);
-  doc.rect(margin + 4 + halfW + 2, y - 4, halfW - 2, 7, 'F');
-  doc.text('DEDUCTIONS', margin + halfW + 8, y + 0.5);
-  doc.text('AMOUNT (INR)', margin + tableW + 2, y + 0.5, { align: 'right' });
+  y += 10;
 
-  y += 6;
-
-  // Table Data Rows
   const earningsList: [string, number][] = [
     ['Basic Monthly Salary', record.monthlySalary],
-    ['Extra Working Hours (' + (record.extraHours || 0) + ' hrs @ ₹' + extraHoursRate + '/hr)', record.extraHoursPayment],
-    ['Full Holiday Working (' + (record.holidayWorkingDays || 0) + ' days @ ' + holidayMultiplier + 'x)', record.holidayDayPayment],
-    ['Outdoor Duty (' + (record.outdoorWorkingDays || 0) + ' days @ ₹' + outdoorRate + '/day)', record.outdoorPayment],
-    ['Holiday Hourly Duty (' + (record.holidayWorkingHours || 0) + ' hrs @ ₹' + holidayHourlyRate + '/hr)', record.holidayHourlyPayment],
+    [`Extra Working Hours (${record.extraHours || 0} hrs @ Rs. ${extraHoursRate}/hr)`, record.extraHoursPayment],
+    [`Full Holiday Working (${record.holidayWorkingDays || 0} days @ ${holidayMultiplier}x)`, record.holidayDayPayment],
+    [`Outdoor Duty (${record.outdoorWorkingDays || 0} days @ Rs. ${outdoorRate}/day)`, record.outdoorPayment],
+    [`Holiday Hourly Duty (${record.holidayWorkingHours || 0} hrs @ Rs. ${holidayHourlyRate}/hr)`, record.holidayHourlyPayment],
     ['Extra Payment / Allowance', record.extraPayment],
   ];
 
   const deductionsList: [string, number][] = [
-    ['LWP Days (' + (record.lwpDays || 0) + ' days)', record.lwpDeduction],
-    ['Excess CL (' + (record.excessCLDays || 0) + ' days beyond quota)', record.excessCLDeduction],
-    ['Excess EL (' + (record.extraELCount || 0) + ' count @ ' + elMultiplier + 'x)', record.extraELDeduction],
-    ['Late Arrivals (' + (record.lateCount || 0) + ' count, ' + (record.chargeableLateDays || 0) + ' days chg)', record.lateDeduction],
-    ['Extra Break (' + (record.extraBreakHours || 0) + ' hrs @ ₹' + extraBreakRate + '/hr)', record.extraBreakDeduction],
-    ['Early Leave (' + (record.earlyLeaveHours || 0) + ' hrs @ ₹' + earlyLeaveRate + '/hr)', record.earlyLeaveDeduction],
+    [`LWP Days (${record.lwpDays || 0} days)`, record.lwpDeduction],
+    [`Excess CL (${record.excessCLDays || 0} days beyond quota)`, record.excessCLDeduction],
+    [`Excess EL (${record.extraELCount || 0} count @ ${elMultiplier}x)`, record.extraELDeduction],
+    [`Late Arrivals (${record.lateCount || 0} count, ${record.chargeableLateDays || 0} days chg)`, record.lateDeduction],
+    [`Extra Break (${record.extraBreakHours || 0} hrs @ Rs. ${extraBreakRate}/hr)`, record.extraBreakDeduction],
+    [`Early Leave (${record.earlyLeaveHours || 0} hrs @ Rs. ${earlyLeaveRate}/hr)`, record.earlyLeaveDeduction],
   ];
 
   const maxRows = Math.max(earningsList.length, deductionsList.length);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
+  const rowFontSize = 7.5;
+  const lineHeight = 3.7;
+
+  doc.setFontSize(rowFontSize);
 
   for (let i = 0; i < maxRows; i++) {
-    const e = earningsList[i];
-    const d = deductionsList[i];
+    const earning = earningsList[i];
+    const deduction = deductionsList[i];
+
+    const earningLines = earning
+      ? (doc.splitTextToSize(pdfSafeText(earning[0]), leftLabelW) as string[])
+      : [];
+    const deductionLines = deduction
+      ? (doc.splitTextToSize(pdfSafeText(deduction[0]), rightLabelW) as string[])
+      : [];
+    const rowLines = Math.max(earningLines.length, deductionLines.length, 1);
+    const rowHeight = rowLines * lineHeight + 1.4;
 
     if (i % 2 === 1) {
       doc.setFillColor(250, 250, 252);
-      doc.rect(margin + 4, y - 3.5, halfW - 2, 5, 'F');
-      doc.rect(margin + 4 + halfW + 2, y - 3.5, halfW - 2, 5, 'F');
+      doc.rect(leftBoxX, y - 2.8, halfW - 2, rowHeight, 'F');
+      doc.rect(rightBoxX, y - 2.8, halfW - 2, rowHeight, 'F');
     }
 
     doc.setTextColor(51, 65, 85);
 
-    if (e) {
-      doc.text(e[0], margin + 6, y);
-      doc.setFont('helvetica', 'bold');
-      doc.text(formatIndianCurrency(e[1]), margin + halfW - 4, y, { align: 'right' });
+    if (earning) {
       doc.setFont('helvetica', 'normal');
+      earningLines.forEach((line, idx) => {
+        doc.text(line, leftLabelX, y + idx * lineHeight);
+      });
+      doc.setFont('helvetica', 'bold');
+      doc.text(pdfCurrency(earning[1]), leftAmountRight, y, { align: 'right' });
     }
 
-    if (d) {
-      doc.text(d[0], margin + halfW + 8, y);
-      doc.setFont('helvetica', 'bold');
-      doc.text(formatIndianCurrency(d[1]), margin + tableW + 2, y, { align: 'right' });
+    if (deduction) {
       doc.setFont('helvetica', 'normal');
+      deductionLines.forEach((line, idx) => {
+        doc.text(line, rightLabelX, y + idx * lineHeight);
+      });
+      doc.setFont('helvetica', 'bold');
+      doc.text(pdfCurrency(deduction[1]), rightAmountRight, y, { align: 'right' });
     }
 
-    y += 5;
+    y += rowHeight;
   }
 
-  // Totals Sub-strip
+  // Totals
   y += 2;
   doc.setFillColor(241, 245, 249);
-  doc.rect(margin + 4, y - 4, halfW - 2, 6.5, 'F');
-  doc.rect(margin + 4 + halfW + 2, y - 4, halfW - 2, 6.5, 'F');
+  doc.rect(leftBoxX, y - 3, halfW - 2, 7.5, 'F');
+  doc.rect(rightBoxX, y - 3, halfW - 2, 7.5, 'F');
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
   doc.setTextColor(15, 23, 42);
+  doc.text('Gross Earnings:', leftLabelX, y + 2);
+  doc.text(pdfCurrency(record.grossEarnings), leftAmountRight, y + 2, { align: 'right' });
+  doc.text('Total Deductions:', rightLabelX, y + 2);
+  doc.text(pdfCurrency(record.totalDeductions), rightAmountRight, y + 2, { align: 'right' });
 
-  doc.text('Gross Earnings:', margin + 6, y);
-  doc.text(formatIndianCurrency(record.grossEarnings), margin + halfW - 4, y, { align: 'right' });
+  y += 13;
 
-  doc.text('Total Deductions:', margin + halfW + 8, y);
-  doc.text(formatIndianCurrency(record.totalDeductions), margin + tableW + 2, y, { align: 'right' });
-
-  y += 8;
-
-  // NET PAY HIGHLIGHT BOX
-  doc.setFillColor(238, 242, 255); // indigo-50
-  doc.setDrawColor(199, 210, 254); // indigo-200
-  doc.rect(margin + 4, y - 3, contentWidth - 8, 14, 'FD');
+  // ---------------------------------------------------------------------------
+  // Net pay highlight
+  // ---------------------------------------------------------------------------
+  doc.setFillColor(238, 242, 255);
+  doc.setDrawColor(199, 210, 254);
+  doc.rect(innerLeft, y, innerWidth, 15, 'FD');
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10.5);
-  doc.setTextColor(30, 27, 75); // indigo-950
-  doc.text('NET SALARY PAYABLE:', margin + 8, y + 4);
+  doc.setTextColor(30, 27, 75);
+  doc.text('NET SALARY PAYABLE:', innerLeft + 4, y + 9);
 
   doc.setFontSize(13);
-  doc.setTextColor(67, 56, 202); // indigo-700
-  doc.text(formatIndianCurrency(record.netSalary), margin + contentWidth - 8, y + 4, { align: 'right' });
+  doc.setTextColor(67, 56, 202);
+  doc.text(pdfCurrency(record.netSalary), innerRight - 4, y + 9, { align: 'right' });
 
-  y += 15;
+  y += 20;
 
+  // ---------------------------------------------------------------------------
   // Amount in words
+  // ---------------------------------------------------------------------------
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
   doc.setTextColor(71, 85, 105);
-  doc.text('Amount in Words:', margin + 6, y);
+  doc.text('Amount in Words:', innerLeft + 2, y);
+
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(15, 23, 42);
-  const words = amountToIndianWords(record.netSalary);
-  doc.text(words, margin + 36, y);
+  const words = pdfSafeText(amountToIndianWords(record.netSalary));
+  const wordLines = doc.splitTextToSize(words, innerRight - (innerLeft + 32)) as string[];
+  wordLines.forEach((line, idx) => {
+    doc.text(line, innerLeft + 32, y + idx * 4.2);
+  });
 
-  // Attendance and Remarks section
-  y += 7;
+  y += (wordLines.length - 1) * 4.2 + 8;
+
+  // ---------------------------------------------------------------------------
+  // Attendance & remarks
+  // ---------------------------------------------------------------------------
+  doc.setFontSize(8);
+  const attendanceText = pdfSafeText(
+    `CL: ${record.clDays || 0}  |  EL: ${record.elCount || 0}  |  LWP: ${record.lwpDays || 0}  |  Late Count: ${record.lateCount || 0}  |  Extra Breaks: ${record.extraBreakHours || 0}h  |  Early Leave: ${record.earlyLeaveHours || 0}h`
+  );
+  const attendanceLines = doc.splitTextToSize(attendanceText, innerWidth - 8) as string[];
+  const remarksLines = record.remarks
+    ? (doc.splitTextToSize(pdfSafeText(`Remarks: ${record.remarks}`), innerWidth - 8) as string[])
+    : [];
+
+  const attendanceBoxHeight =
+    8 + attendanceLines.length * 3.7 + (remarksLines.length > 0 ? remarksLines.length * 3.7 + 1 : 0);
+
   doc.setFillColor(248, 250, 252);
-  doc.rect(margin + 4, y - 3, contentWidth - 8, 15, 'F');
+  doc.rect(innerLeft, y - 3, innerWidth, attendanceBoxHeight, 'F');
+
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
   doc.setTextColor(71, 85, 105);
-  doc.text('Attendance & Permissions Summary:', margin + 6, y + 1);
-  doc.setFont('helvetica', 'normal');
-  doc.text(
-    `CL: ${record.clDays || 0}  |  EL: ${record.elCount || 0}  |  LWP: ${record.lwpDays || 0}  |  Late Count: ${record.lateCount || 0}  |  Extra Breaks: ${record.extraBreakHours || 0}h  |  Early Leave: ${record.earlyLeaveHours || 0}h`,
-    margin + 6,
-    y + 5.5
-  );
-  if (record.remarks) {
-    doc.text(`Remarks: ${record.remarks}`, margin + 6, y + 10);
-  }
+  doc.text('Attendance & Permissions Summary:', innerLeft + 2, y + 1);
 
-  // Terms and conditions reference
-  y += 20;
+  doc.setFont('helvetica', 'normal');
+  let attendanceY = y + 5.2;
+  attendanceLines.forEach((line) => {
+    doc.text(line, innerLeft + 2, attendanceY);
+    attendanceY += 3.7;
+  });
+  remarksLines.forEach((line) => {
+    doc.text(line, innerLeft + 2, attendanceY);
+    attendanceY += 3.7;
+  });
+
+  y += attendanceBoxHeight + 4;
+
+  // ---------------------------------------------------------------------------
+  // Terms & note
+  // ---------------------------------------------------------------------------
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
   doc.setTextColor(100, 116, 139);
-  const termsText = terms
-    ? `Governed by Topclues Solutions Terms & Conditions v${terms.versionNumber} (Effective: ${terms.effectiveDate}).`
-    : 'Governed by Topclues Solutions Employee & Payroll Policies.';
-  doc.text(termsText, margin + 6, y);
+  const termsText = pdfSafeText(
+    terms
+      ? `Governed by Topclues Solutions Terms & Conditions v${terms.versionNumber} (Effective: ${terms.effectiveDate}).`
+      : 'Governed by Topclues Solutions Employee & Payroll Policies.'
+  );
+  const termsLines = doc.splitTextToSize(termsText, innerWidth - 8) as string[];
+  termsLines.forEach((line, idx) => {
+    doc.text(line, innerLeft + 2, y + idx * 3.6);
+  });
+  y += (termsLines.length - 1) * 3.6 + 4;
 
-  y += 4;
   doc.setFont('helvetica', 'italic');
-  doc.text('Note: This is a computer-generated salary slip and requires no physical signature under company policy.', margin + 6, y);
+  doc.setFontSize(7.2);
+  const noteText = pdfSafeText(
+    'Note: This is a computer-generated salary slip and requires no physical signature under company policy.'
+  );
+  const noteLines = doc.splitTextToSize(noteText, innerWidth - 8) as string[];
+  noteLines.forEach((line, idx) => {
+    doc.text(line, innerLeft + 2, y + idx * 3.4);
+  });
+  y += (noteLines.length - 1) * 3.4;
 
-  // Signatory & Stamp Section
-  y += 18;
-  const signatoryName = company.authorizedSignatoryName || 'Authorized Signatory';
-  const signatoryDesig = company.authorizedSignatoryDesignation || 'Director / HR Manager';
+  // ---------------------------------------------------------------------------
+  // Signatory block (kept above the footer)
+  // ---------------------------------------------------------------------------
+  const signY = Math.max(y + 22, pageHeight - margin - 45); // 238mm default
+  const signatureCenterX = innerRight - 40; // 152mm
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
   doc.setTextColor(100, 116, 139);
-  doc.text('For Topclues Solutions', margin + contentWidth - 45, y - 16, { align: 'center' });
+  doc.text('For Topclues Solutions', signatureCenterX, signY - 16, { align: 'center' });
+
+  const signatoryName = pdfSafeText(company.authorizedSignatoryName || 'Authorized Signatory');
+  const signatoryDesig = pdfSafeText(
+    company.authorizedSignatoryDesignation || 'Director / HR Manager'
+  );
 
   // Uploaded signature image sits directly above the signature line.
   const signatureImage = company.authorizedSignatorySignatureUrl;
@@ -359,8 +508,8 @@ export function generateSalarySlipPDF(data: SalarySlipPDFData): jsPDF {
         doc.addImage(
           signatureImage,
           'PNG',
-          margin + contentWidth - 42.5 - imgW / 2,
-          y - 2 - imgH,
+          signatureCenterX - imgW / 2,
+          signY - 2 - imgH,
           imgW,
           imgH
         );
@@ -370,25 +519,27 @@ export function generateSalarySlipPDF(data: SalarySlipPDFData): jsPDF {
     }
   }
 
-  // Signature line
   doc.setDrawColor(148, 163, 184);
-  doc.line(margin + contentWidth - 70, y, margin + contentWidth - 15, y);
+  doc.line(signatureCenterX - 28, signY, signatureCenterX + 28, signY);
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
   doc.setTextColor(15, 23, 42);
-  doc.text(signatoryName, margin + contentWidth - 42.5, y + 4, { align: 'center' });
+  doc.text(signatoryName, signatureCenterX, signY + 4, { align: 'center' });
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.5);
   doc.setTextColor(100, 116, 139);
-  doc.text(signatoryDesig, margin + contentWidth - 42.5, y + 8, { align: 'center' });
+  doc.text(signatoryDesig, signatureCenterX, signY + 8, { align: 'center' });
 
-  // Footer text
-  const footerY = pageHeight - margin - 4;
-  const footerNote = company.salarySlipFooter || 'Confidential – Strictly for employee reference only. Topclues Solutions.';
-  const footerImage = /[\u0900-\u097F]/.test(footerNote)
-    ? renderTextImage(footerNote, 40, contentWidth - 8)
+  // ---------------------------------------------------------------------------
+  // Footer
+  // ---------------------------------------------------------------------------
+  const footerY = pageHeight - margin - 4; // 279mm
+  const footerNoteRaw =
+    company.salarySlipFooter || 'Confidential - Strictly for employee reference only. Topclues Solutions.';
+  const footerImage = /[\u0900-\u097F]/.test(footerNoteRaw)
+    ? renderTextImage(footerNoteRaw, 40, contentWidth - 8)
     : null;
 
   if (footerImage) {
@@ -404,7 +555,14 @@ export function generateSalarySlipPDF(data: SalarySlipPDFData): jsPDF {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7);
     doc.setTextColor(148, 163, 184);
-    doc.text(footerNote, pageWidth / 2, footerY, { align: 'center' });
+    const footerLines = doc.splitTextToSize(
+      pdfSafeText(footerNoteRaw),
+      innerWidth - 8
+    ) as string[];
+    const footerStartY = footerY - (footerLines.length - 1) * 3.2;
+    footerLines.forEach((line, idx) => {
+      doc.text(line, pageWidth / 2, footerStartY + idx * 3.2, { align: 'center' });
+    });
   }
 
   return doc;
