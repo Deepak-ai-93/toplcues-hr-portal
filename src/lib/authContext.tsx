@@ -11,6 +11,8 @@ import { logAuditEvent } from './auditLogger';
 import { seedInitialDatabaseIfNeeded } from './seedData';
 import { supabase } from './supabase';
 
+export type DemoPersona = 'SUPER_ADMIN' | 'HR' | 'STAFF';
+
 interface AuthContextType {
   currentUser: User | null;
   userProfile: UserProfile | null;
@@ -19,6 +21,7 @@ interface AuthContextType {
   isLoading: boolean;
   unauthorizedMessage: string | null;
   signIn: () => Promise<void>;
+  signInDemo: (persona: DemoPersona) => Promise<void>;
   signOutUser: () => Promise<void>;
   refreshStaffProfile: () => Promise<StaffProfile | null>;
   clearUnauthorizedMessage: () => void;
@@ -30,6 +33,42 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const IS_DEV_PERSONA_ENABLED =
   import.meta.env.DEV && import.meta.env.VITE_ENABLE_DEV_PERSONAS === 'true';
+
+// Demo login is meant ONLY for a separate demo deployment backed by a demo
+// Supabase project with sample data. Never enable these variables on the
+// production project that holds real employee/payroll data.
+export const IS_DEMO_LOGIN_ENABLED =
+  import.meta.env.VITE_ENABLE_DEMO_LOGIN === 'true';
+
+export const DEMO_ACCOUNTS: Record<
+  DemoPersona,
+  { label: string; description: string; email: string; password: string }
+> = {
+  SUPER_ADMIN: {
+    label: 'Super Admin',
+    description: 'Full control of the demo workspace',
+    email:
+      (import.meta.env.VITE_DEMO_SUPER_ADMIN_EMAIL as string | undefined)?.trim() ||
+      'demo.superadmin@topclues.in',
+    password: (import.meta.env.VITE_DEMO_SUPER_ADMIN_PASSWORD as string | undefined) ?? '',
+  },
+  HR: {
+    label: 'HR Manager',
+    description: 'Manage staff, leave and payroll',
+    email:
+      (import.meta.env.VITE_DEMO_HR_EMAIL as string | undefined)?.trim() ||
+      'demo.hr@topclues.in',
+    password: (import.meta.env.VITE_DEMO_HR_PASSWORD as string | undefined) ?? '',
+  },
+  STAFF: {
+    label: 'Staff Employee',
+    description: 'Self-service staff portal',
+    email:
+      (import.meta.env.VITE_DEMO_STAFF_EMAIL as string | undefined)?.trim() ||
+      'demo.staff@topclues.in',
+    password: (import.meta.env.VITE_DEMO_STAFF_PASSWORD as string | undefined) ?? '',
+  },
+};
 
 // Dev persona simulator only. Real roles are resolved by public.my_role() in the database.
 const SIMULATED_SUPER_ADMIN_EMAILS = ['ceo@topclues.in', 'dbagada910@gmail.com'];
@@ -234,6 +273,37 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // where onAuthStateChange picks up the session.
   }
 
+  // Demo sign-in for the isolated demo deployment. Uses a real Supabase
+  // email/password session so RLS and role checks behave exactly like production.
+  async function signInDemo(persona: DemoPersona) {
+    if (!IS_DEMO_LOGIN_ENABLED) {
+      setUnauthorizedMessage('Demo access is not enabled for this deployment.');
+      return;
+    }
+
+    const account = DEMO_ACCOUNTS[persona];
+    if (!account.email || !account.password) {
+      setUnauthorizedMessage(
+        `Demo ${account.label} credentials are not configured. Set the VITE_DEMO_* email and password environment variables.`
+      );
+      return;
+    }
+
+    setIsLoading(true);
+    setUnauthorizedMessage(null);
+
+    const { error } = await supabase.auth.signInWithPassword({
+      email: account.email,
+      password: account.password,
+    });
+
+    if (error) {
+      setUnauthorizedMessage(`Demo sign-in failed: ${error.message}`);
+      setIsLoading(false);
+    }
+    // On success, onAuthStateChange resolves the role from the demo database.
+  }
+
   async function signOutUser() {
     if (currentUser && userProfile) {
       await logAuditEvent({
@@ -280,6 +350,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isLoading,
         unauthorizedMessage,
         signIn,
+        signInDemo,
         signOutUser,
         refreshStaffProfile,
         clearUnauthorizedMessage: () => setUnauthorizedMessage(null),

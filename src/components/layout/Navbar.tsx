@@ -5,7 +5,7 @@
 
 import { Building2, LogOut, Menu, Shield, UserCheck, Users } from 'lucide-react';
 import React from 'react';
-import { IS_DEV_PERSONA_ENABLED, useAuth } from '../../lib/authContext';
+import { IS_DEMO_LOGIN_ENABLED, IS_DEV_PERSONA_ENABLED, useAuth } from '../../lib/authContext';
 
 interface NavbarProps {
   onToggleSidebar?: () => void;
@@ -38,6 +38,11 @@ export const Navbar: React.FC<NavbarProps> = ({ activePeriod, onToggleSidebar })
         <span className="hidden lg:inline-block text-xs text-slate-400 dark:text-slate-500 font-normal">
           Payroll Management
         </span>
+        {IS_DEMO_LOGIN_ENABLED && (
+          <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-800 dark:bg-amber-950 dark:text-amber-200">
+            Demo Mode
+          </span>
+        )}
       </div>
 
       {/* Zone 2: Navigation Status / Role Indicator */}

@@ -7,7 +7,12 @@ import {
   X,
 } from 'lucide-react';
 import React from 'react';
-import { IS_DEV_PERSONA_ENABLED, useAuth } from '../../lib/authContext';
+import {
+  DEMO_ACCOUNTS,
+  IS_DEMO_LOGIN_ENABLED,
+  IS_DEV_PERSONA_ENABLED,
+  useAuth,
+} from '../../lib/authContext';
 
 interface LoginCardProps {
   onClose?: () => void;
@@ -15,8 +20,14 @@ interface LoginCardProps {
 }
 
 export const LoginCard: React.FC<LoginCardProps> = ({ onClose, showBrand = false }) => {
-  const { signIn, isLoading, unauthorizedMessage, clearUnauthorizedMessage, simulatePersona } =
-    useAuth();
+  const {
+    signIn,
+    signInDemo,
+    isLoading,
+    unauthorizedMessage,
+    clearUnauthorizedMessage,
+    simulatePersona,
+  } = useAuth();
 
   return (
     <div className="relative w-full rounded-2xl border border-slate-200/80 bg-white/95 p-6 shadow-2xl shadow-slate-900/10 backdrop-blur-xl sm:p-8">
@@ -93,6 +104,81 @@ export const LoginCard: React.FC<LoginCardProps> = ({ onClose, showBrand = false
           <span>{isLoading ? 'Verifying…' : 'Continue with Google'}</span>
         </button>
       </div>
+
+      {IS_DEMO_LOGIN_ENABLED && (
+        <div className="mt-6 border-t border-slate-200 pt-5">
+          <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            Demo Access
+          </div>
+          <p className="mb-3 text-[11px] text-slate-500">
+            Explore the portal with sample data. Choose a role to enter instantly.
+          </p>
+          <div className="space-y-2">
+            <button
+              type="button"
+              disabled={isLoading}
+              onClick={() => signInDemo('SUPER_ADMIN')}
+              className="flex w-full items-center justify-between rounded-lg border border-indigo-200 bg-indigo-50/60 px-3 py-2 text-xs text-indigo-900 transition-colors hover:bg-indigo-100/70 disabled:opacity-50"
+            >
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="h-4 w-4 text-indigo-600" />
+                <div className="text-left">
+                  <div className="font-semibold">{DEMO_ACCOUNTS.SUPER_ADMIN.label}</div>
+                  <div className="text-[11px] text-indigo-600">
+                    {DEMO_ACCOUNTS.SUPER_ADMIN.description}
+                  </div>
+                </div>
+              </div>
+              <span className="rounded bg-indigo-200 px-1.5 py-0.5 font-mono text-[10px] uppercase text-indigo-800">
+                Demo
+              </span>
+            </button>
+
+            <button
+              type="button"
+              disabled={isLoading}
+              onClick={() => signInDemo('HR')}
+              className="flex w-full items-center justify-between rounded-lg border border-blue-200 bg-blue-50/60 px-3 py-2 text-xs text-blue-900 transition-colors hover:bg-blue-100/70 disabled:opacity-50"
+            >
+              <div className="flex items-center gap-2">
+                <Building2 className="h-4 w-4 text-blue-600" />
+                <div className="text-left">
+                  <div className="font-semibold">{DEMO_ACCOUNTS.HR.label}</div>
+                  <div className="text-[11px] text-blue-600">
+                    {DEMO_ACCOUNTS.HR.description}
+                  </div>
+                </div>
+              </div>
+              <span className="rounded bg-blue-200 px-1.5 py-0.5 font-mono text-[10px] uppercase text-blue-800">
+                Demo
+              </span>
+            </button>
+
+            <button
+              type="button"
+              disabled={isLoading}
+              onClick={() => signInDemo('STAFF')}
+              className="flex w-full items-center justify-between rounded-lg border border-emerald-200 bg-emerald-50/60 px-3 py-2 text-xs text-emerald-900 transition-colors hover:bg-emerald-100/70 disabled:opacity-50"
+            >
+              <div className="flex items-center gap-2">
+                <UserCheck className="h-4 w-4 text-emerald-600" />
+                <div className="text-left">
+                  <div className="font-semibold">{DEMO_ACCOUNTS.STAFF.label}</div>
+                  <div className="text-[11px] text-emerald-600">
+                    {DEMO_ACCOUNTS.STAFF.description}
+                  </div>
+                </div>
+              </div>
+              <span className="rounded bg-emerald-200 px-1.5 py-0.5 font-mono text-[10px] uppercase text-emerald-800">
+                Demo
+              </span>
+            </button>
+          </div>
+          <p className="mt-3 text-[10px] text-amber-600">
+            Demo workspace · sample data only. Not connected to live payroll.
+          </p>
+        </div>
+      )}
 
       {IS_DEV_PERSONA_ENABLED && (
         <div className="mt-6 border-t border-slate-200 pt-5">

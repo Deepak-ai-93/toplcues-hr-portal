@@ -122,3 +122,19 @@ npm run build
 3. Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` as environment variables in Vercel.
 4. Add the deployed Vercel domain (and custom domain) to the Supabase redirect URLs.
 5. First sign-in as `ceo@topclues.in` seeds default company settings, payroll rules, and terms only (no demo staff or demo payroll). Add real staff manually or import them from the Excel/CSV page.
+
+### Client demo environment
+
+To let a client explore the portal without touching real payroll, deploy a **separate demo build** pointed at a **separate Supabase project** and enable demo login for that build only:
+
+```env
+VITE_ENABLE_DEMO_LOGIN="true"
+VITE_DEMO_SUPER_ADMIN_EMAIL="demo.superadmin@topclues.in"
+VITE_DEMO_SUPER_ADMIN_PASSWORD="<demo-password>"
+VITE_DEMO_HR_EMAIL="demo.hr@topclues.in"
+VITE_DEMO_HR_PASSWORD="<demo-password>"
+VITE_DEMO_STAFF_EMAIL="demo.staff@topclues.in"
+VITE_DEMO_STAFF_PASSWORD="<demo-password>"
+```
+
+The login page then shows one-click **Demo Access** buttons (Super Admin / HR / Staff) and the navbar shows a **Demo Mode** badge. Full setup, including creating the demo auth users and seeding six sample staff, is in [`supabase/demo/README.md`](supabase/demo/README.md). Never set these variables on the production deployment — without them the demo UI is not rendered.
