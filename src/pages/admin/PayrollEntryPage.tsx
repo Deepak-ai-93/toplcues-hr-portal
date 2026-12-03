@@ -64,6 +64,7 @@ export const PayrollEntryPage: React.FC = () => {
   const [loading, setLoading] = useState<boolean>(true);
   const [saving, setSaving] = useState<boolean>(false);
   const [saveStatus, setSaveStatus] = useState<{ type: 'info' | 'success' | 'error'; text: string } | null>(null);
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState<boolean>(false);
 
   // Breakdown Preview Modal
   const [previewRecord, setPreviewRecord] = useState<PayrollRecord | null>(null);
@@ -225,6 +226,7 @@ export const PayrollEntryPage: React.FC = () => {
       });
 
       setRecords(synchedRecords);
+      setHasUnsavedChanges(false);
     } catch (err) {
       console.error('Error loading payroll data:', err);
     } finally {
@@ -245,6 +247,8 @@ export const PayrollEntryPage: React.FC = () => {
           ? Math.max(0, Math.round(value))
           : Math.max(0, value)
         : value;
+
+    setHasUnsavedChanges(true);
 
     setRecords((prev) =>
       prev.map((r) => {
@@ -380,6 +384,7 @@ export const PayrollEntryPage: React.FC = () => {
         },
       });
 
+      setHasUnsavedChanges(false);
       setSaveStatus({ type: 'success', text: 'Draft saved and updated successfully.' });
       setTimeout(() => setSaveStatus(null), 3000);
     } catch (err) {
@@ -426,6 +431,7 @@ export const PayrollEntryPage: React.FC = () => {
       });
 
       setPeriod((prev) => (prev ? { ...prev, status: 'Finalized' } : null));
+      setHasUnsavedChanges(false);
       setSaveStatus({ type: 'success', text: 'Payroll finalized and locked.' });
       setTimeout(() => setSaveStatus(null), 3000);
     } catch (err) {
@@ -476,7 +482,8 @@ export const PayrollEntryPage: React.FC = () => {
         updatedAt: new Date().toISOString(),
       }))
     );
-    setSaveStatus({ type: 'info', text: 'Recalculated all rows using active payroll rules. Click Save Draft to persist.' });
+    setHasUnsavedChanges(true);
+    setSaveStatus({ type: 'info', text: 'Recalculated all rows using active payroll rules. Click Save & Update to persist.' });
     setTimeout(() => setSaveStatus(null), 3500);
   }
 
@@ -950,6 +957,74 @@ export const PayrollEntryPage: React.FC = () => {
               )}
             </tbody>
           </table>
+        </div>
+
+        {/* Sticky Save & Update Action Bar */}
+        <div className="sticky bottom-0 z-20 flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 border-t border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur">
+          <div className="flex items-center gap-2 text-xs">
+            {isLocked ? (
+              <span className="inline-flex items-center gap-1.5 font-medium text-amber-700 dark:text-amber-300">
+                <Lock className="w-3.5 h-3.5" />
+                Period is {period?.status} and locked.
+              </span>
+            ) : hasUnsavedChanges ? (
+              <span className="inline-flex items-center gap-1.5 font-medium text-amber-700 dark:text-amber-300">
+                <AlertCircle className="w-3.5 h-3.5" />
+                Unsaved changes — click Save & Update to persist.
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 font-medium text-emerald-700 dark:text-emerald-300">
+                <CheckCircle className="w-3.5 h-3.5" />
+                All changes saved.
+              </span>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {!isLocked ? (
+              <>
+                <button
+                  type="button"
+                  onClick={handleRecalculateAll}
+                  disabled={saving || records.length === 0}
+                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 disabled:opacity-50"
+                >
+                  <Calculator className="w-3.5 h-3.5" />
+                  <span>Recalculate</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveDraft}
+                  disabled={saving || !hasUnsavedChanges}
+                  className="flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-sm disabled:opacity-50"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>{saving ? 'Saving...' : 'Save & Update'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleFinalizePayroll}
+                  disabled={saving}
+                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-50"
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>Finalize</span>
+                </button>
+              </>
+            ) : (
+              isSuperAdmin && (
+                <button
+                  type="button"
+                  onClick={handleReopenPayroll}
+                  disabled={saving}
+                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg hover:bg-amber-100 disabled:opacity-50"
+                >
+                  <Unlock className="w-3.5 h-3.5" />
+                  <span>Reopen Payroll</span>
+                </button>
+              )
+            )}
+          </div>
         </div>
       </div>
 
