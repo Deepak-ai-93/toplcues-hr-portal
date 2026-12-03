@@ -159,7 +159,8 @@ Note: The existing behavior lets an HR user who is also a staff member use the s
 
 | Page / tab | Read permission | Action permissions |
 |---|---|---|
-| `dashboard` | `dashboard.view` | - |
+| `dashboard` | `dashboard.view` | Access Control card and header quick action require `roles.view` (Super Admin only by default) |
+| `roles-permissions` (from Dashboard or Settings) | `roles.view` | `roles.manage`, `roles.assign_super_admin` |
 | `staff` | `staff.view` | `staff.create`, `staff.edit`, `staff.deactivate`, `staff.reactivate`, `staff.salary_history.view/manage`, `staff.bank_details.view/reveal`, `staff.bank_change.review`, `staff.resignation.submit_on_behalf` |
 | `payroll` | `payroll.view` | `payroll.period.create`, `payroll.attendance.edit`, `payroll.records.save`, `payroll.calculate`, `payroll.finalize`, `payroll.reopen`, `payroll.export`, `payroll.rate_history.view/manage` |
 | `leave-requests` | `leave.view` | `leave.review`, `leave.update_record` |
@@ -172,6 +173,8 @@ Note: The existing behavior lets an HR user who is also a staff member use the s
 | `audit-logs` | `audit.view` | `audit.export` |
 | `settings` | `settings.view` | `settings.manage`, `settings.logo.manage`, `roles.view`, `roles.manage` |
 | Staff portal (`staff-*`) | `self.*` | owner-only |
+
+Dashboard note: the Super Admin "Access Control" card and quick action are entry points to `roles-permissions`. They must be hidden unless the user has `roles.view`. HR and Staff never see them by default.
 
 ---
 

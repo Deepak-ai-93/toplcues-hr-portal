@@ -297,10 +297,15 @@ Important: `has_permission()` must be used in RPCs too, not only in table polici
 4. Sidebar:
    - Filter nav items by `item.permission`.
    - Remove cosmetic `adminOnly`; use real permissions.
-5. Action buttons:
+5. Dashboard entry point:
+   - Add a Super Admin-only "Access Control" card and a header quick action on `DashboardPage`.
+   - Show role count, assigned users, custom role count, and the latest role/permission change.
+   - The CTA opens the same Roles & Permissions screen as Company Settings.
+   - Hide the card and quick action from HR and Staff.
+6. Action buttons:
    - Hide or disable with a tooltip when the user lacks the permission.
    - Always keep the DB check; UI is convenience only.
-6. Staff portal:
+7. Staff portal:
    - Keep separate self-service routes, still guarded by role `STAFF`.
 
 Suggested tab -> permission map:
@@ -319,12 +324,19 @@ Suggested tab -> permission map:
 | `terms` | `terms.view` |
 | `audit-logs` | `audit.view` |
 | `settings` | `settings.view` |
+| `roles-permissions` (from Dashboard or Settings) | `roles.view` |
 
 ---
 
 ## 10. Super Admin role management UI
 
-Add a "Roles & Permissions" page (or a section in Company Settings):
+Add one "Roles & Permissions" screen reachable from two places:
+
+- Dashboard: a Super Admin-only "Access Control" card plus a header quick action next to "Manage Payroll Inputs".
+- Company Settings: a "Roles & Permissions" section/tab.
+- Both entry points open the same screen; permissions are enforced server-side.
+
+Screen contents:
 
 - Role list: built-in and custom, with user counts.
 - Create custom role: name, key (auto-generated), description, copy-from template.
@@ -381,6 +393,8 @@ Add a "Roles & Permissions" page (or a section in Company Settings):
 ### Phase 4 - Super Admin UI
 
 - Roles & Permissions screen with matrix, assignment, and effective preview.
+- Dashboard "Access Control" card and header quick action, both Super Admin only.
+- Company Settings entry point to the same screen.
 - Audit events for all changes.
 - Confirmation dialogs for sensitive grants.
 
@@ -396,6 +410,8 @@ Add a "Roles & Permissions" page (or a section in Company Settings):
 ## 13. Test plan / acceptance criteria
 
 - SUPER_ADMIN can access every page and action.
+- SUPER_ADMIN can open Roles & Permissions from both the Dashboard and Company Settings.
+- HR and Staff do not see the Dashboard "Access Control" card or quick action.
 - HR cannot access Audit Logs unless `audit.view` is granted.
 - HR cannot open Settings in edit mode unless `settings.manage` is granted.
 - HR cannot reveal bank details or export payout files by default.
@@ -428,6 +444,7 @@ Add a "Roles & Permissions" page (or a section in Company Settings):
 - `src/lib/api.ts` - data access and role APIs.
 - `src/types/index.ts` - `UserRole`, `UserRoleEntry`.
 - `src/pages/admin/CompanySettingsPage.tsx` - current role management UI.
+- `src/pages/admin/DashboardPage.tsx` - add the Super Admin Access Control card and quick action.
 - `src/pages/admin/StaffListPage.tsx` - unused `isSuperAdmin` gate.
 - `src/pages/admin/PayrollEntryPage.tsx` - reopen guard.
 - `src/pages/admin/ResignationRequestsPage.tsx` - two-stage approval.
