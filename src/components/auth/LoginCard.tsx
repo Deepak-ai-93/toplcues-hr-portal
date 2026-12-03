@@ -7,7 +7,7 @@ import {
   X,
 } from 'lucide-react';
 import React from 'react';
-import { useAuth } from '../../lib/authContext';
+import { IS_DEV_PERSONA_ENABLED, useAuth } from '../../lib/authContext';
 
 interface LoginCardProps {
   onClose?: () => void;
@@ -94,7 +94,8 @@ export const LoginCard: React.FC<LoginCardProps> = ({ onClose, showBrand = false
         </button>
       </div>
 
-      <div className="mt-6 border-t border-slate-200 pt-5">
+      {IS_DEV_PERSONA_ENABLED && (
+        <div className="mt-6 border-t border-slate-200 pt-5">
         <div className="mb-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
           One-Click Persona Testing
         </div>
@@ -163,7 +164,8 @@ export const LoginCard: React.FC<LoginCardProps> = ({ onClose, showBrand = false
             </span>
           </button>
         </div>
-      </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -14,15 +14,16 @@ import {
   ShieldAlert
 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
-import { PayrollRecord } from '../../types';
-import { listPayrollRecords } from '../../lib/api';
+import { PayrollPeriod, PayrollRecord } from '../../types';
+import { listPayrollPeriods, listPayrollRecords } from '../../lib/api';
 import { logAuditEvent } from '../../lib/auditLogger';
 import { formatIndianCurrency } from '../../lib/payrollCalculator';
 import { useAuth } from '../../lib/authContext';
 
 export const ReportsPage: React.FC = () => {
   const { userProfile, role } = useAuth();
-  const [periodId, setPeriodId] = useState<string>('2026-07');
+  const [periods, setPeriods] = useState<PayrollPeriod[]>([]);
+  const [periodId, setPeriodId] = useState<string>('');
   const [records, setRecords] = useState<PayrollRecord[]>([]);
   const [activeReport, setActiveReport] = useState<string>('SUMMARY');
   const [loading, setLoading] = useState<boolean>(true);
@@ -32,7 +33,20 @@ export const ReportsPage: React.FC = () => {
   const [bankExportReason, setBankExportReason] = useState<string>('');
 
   useEffect(() => {
-    loadReportData(periodId);
+    listPayrollPeriods()
+      .then((loaded) => {
+        setPeriods(loaded);
+        if (loaded.length > 0) {
+          setPeriodId((prev) => prev || loaded[0].id);
+        } else {
+          setLoading(false);
+        }
+      })
+      .catch(() => setLoading(false));
+  }, []);
+
+  useEffect(() => {
+    if (periodId) loadReportData(periodId);
   }, [periodId]);
 
   async function loadReportData(pId: string) {
@@ -138,9 +152,15 @@ export const ReportsPage: React.FC = () => {
             onChange={(e) => setPeriodId(e.target.value)}
             className="text-xs px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-medium"
           >
-            <option value="2026-07">July 2026</option>
-            <option value="2026-08">August 2026</option>
-            <option value="2026-09">September 2026</option>
+            {periods.length === 0 ? (
+              <option value="">No periods available</option>
+            ) : (
+              periods.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.month} {p.year}
+                </option>
+              ))
+            )}
           </select>
 
           <button

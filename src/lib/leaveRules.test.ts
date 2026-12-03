@@ -3,7 +3,9 @@ import test from 'node:test';
 import { LeaveRequest, PayrollRuleConfig } from '../types';
 import {
   countInclusiveDays,
+  isNextDayAfterCutoff,
   monthOf,
+  NEXT_DAY_CUTOFF_BANNER,
   summarizeLeaveBalance,
   validateLeaveDraft,
 } from './leaveRules';
@@ -111,4 +113,69 @@ test('allows LWP without a balance cap and rejects cross-month ranges', () => {
     []
   );
   assert.ok(crossMonth.some((error) => error.includes('same calendar month')));
+});
+
+test('7 PM next-day EL-only rule: allows CL before 19:00 IST, restricts at/after 19:00 IST', () => {
+  // 2026-11-10 18:59 IST === 2026-11-10 13:29 UTC
+  const beforeCutoff = new Date('2026-11-10T13:29:00Z');
+  assert.equal(
+    isNextDayAfterCutoff('2026-11-11', { timeZone: 'Asia/Kolkata', cutoffTime: '19:00', enabled: true, now: beforeCutoff }),
+    false
+  );
+  assert.deepEqual(
+    validateLeaveDraft(
+      { leaveType: 'CL', startDate: '2026-11-11', endDate: '2026-11-11', reason: 'Family function' },
+      rules,
+      [],
+      { timeZone: 'Asia/Kolkata', cutoffTime: '19:00', enabled: true, now: beforeCutoff }
+    ),
+    []
+  );
+
+  // 2026-11-10 19:00 IST === 2026-11-10 13:30 UTC
+  const exactCutoff = new Date('2026-11-10T13:30:00Z');
+  assert.equal(
+    isNextDayAfterCutoff('2026-11-11', { timeZone: 'Asia/Kolkata', cutoffTime: '19:00', enabled: true, now: exactCutoff }),
+    true
+  );
+
+  // 2026-11-10 21:30 IST === 2026-11-10 16:00 UTC
+  const afterCutoff = new Date('2026-11-10T16:00:00Z');
+  const clBlocked = validateLeaveDraft(
+    { leaveType: 'CL', startDate: '2026-11-11', endDate: '2026-11-11', reason: 'Personal' },
+    rules,
+    [],
+    { timeZone: 'Asia/Kolkata', cutoffTime: '19:00', enabled: true, now: afterCutoff }
+  );
+  assert.ok(clBlocked.includes(NEXT_DAY_CUTOFF_BANNER));
+
+  // EL is allowed after 19:00 for next-day when reason is provided
+  assert.deepEqual(
+    validateLeaveDraft(
+      { leaveType: 'EL', startDate: '2026-11-11', endDate: '2026-11-11', reason: 'Medical emergency' },
+      rules,
+      [],
+      { timeZone: 'Asia/Kolkata', cutoffTime: '19:00', enabled: true, now: afterCutoff }
+    ),
+    []
+  );
+
+  // 2+ days ahead after 19:00 is not restricted
+  assert.equal(
+    isNextDayAfterCutoff('2026-11-12', { timeZone: 'Asia/Kolkata', cutoffTime: '19:00', enabled: true, now: afterCutoff }),
+    false
+  );
+});
+
+test('7 PM next-day rule handles UTC vs Asia/Kolkata midnight rollover', () => {
+  // 2026-11-10 19:00 UTC === 2026-11-11 00:30 IST (already Nov 11 in IST, so Nov 12 is next day, not Nov 11)
+  const istPastMidnight = new Date('2026-11-10T19:00:00Z');
+  assert.equal(
+    isNextDayAfterCutoff('2026-11-11', { timeZone: 'Asia/Kolkata', cutoffTime: '19:00', enabled: true, now: istPastMidnight }),
+    false
+  );
+  assert.equal(
+    isNextDayAfterCutoff('2026-11-12', { timeZone: 'Asia/Kolkata', cutoffTime: '19:00', enabled: true, now: istPastMidnight }),
+    false
+  );
 });

@@ -11,71 +11,143 @@ import {
   FileCheck,
   FileText,
   Mail,
+  RefreshCw,
   ShieldCheck,
   TrendingDown,
   TrendingUp,
   UserCheck
 } from 'lucide-react';
-import React, { useEffect, useState } from 'react';
-import { CompanySettings, PayrollRecord, PayrollRuleConfig, TermsVersion } from '../../types';
-import { getCompanySettings, getPayrollRecord, getPayrollRules, getTerm } from '../../lib/api';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { CompanySettings, PayrollPeriod, PayrollRecord, PayrollRuleConfig, TermsVersion } from '../../types';
+import {
+  getCompanySettings,
+  getPayrollRecord,
+  getPayrollRules,
+  getTerm,
+  listPayrollPeriods,
+} from '../../lib/api';
 import { generateSalarySlipPDF, getSalarySlipFileName } from '../../lib/pdfGenerator';
-import { DEFAULT_PAYROLL_RULES, formatIndianCurrency, formatKolkataDate, formatKolkataDateTime } from '../../lib/payrollCalculator';
+import {
+  calculatePayroll,
+  DEFAULT_PAYROLL_RULES,
+  formatIndianCurrency,
+  formatKolkataDate,
+  formatKolkataDateTime,
+  getDaysInPeriod,
+} from '../../lib/payrollCalculator';
 import { useAuth } from '../../lib/authContext';
 
 export const StaffDashboardPage: React.FC = () => {
-  const { staffProfile, userProfile } = useAuth();
+  const { staffProfile, userProfile, refreshStaffProfile } = useAuth();
+  const [periods, setPeriods] = useState<PayrollPeriod[]>([]);
+  const [selectedPeriodId, setSelectedPeriodId] = useState<string>('');
   const [latestRecord, setLatestRecord] = useState<PayrollRecord | null>(null);
   const [company, setCompanySettings] = useState<CompanySettings | null>(null);
   const [terms, setTerms] = useState<TermsVersion | null>(null);
   const [rules, setRules] = useState<PayrollRuleConfig>(DEFAULT_PAYROLL_RULES);
   const [loading, setLoading] = useState<boolean>(true);
+  const isFetchingRef = useRef<boolean>(false);
 
-  const activePeriodId = '2026-07';
-
-  useEffect(() => {
-    loadStaffPortalData();
-  }, [staffProfile]);
-
-  async function loadStaffPortalData() {
+  const loadStaffPortalData = useCallback(async () => {
+    if (isFetchingRef.current) return;
+    isFetchingRef.current = true;
     setLoading(true);
     try {
-      const company = await getCompanySettings();
-      if (company) setCompanySettings(company);
+      const [loadedCompany, termsVersion, loadedRules, loadedPeriods, freshStaff] = await Promise.all([
+        getCompanySettings(),
+        getTerm('terms-v1.0'),
+        getPayrollRules(DEFAULT_PAYROLL_RULES.id),
+        listPayrollPeriods(),
+        staffProfile?.id ? refreshStaffProfile() : Promise.resolve(null),
+      ]);
 
-      const termsVersion = await getTerm('terms-v1.0');
+      const activeStaff = freshStaff ?? staffProfile;
+      if (loadedCompany) setCompanySettings(loadedCompany);
       if (termsVersion) setTerms(termsVersion);
+      const effectiveRules = loadedRules ?? DEFAULT_PAYROLL_RULES;
+      setRules(effectiveRules);
+      setPeriods(loadedPeriods);
 
-      const loadedRules = (await getPayrollRules(DEFAULT_PAYROLL_RULES.id)) ?? DEFAULT_PAYROLL_RULES;
-      setRules(loadedRules);
+      const targetPeriodId =
+        selectedPeriodId && loadedPeriods.some((p) => p.id === selectedPeriodId)
+          ? selectedPeriodId
+          : loadedPeriods[0]?.id || selectedPeriodId || '2026-07';
 
-      if (staffProfile) {
+      if (targetPeriodId !== selectedPeriodId) {
+        setSelectedPeriodId(targetPeriodId);
+      }
+
+      const targetPeriod = loadedPeriods.find((p) => p.id === targetPeriodId);
+
+      if (activeStaff) {
         // Read the caller's own payroll record (enforced by RLS)
-        const record = await getPayrollRecord(activePeriodId, staffProfile.id);
-        if (record) setLatestRecord(record);
+        const record = await getPayrollRecord(targetPeriodId, activeStaff.id);
+        if (record) {
+          const isMutable =
+            !targetPeriod || targetPeriod.status === 'Draft' || targetPeriod.status === 'Calculated';
+          if (isMutable) {
+            const days = targetPeriod?.daysInMonth || record.payrollDays || getDaysInPeriod(targetPeriodId);
+            const calc = calculatePayroll(record, days, effectiveRules);
+            setLatestRecord({ ...record, ...calc });
+          } else {
+            setLatestRecord(record);
+          }
+        } else {
+          setLatestRecord(null);
+        }
       }
     } catch (err) {
       console.warn('Error loading staff portal data:', err);
     } finally {
+      isFetchingRef.current = false;
       setLoading(false);
     }
-  }
+  }, [staffProfile?.id, selectedPeriodId]);
+
+  useEffect(() => {
+    void loadStaffPortalData();
+  }, [loadStaffPortalData]);
+
+  useEffect(() => {
+    const handleFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void loadStaffPortalData();
+      }
+    };
+    window.addEventListener('focus', handleFocusOrVisible);
+    document.addEventListener('visibilitychange', handleFocusOrVisible);
+    return () => {
+      window.removeEventListener('focus', handleFocusOrVisible);
+      document.removeEventListener('visibilitychange', handleFocusOrVisible);
+    };
+  }, [loadStaffPortalData]);
+
+  const effectivePeriodId = selectedPeriodId || periods[0]?.id || '2026-07';
+  const activePeriod = periods.find((p) => p.id === effectivePeriodId);
+  const monthNames = [
+    'January', 'February', 'March', 'April', 'May', 'June',
+    'July', 'August', 'September', 'October', 'November', 'December',
+  ];
+  const [yrStr, moStr] = effectivePeriodId.split('-');
+  const displayMonth = activePeriod?.month || monthNames[parseInt(moStr, 10) - 1] || 'July';
+  const displayYear = activePeriod?.year || parseInt(yrStr, 10) || 2026;
+  const displayDays = activePeriod?.daysInMonth || latestRecord?.payrollDays || getDaysInPeriod(effectivePeriodId);
 
   function handleDownloadMySlip() {
     if (!latestRecord || !company) return;
 
     const doc = generateSalarySlipPDF({
       record: latestRecord,
-      monthName: 'July',
-      year: 2026,
+      monthName: displayMonth,
+      year: displayYear,
       company,
       terms: terms || undefined,
-      slipNumber: `TCS-${activePeriodId}-${latestRecord.employeeCode}-v${latestRecord.slipVersion || 1}`,
+      slipNumber: `TCS-${effectivePeriodId}-${latestRecord.employeeCode}-v${latestRecord.slipVersion || 1}`,
       version: latestRecord.slipVersion || 1,
       rules,
     });
 
-    const fileName = getSalarySlipFileName(latestRecord.fullName, 'July', 2026);
+    const fileName = getSalarySlipFileName(latestRecord.fullName, displayMonth, displayYear);
     doc.save(fileName);
   }
 
@@ -84,28 +156,62 @@ export const StaffDashboardPage: React.FC = () => {
       {/* Welcome Banner */}
       <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
               Welcome, {staffProfile?.fullName || userProfile?.displayName}
             </h1>
             <span className="px-2 py-0.5 rounded text-[11px] font-mono bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
               Active Staff
             </span>
+            {activePeriod && (
+              <span className="px-2 py-0.5 rounded text-[11px] font-mono bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
+                Payroll: {activePeriod.status}
+              </span>
+            )}
           </div>
           <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">
             {staffProfile?.employeeCode} · {staffProfile?.department} · {staffProfile?.designation} · Joined {formatKolkataDate(staffProfile?.dateOfJoining || '')}
+            {latestRecord?.updatedAt && (
+              <span className="ml-2 text-slate-400">
+                · Updated {formatKolkataDateTime(latestRecord.updatedAt)}
+              </span>
+            )}
           </div>
         </div>
 
-        {latestRecord && (
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-center">
+          {periods.length > 0 && (
+            <select
+              value={effectivePeriodId}
+              onChange={(e) => setSelectedPeriodId(e.target.value)}
+              className="text-xs px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-medium"
+            >
+              {periods.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.month} {p.year} ({p.daysInMonth} Days)
+                </option>
+              ))}
+            </select>
+          )}
           <button
-            onClick={handleDownloadMySlip}
-            className="flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-900 rounded-lg hover:bg-slate-800 shadow-sm transition-colors whitespace-nowrap self-start sm:self-center"
+            onClick={() => void loadStaffPortalData()}
+            disabled={loading}
+            title="Refresh latest payroll data"
+            className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 disabled:opacity-50"
           >
-            <Download className="w-3.5 h-3.5" />
-            <span>Download July 2026 Salary Slip</span>
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <span>Refresh</span>
           </button>
-        )}
+          {latestRecord && (
+            <button
+              onClick={handleDownloadMySlip}
+              className="flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-900 rounded-lg hover:bg-slate-800 shadow-sm transition-colors whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Download {displayMonth} {displayYear} Salary Slip</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Latest Salary Overview Cards */}
@@ -122,7 +228,7 @@ export const StaffDashboardPage: React.FC = () => {
                 {formatIndianCurrency(latestRecord.netSalary)}
               </div>
               <div className="mt-1 text-[11px] text-indigo-600 dark:text-indigo-400">
-                July 2026 (31 Days)
+                {displayMonth} {displayYear} ({displayDays} Days)
               </div>
             </div>
 
@@ -174,7 +280,7 @@ export const StaffDashboardPage: React.FC = () => {
             {/* Earnings & Deductions Breakdown Card */}
             <div className="bg-white dark:bg-slate-900 p-6 rounded-xl border border-slate-200 dark:border-slate-800 space-y-4">
               <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                Salary Component Breakdown (July 2026)
+                Salary Component Breakdown ({displayMonth} {displayYear})
               </h2>
 
               <div className="space-y-2 text-xs">
@@ -182,22 +288,34 @@ export const StaffDashboardPage: React.FC = () => {
                   <span className="text-slate-600 dark:text-slate-400">Monthly Basic</span>
                   <span className="font-semibold tabular-nums">{formatIndianCurrency(latestRecord.monthlySalary)}</span>
                 </div>
+                {latestRecord.extraPayment > 0 && (
+                  <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800 text-emerald-600">
+                    <span>Extra Payment / Allowance</span>
+                    <span className="font-semibold tabular-nums">+{formatIndianCurrency(latestRecord.extraPayment)}</span>
+                  </div>
+                )}
                 {latestRecord.extraHoursPayment > 0 && (
                   <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800 text-emerald-600">
-                    <span>Overtime ({latestRecord.extraHours} hrs @ ₹100/hr)</span>
+                    <span>Overtime ({latestRecord.extraHours} hrs @ ₹{rules.extraHoursRatePerHour}/hr)</span>
                     <span className="font-semibold tabular-nums">+{formatIndianCurrency(latestRecord.extraHoursPayment)}</span>
                   </div>
                 )}
                 {latestRecord.holidayDayPayment > 0 && (
                   <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800 text-emerald-600">
-                    <span>Full Holiday Work ({latestRecord.holidayWorkingDays} days @ 1.5x)</span>
+                    <span>Full Holiday Work ({latestRecord.holidayWorkingDays} days @ {rules.holidayWorkingDayMultiplier}x)</span>
                     <span className="font-semibold tabular-nums">+{formatIndianCurrency(latestRecord.holidayDayPayment)}</span>
                   </div>
                 )}
                 {latestRecord.outdoorPayment > 0 && (
                   <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800 text-emerald-600">
-                    <span>Outdoor Duty Allowance</span>
+                    <span>Outdoor Duty Allowance ({latestRecord.outdoorWorkingDays} days @ ₹{rules.outdoorWorkRatePerDay}/day)</span>
                     <span className="font-semibold tabular-nums">+{formatIndianCurrency(latestRecord.outdoorPayment)}</span>
+                  </div>
+                )}
+                {latestRecord.holidayHourlyPayment > 0 && (
+                  <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800 text-emerald-600">
+                    <span>Holiday Hourly ({latestRecord.holidayWorkingHours} hrs @ ₹{rules.holidayHourlyRate}/hr)</span>
+                    <span className="font-semibold tabular-nums">+{formatIndianCurrency(latestRecord.holidayHourlyPayment)}</span>
                   </div>
                 )}
                 {latestRecord.lwpDeduction > 0 && (
@@ -208,31 +326,31 @@ export const StaffDashboardPage: React.FC = () => {
                 )}
                 {latestRecord.excessCLDeduction > 0 && (
                   <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800 text-amber-600">
-                    <span>Excess Casual Leave</span>
+                    <span>Excess Casual Leave ({latestRecord.excessCLDays} days beyond {rules.clAllowedPerMonth} allowed)</span>
                     <span className="font-semibold tabular-nums">-{formatIndianCurrency(latestRecord.excessCLDeduction)}</span>
                   </div>
                 )}
                 {latestRecord.extraELDeduction > 0 && (
                   <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800 text-amber-600">
-                    <span>Excess Emergency Leave (1.5x)</span>
+                    <span>Excess Emergency Leave ({latestRecord.extraELCount} count @ {rules.excessELMultiplier}x)</span>
                     <span className="font-semibold tabular-nums">-{formatIndianCurrency(latestRecord.extraELDeduction)}</span>
                   </div>
                 )}
                 {latestRecord.lateDeduction > 0 && (
                   <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800 text-amber-600">
-                    <span>Late Arrivals Penalty</span>
+                    <span>Late Arrivals Penalty ({latestRecord.chargeableLateDays} days)</span>
                     <span className="font-semibold tabular-nums">-{formatIndianCurrency(latestRecord.lateDeduction)}</span>
                   </div>
                 )}
                 {latestRecord.extraBreakDeduction > 0 && (
                   <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800 text-amber-600">
-                    <span>Extra Break Duration</span>
+                    <span>Extra Break Duration ({latestRecord.extraBreakHours} hrs @ ₹{rules.extraBreakRatePerHour}/hr)</span>
                     <span className="font-semibold tabular-nums">-{formatIndianCurrency(latestRecord.extraBreakDeduction)}</span>
                   </div>
                 )}
                 {latestRecord.earlyLeaveDeduction > 0 && (
                   <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800 text-amber-600">
-                    <span>Early Departure</span>
+                    <span>Early Departure ({latestRecord.earlyLeaveHours} hrs @ ₹{rules.earlyLeaveRatePerHour}/hr)</span>
                     <span className="font-semibold tabular-nums">-{formatIndianCurrency(latestRecord.earlyLeaveDeduction)}</span>
                   </div>
                 )}
@@ -249,21 +367,35 @@ export const StaffDashboardPage: React.FC = () => {
                 <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-100 dark:border-slate-700">
                   <div className="text-slate-400">Casual Leave (CL)</div>
                   <div className="font-bold text-slate-800 dark:text-slate-200 mt-0.5">
-                    {latestRecord.clDays || 0} / 2 Allowed
+                    {latestRecord.clDays || 0} / {rules.clAllowedPerMonth} Allowed
                   </div>
                 </div>
 
                 <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-100 dark:border-slate-700">
                   <div className="text-slate-400">Emergency Leave (EL)</div>
                   <div className="font-bold text-slate-800 dark:text-slate-200 mt-0.5">
-                    {latestRecord.elCount || 0} / 1 Allowed
+                    {latestRecord.elCount || 0} / {rules.elAllowedWithinCL} Allowed
                   </div>
                 </div>
 
                 <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-100 dark:border-slate-700">
                   <div className="text-slate-400">Late Count (Within 15m)</div>
                   <div className="font-bold text-slate-800 dark:text-slate-200 mt-0.5">
-                    {latestRecord.lateCount || 0} (2 Grace)
+                    {latestRecord.lateCount || 0} ({rules.lateAllowedGrace} Grace)
+                  </div>
+                </div>
+
+                <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-100 dark:border-slate-700">
+                  <div className="text-slate-400">LWP / Early Lv / Extra Brk</div>
+                  <div className="font-bold text-slate-800 dark:text-slate-200 mt-0.5 tabular-nums">
+                    {latestRecord.lwpDays || 0}d · {latestRecord.earlyLeaveHours || 0}h · {latestRecord.extraBreakHours || 0}h
+                  </div>
+                </div>
+
+                <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-100 dark:border-slate-700">
+                  <div className="text-slate-400">OT / Hol Days / Outdoor / Hol Hrs</div>
+                  <div className="font-bold text-slate-800 dark:text-slate-200 mt-0.5 tabular-nums">
+                    {latestRecord.extraHours || 0}h · {latestRecord.holidayWorkingDays || 0}d · {latestRecord.outdoorWorkingDays || 0}d · {latestRecord.holidayWorkingHours || 0}h
                   </div>
                 </div>
 

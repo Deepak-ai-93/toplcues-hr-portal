@@ -177,11 +177,122 @@ export const INITIAL_SEED_STAFF: Omit<StaffProfile, 'createdAt' | 'updatedAt'>[]
     verifiedBy: 'ceo@topclues.in',
     verifiedAt: '2026-04-01T09:00:00Z',
   },
+  {
+    id: 'staff_emp004',
+    employeeCode: 'TCS-104',
+    fullName: 'Raj',
+    googleEmail: 'raj@topclues.in',
+    personalEmail: 'raj.personal@gmail.com',
+    mobile: '+91 98765 43210',
+    department: 'Engineering',
+    designation: 'Software Engineer',
+    reportingManager: 'Rahul Sharma',
+    dateOfJoining: '2024-01-01',
+    employmentType: 'Full-Time',
+    workLocation: 'Bengaluru HQ',
+    monthlySalary: 31000,
+    salaryEffectiveDate: '2024-01-01',
+    status: 'Active',
+    bankName: 'HDFC Bank',
+    accountHolderName: 'Raj',
+    accountNumberMasked: 'XXXXXX5678',
+    ifsc: 'HDFC0001234',
+    branchName: 'Koramangala Branch',
+    accountType: 'Savings',
+    bankVerificationStatus: 'Verified',
+    verifiedBy: 'unicorn@topclues.in',
+    verifiedAt: '2024-01-02T10:00:00Z',
+  },
 ];
 
+export function buildInitialSeedPayrollData(): {
+  period: PayrollPeriod;
+  records: PayrollRecord[];
+} {
+  const julyPeriodId = '2026-07';
+  const records: PayrollRecord[] = [];
+  const now = new Date().toISOString();
+
+  let sumBase = 0;
+  let sumAdd = 0;
+  let sumDed = 0;
+  let sumNet = 0;
+
+  for (const staff of INITIAL_SEED_STAFF) {
+    const isRahul = staff.employeeCode === 'TCS-101';
+    const isAnanya = staff.employeeCode === 'TCS-102';
+    const isRaj = staff.employeeCode === 'TCS-104' || staff.fullName.toLowerCase() === 'raj';
+
+    const inputs = {
+      monthlySalary: staff.monthlySalary,
+      lwpDays: isRaj ? 4 : 0,
+      clDays: isRaj ? 4 : (isRahul ? 1 : 2),
+      elCount: isRaj ? 2 : (isRahul ? 1 : 0),
+      lateCount: isRaj ? 0 : (isRahul ? 3 : 1),
+      extraBreakHours: isRaj ? 0 : (isAnanya ? 1.5 : 0),
+      earlyLeaveHours: isRaj ? 14 : 0,
+      extraPayment: isRaj ? 0 : (isRahul ? 1000 : 0),
+      extraHours: isRaj ? 8 : (isRahul ? 4 : 0),
+      holidayWorkingDays: isRaj ? 1 : 0,
+      outdoorWorkingDays: isRaj ? 0.5 : (isAnanya ? 1 : 0),
+      holidayWorkingHours: isRaj ? 0.5 : 0,
+      remarks: isRaj ? 'July 2026 Regular Operations - Raj' : 'July 2026 Regular Operations',
+    };
+
+    const calc = calculatePayroll(inputs, 31, DEFAULT_PAYROLL_RULES);
+
+    sumBase += inputs.monthlySalary;
+    sumAdd += calc.grossAdditions;
+    sumDed += calc.totalDeductions;
+    sumNet += calc.netSalary;
+
+    records.push({
+      id: staff.id,
+      periodId: julyPeriodId,
+      staffId: staff.id,
+      employeeCode: staff.employeeCode,
+      fullName: staff.fullName,
+      department: staff.department,
+      designation: staff.designation,
+      dateOfJoining: staff.dateOfJoining,
+      bankName: staff.bankName,
+      accountNumberMasked: staff.accountNumberMasked,
+      ifsc: staff.ifsc,
+      ...inputs,
+      ...calc,
+      slipVersion: 1,
+      slipStatus: 'Generated',
+      emailStatus: 'NotSent',
+      termsVersionId: INITIAL_TERMS_V1.id,
+      ruleVersionId: DEFAULT_PAYROLL_RULES.id,
+      updatedAt: now,
+    });
+  }
+
+  const period: PayrollPeriod = {
+    id: julyPeriodId,
+    month: 'July',
+    year: 2026,
+    daysInMonth: 31,
+    status: 'Calculated',
+    ruleVersionId: DEFAULT_PAYROLL_RULES.id,
+    termsVersionId: INITIAL_TERMS_V1.id,
+    totalEmployees: INITIAL_SEED_STAFF.length,
+    totalBaseSalary: sumBase,
+    totalAdditions: sumAdd,
+    totalDeductions: sumDed,
+    totalNetPayout: sumNet,
+    createdBy: 'ceo@topclues.in',
+    createdAt: now,
+  };
+
+  return { period, records };
+}
+
 /**
- * Initializes the database with default company settings, rules, terms, staff and a July 2026 period.
+ * Initializes the database with default company settings, rules, and terms if missing.
  * Must run after a SUPER_ADMIN has signed in — RLS blocks anonymous writes.
+ * Does not seed demo staff or demo payroll records.
  */
 export async function seedInitialDatabaseIfNeeded(): Promise<void> {
   try {
@@ -191,90 +302,6 @@ export async function seedInitialDatabaseIfNeeded(): Promise<void> {
     await saveCompanySettings(DEFAULT_COMPANY_SETTINGS);
     await savePayrollRules(DEFAULT_PAYROLL_RULES);
     await saveTerm(INITIAL_TERMS_V1);
-
-    const now = new Date().toISOString();
-    for (const staff of INITIAL_SEED_STAFF) {
-      await saveStaff({ ...staff, createdAt: now, updatedAt: now });
-    }
-
-    const julyPeriodId = '2026-07';
-    const records: PayrollRecord[] = [];
-
-    let sumBase = 0;
-    let sumAdd = 0;
-    let sumDed = 0;
-    let sumNet = 0;
-
-    for (const staff of INITIAL_SEED_STAFF) {
-      const isRahul = staff.employeeCode === 'TCS-101';
-      const isAnanya = staff.employeeCode === 'TCS-102';
-
-      const inputs = {
-        monthlySalary: staff.monthlySalary,
-        lwpDays: 0,
-        clDays: isRahul ? 1 : 2,
-        elCount: isRahul ? 1 : 0,
-        lateCount: isRahul ? 3 : 1,
-        extraBreakHours: isAnanya ? 1.5 : 0,
-        earlyLeaveHours: 0,
-        extraPayment: isRahul ? 1000 : 0,
-        extraHours: isRahul ? 4 : 0,
-        holidayWorkingDays: 0,
-        outdoorWorkingDays: isAnanya ? 1 : 0,
-        holidayWorkingHours: 0,
-        remarks: 'July 2026 Regular Operations',
-      };
-
-      const calc = calculatePayroll(inputs, 31, DEFAULT_PAYROLL_RULES);
-
-      sumBase += inputs.monthlySalary;
-      sumAdd += calc.grossAdditions;
-      sumDed += calc.totalDeductions;
-      sumNet += calc.netSalary;
-
-      records.push({
-        id: staff.id,
-        periodId: julyPeriodId,
-        staffId: staff.id,
-        employeeCode: staff.employeeCode,
-        fullName: staff.fullName,
-        department: staff.department,
-        designation: staff.designation,
-        dateOfJoining: staff.dateOfJoining,
-        bankName: staff.bankName,
-        accountNumberMasked: staff.accountNumberMasked,
-        ifsc: staff.ifsc,
-        ...inputs,
-        ...calc,
-        slipVersion: 1,
-        slipStatus: 'Generated',
-        emailStatus: 'NotSent',
-        termsVersionId: INITIAL_TERMS_V1.id,
-        ruleVersionId: DEFAULT_PAYROLL_RULES.id,
-        updatedAt: now,
-      });
-    }
-
-    const periodData: PayrollPeriod = {
-      id: julyPeriodId,
-      month: 'July',
-      year: 2026,
-      daysInMonth: 31,
-      status: 'Calculated',
-      ruleVersionId: DEFAULT_PAYROLL_RULES.id,
-      termsVersionId: INITIAL_TERMS_V1.id,
-      totalEmployees: INITIAL_SEED_STAFF.length,
-      totalBaseSalary: sumBase,
-      totalAdditions: sumAdd,
-      totalDeductions: sumDed,
-      totalNetPayout: sumNet,
-      createdBy: 'ceo@topclues.in',
-      createdAt: now,
-    };
-
-    // Period row must exist before its records (foreign key on period_id)
-    await savePayrollPeriod(periodData);
-    await savePayrollRecords(records);
   } catch (error) {
     console.warn('Database seed check completed with note:', error);
   }

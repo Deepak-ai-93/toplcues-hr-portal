@@ -3,21 +3,26 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { CalendarDays, CheckCircle, Clock, Plus, XCircle } from 'lucide-react';
+import { AlertTriangle, CalendarDays, CheckCircle, Clock, Plus, XCircle } from 'lucide-react';
 import React, { useEffect, useMemo, useState } from 'react';
-import { LeaveRequest, LeaveType, PayrollRuleConfig } from '../../types';
-import { applyLeave, cancelLeave, getPayrollRules, listLeaveRequests } from '../../lib/api';
+import { CompanySettings, LeaveRequest, LeaveType, PayrollRuleConfig } from '../../types';
+import { applyLeave, cancelLeave, getCompanySettings, getPayrollRules, listLeaveRequests } from '../../lib/api';
 import { useAuth } from '../../lib/authContext';
 import { DEFAULT_PAYROLL_RULES, formatKolkataDate } from '../../lib/payrollCalculator';
 import {
   countInclusiveDays,
+  DEFAULT_COMPANY_TIMEZONE,
+  DEFAULT_NEXT_DAY_CUTOFF_TIME,
+  getLocalDateAndTime,
+  isNextDayAfterCutoff,
   monthOf,
+  NEXT_DAY_CUTOFF_BANNER,
   summarizeLeaveBalance,
   validateLeaveDraft,
 } from '../../lib/leaveRules';
 
-const today = () => new Date().toISOString().slice(0, 10);
-const currentMonth = () => new Date().toISOString().slice(0, 7);
+const localToday = (tz = DEFAULT_COMPANY_TIMEZONE) => getLocalDateAndTime(new Date(), tz).date;
+const currentMonth = () => localToday().slice(0, 7);
 
 const statusStyles: Record<string, string> = {
   PENDING: 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300',
@@ -30,6 +35,7 @@ export const StaffLeavePage: React.FC = () => {
   const { staffProfile } = useAuth();
   const [requests, setRequests] = useState<LeaveRequest[]>([]);
   const [rules, setRules] = useState<PayrollRuleConfig>(DEFAULT_PAYROLL_RULES);
+  const [companySettings, setCompanySettings] = useState<CompanySettings | null>(null);
   const [month, setMonth] = useState<string>(currentMonth());
   const [loading, setLoading] = useState<boolean>(true);
   const [isApplyOpen, setIsApplyOpen] = useState<boolean>(false);
@@ -38,7 +44,7 @@ export const StaffLeavePage: React.FC = () => {
     startDate: string;
     endDate: string;
     reason: string;
-  }>({ leaveType: 'CL', startDate: today(), endDate: today(), reason: '' });
+  }>({ leaveType: 'CL', startDate: localToday(), endDate: localToday(), reason: '' });
   const [formErrors, setFormErrors] = useState<string[]>([]);
   const [saving, setSaving] = useState<boolean>(false);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
@@ -51,12 +57,14 @@ export const StaffLeavePage: React.FC = () => {
     if (!staffProfile) return;
     setLoading(true);
     try {
-      const [loadedRequests, loadedRules] = await Promise.all([
+      const [loadedRequests, loadedRules, loadedSettings] = await Promise.all([
         listLeaveRequests(staffProfile.id),
         getPayrollRules(DEFAULT_PAYROLL_RULES.id),
+        getCompanySettings(),
       ]);
       setRequests(loadedRequests);
       if (loadedRules) setRules(loadedRules);
+      if (loadedSettings) setCompanySettings(loadedSettings);
     } catch (err) {
       console.warn('Error loading leave:', err);
     } finally {
@@ -75,16 +83,39 @@ export const StaffLeavePage: React.FC = () => {
   }, [requests, month]);
 
   const previewDays = countInclusiveDays(form.startDate, form.endDate);
+  const companyTz = companySettings?.companyTimezone || DEFAULT_COMPANY_TIMEZONE;
+  const cutoffConfig = useMemo(
+    () => ({
+      timeZone: companyTz,
+      cutoffTime: companySettings?.nextDayLeaveCutoffTime || DEFAULT_NEXT_DAY_CUTOFF_TIME,
+      enabled: companySettings?.nextDayElOnlyEnabled ?? true,
+    }),
+    [companyTz, companySettings?.nextDayLeaveCutoffTime, companySettings?.nextDayElOnlyEnabled]
+  );
+  const nextDayRestricted = isNextDayAfterCutoff(form.startDate, cutoffConfig);
+
+  useEffect(() => {
+    if (nextDayRestricted && form.leaveType !== 'EL') {
+      setForm((prev) => ({ ...prev, leaveType: 'EL' }));
+    }
+  }, [nextDayRestricted, form.leaveType]);
 
   function openApply() {
-    setForm({ leaveType: 'CL', startDate: today(), endDate: today(), reason: '' });
+    const start = localToday(companyTz);
+    const restricted = isNextDayAfterCutoff(start, cutoffConfig);
+    setForm({
+      leaveType: restricted ? 'EL' : 'CL',
+      startDate: start,
+      endDate: start,
+      reason: '',
+    });
     setFormErrors([]);
     setIsApplyOpen(true);
   }
 
   async function handleApply(e: React.FormEvent) {
     e.preventDefault();
-    const errors = validateLeaveDraft(form, rules, requests);
+    const errors = validateLeaveDraft(form, rules, requests, cutoffConfig);
     if (errors.length > 0) {
       setFormErrors(errors);
       return;
@@ -267,17 +298,28 @@ export const StaffLeavePage: React.FC = () => {
               </div>
             )}
 
+            {nextDayRestricted && (
+              <div className="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-300 flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                <span>{NEXT_DAY_CUTOFF_BANNER}</span>
+              </div>
+            )}
+
             <form onSubmit={handleApply} className="space-y-3 text-xs">
               <div>
                 <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Leave Type *</label>
                 <select
-                  value={form.leaveType}
+                  value={nextDayRestricted ? 'EL' : form.leaveType}
                   onChange={(e) => setForm({ ...form, leaveType: e.target.value as LeaveType })}
                   className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                 >
-                  <option value="CL">CL — Casual Leave (within CL allowance)</option>
-                  <option value="EL">EL — Permission Leave (within CL allowance)</option>
-                  <option value="LWP">LWP — Leave Without Pay</option>
+                  <option value="CL" disabled={nextDayRestricted}>
+                    CL — Casual Leave (within CL allowance)
+                  </option>
+                  <option value="EL">EL — Emergency Leave (within CL allowance)</option>
+                  <option value="LWP" disabled={nextDayRestricted}>
+                    LWP — Leave Without Pay
+                  </option>
                 </select>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -286,9 +328,18 @@ export const StaffLeavePage: React.FC = () => {
                   <input
                     type="date"
                     required
-                    min={today()}
+                    min={localToday(companyTz)}
                     value={form.startDate}
-                    onChange={(e) => setForm({ ...form, startDate: e.target.value })}
+                    onChange={(e) => {
+                      const nextStart = e.target.value;
+                      const willRestrict = isNextDayAfterCutoff(nextStart, cutoffConfig);
+                      setForm((prev) => ({
+                        ...prev,
+                        startDate: nextStart,
+                        endDate: prev.endDate < nextStart ? nextStart : prev.endDate,
+                        leaveType: willRestrict ? 'EL' : prev.leaveType,
+                      }));
+                    }}
                     className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                   />
                 </div>
@@ -297,7 +348,7 @@ export const StaffLeavePage: React.FC = () => {
                   <input
                     type="date"
                     required
-                    min={form.startDate || today()}
+                    min={form.startDate || localToday(companyTz)}
                     value={form.endDate}
                     onChange={(e) => setForm({ ...form, endDate: e.target.value })}
                     className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100"

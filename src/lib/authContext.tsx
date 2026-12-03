@@ -28,6 +28,9 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+export const IS_DEV_PERSONA_ENABLED =
+  import.meta.env.DEV && import.meta.env.VITE_ENABLE_DEV_PERSONAS === 'true';
+
 // Dev persona simulator only. Real roles are resolved by public.my_role() in the database.
 const SIMULATED_SUPER_ADMIN_EMAILS = ['ceo@topclues.in', 'dbagada910@gmail.com'];
 const SIMULATED_HR_EMAILS = ['unicorn@topclues.in', 'marketing@topclues.in'];
@@ -246,8 +249,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await supabase.auth.signOut();
   }
 
-  // Developer simulation function to test any role in the UI
+  // Developer simulation function to test any role in the UI (disabled unless explicitly enabled in dev)
   async function simulatePersona(personaEmail: string) {
+    if (!IS_DEV_PERSONA_ENABLED) {
+      setUnauthorizedMessage('Please sign in with your verified Google account.');
+      return;
+    }
+
     const mockUser = {
       id: `sim_${personaEmail.replace(/[^a-zA-Z0-9]/g, '_')}`,
       email: personaEmail,

@@ -8,44 +8,99 @@ import {
   CheckCircle,
   Clock,
   Globe,
+  History,
   Lock,
   Mail,
+  Plus,
+  RotateCcw,
   Save,
   Shield,
   Sliders,
   Trash2,
-  Upload
+  Upload,
+  UserPlus
 } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
-import { CompanySettings, PayrollRuleConfig } from '../../types';
-import { getCompanySettings, getPayrollRules, saveCompanySettings, savePayrollRules } from '../../lib/api';
+import {
+  CompanySettings,
+  PayrollRateHistoryEntry,
+  PayrollRuleConfig,
+  UserRoleEntry,
+} from '../../types';
+import {
+  deleteUserRole,
+  getCompanySettings,
+  getPayrollRules,
+  insertPayrollRateHistory,
+  listPayrollRateHistory,
+  listUserRoles,
+  recalculateOpenPayrollPeriods,
+  saveCompanySettings,
+  savePayrollRules,
+  upsertUserRole,
+} from '../../lib/api';
 import { logAuditEvent } from '../../lib/auditLogger';
-import { DEFAULT_PAYROLL_RULES } from '../../lib/payrollCalculator';
+import { DEFAULT_PAYROLL_RULES, formatKolkataDateTime } from '../../lib/payrollCalculator';
 import { DEFAULT_COMPANY_SETTINGS } from '../../lib/seedData';
 import { useAuth } from '../../lib/authContext';
+
+const PNG_MAGIC_BYTES = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+
+async function hasPngMagicBytes(file: File): Promise<boolean> {
+  const header = new Uint8Array(await file.slice(0, 8).arrayBuffer());
+  if (header.length < 8) return false;
+  return PNG_MAGIC_BYTES.every((byte, idx) => header[idx] === byte);
+}
+
+const TRACKED_RULE_KEYS: Array<keyof PayrollRuleConfig> = [
+  'clAllowedPerMonth',
+  'elAllowedWithinCL',
+  'excessELMultiplier',
+  'lateAllowedGrace',
+  'latesPerDeductionBlock',
+  'latePenaltyDaysPerPair',
+  'extraBreakRatePerHour',
+  'earlyLeaveRatePerHour',
+  'extraHoursRatePerHour',
+  'holidayWorkingDayMultiplier',
+  'outdoorWorkRatePerDay',
+  'holidayHourlyRate',
+];
 
 export const CompanySettingsPage: React.FC = () => {
   const { userProfile, role } = useAuth();
   const isSuperAdmin = role === 'SUPER_ADMIN';
 
   const [settings, setSettings] = useState<CompanySettings>(DEFAULT_COMPANY_SETTINGS);
+  const [savedSettings, setSavedSettings] = useState<CompanySettings>(DEFAULT_COMPANY_SETTINGS);
   const [rules, setRules] = useState<PayrollRuleConfig>(DEFAULT_PAYROLL_RULES);
+  const [savedRules, setSavedRules] = useState<PayrollRuleConfig>(DEFAULT_PAYROLL_RULES);
+  const [rateHistory, setRateHistory] = useState<PayrollRateHistoryEntry[]>([]);
+  const [userRoles, setUserRoles] = useState<UserRoleEntry[]>([]);
+  const [newRoleEmail, setNewRoleEmail] = useState('');
+  const [newRoleType, setNewRoleType] = useState<'HR' | 'SUPER_ADMIN'>('HR');
   const [loading, setLoading] = useState<boolean>(true);
   const [saving, setSaving] = useState<boolean>(false);
-  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [statusBanner, setStatusBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const signatureInputRef = useRef<HTMLInputElement>(null);
 
-  function handleSignatureUpload(e: React.ChangeEvent<HTMLInputElement>) {
+  function safeNonNeg(raw: string, min = 0): number {
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) ? Math.max(min, parsed) : min;
+  }
+
+  async function handleSignatureUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
 
-    if (file.type !== 'image/png') {
-      alert('Please upload a PNG image.');
+    const maxBytes = Math.max(64 * 1024, Number(settings.signatureMaxBytes) || 1024 * 1024);
+    if (file.type !== 'image/png' || !(await hasPngMagicBytes(file))) {
+      alert('Invalid file. Please upload a genuine PNG image.');
       return;
     }
-    if (file.size > 1024 * 1024) {
-      alert('Signature PNG must be 1 MB or smaller.');
+    if (file.size > maxBytes) {
+      alert(`Signature PNG must be ${(maxBytes / 1024).toFixed(0)} KB or smaller.`);
       return;
     }
 
@@ -67,16 +122,34 @@ export const CompanySettingsPage: React.FC = () => {
   async function loadSettings() {
     setLoading(true);
     try {
-      const loadedSettings = await getCompanySettings();
-      if (loadedSettings) setSettings(loadedSettings);
-
-      const loadedRules = await getPayrollRules(DEFAULT_PAYROLL_RULES.id);
-      if (loadedRules) setRules(loadedRules);
+      const [loadedSettings, loadedRules, loadedHistory, loadedRoles] = await Promise.all([
+        getCompanySettings(),
+        getPayrollRules(DEFAULT_PAYROLL_RULES.id),
+        listPayrollRateHistory().catch(() => []),
+        listUserRoles().catch(() => []),
+      ]);
+      if (loadedSettings) {
+        setSettings(loadedSettings);
+        setSavedSettings(loadedSettings);
+      }
+      if (loadedRules) {
+        setRules(loadedRules);
+        setSavedRules(loadedRules);
+      }
+      setRateHistory(loadedHistory);
+      setUserRoles(loadedRoles);
     } catch (err) {
       console.warn('Error loading company settings:', err);
     } finally {
       setLoading(false);
     }
+  }
+
+  function handleCancelChanges() {
+    setSettings(savedSettings);
+    setRules(savedRules);
+    setStatusBanner({ type: 'success', text: 'Unsaved changes discarded.' });
+    setTimeout(() => setStatusBanner(null), 3000);
   }
 
   async function handleSaveSettings(e: React.FormEvent) {
@@ -86,28 +159,68 @@ export const CompanySettingsPage: React.FC = () => {
       return;
     }
 
+    const actor = userProfile?.email || 'ceo@topclues.in';
+    const updatedRules: PayrollRuleConfig = {
+      ...rules,
+      clAllowedPerMonth: Math.max(0, Number(rules.clAllowedPerMonth) || 0),
+      elAllowedWithinCL: Math.max(0, Number(rules.elAllowedWithinCL) || 0),
+      excessELMultiplier: Math.max(0, Number(rules.excessELMultiplier) || 0),
+      lateAllowedGrace: Math.max(0, Number(rules.lateAllowedGrace) || 0),
+      latesPerDeductionBlock: Math.max(1, Number(rules.latesPerDeductionBlock) || 1),
+      latePenaltyDaysPerPair: Math.max(0, Number(rules.latePenaltyDaysPerPair) || 0),
+      extraBreakRatePerHour: Math.max(0, Number(rules.extraBreakRatePerHour) || 0),
+      earlyLeaveRatePerHour: Math.max(0, Number(rules.earlyLeaveRatePerHour) || 0),
+      extraHoursRatePerHour: Math.max(0, Number(rules.extraHoursRatePerHour) || 0),
+      holidayWorkingDayMultiplier: Math.max(0, Number(rules.holidayWorkingDayMultiplier) || 0),
+      outdoorWorkRatePerDay: Math.max(0, Number(rules.outdoorWorkRatePerDay) || 0),
+      holidayHourlyRate: Math.max(0, Number(rules.holidayHourlyRate) || 0),
+      updatedBy: actor,
+      updatedAt: new Date().toISOString(),
+    };
+
+    const ruleDiffs = TRACKED_RULE_KEYS.filter(
+      (key) => String(savedRules[key] ?? '') !== String(updatedRules[key] ?? '')
+    ).map((key) => ({
+      settingKey: String(key),
+      previousValue: String(savedRules[key] ?? ''),
+      newValue: String(updatedRules[key] ?? ''),
+      updatedBy: actor,
+    }));
+
+    if (
+      ruleDiffs.length > 0 &&
+      !window.confirm(
+        `You are modifying ${ruleDiffs.length} payroll calculation rule(s). Open Draft/Calculated periods will be recalculated automatically. Continue?`
+      )
+    ) {
+      return;
+    }
+
     setSaving(true);
-    setStatusMsg(null);
+    setStatusBanner(null);
 
     try {
-      const updatedSettings = {
+      const now = new Date().toISOString();
+      const updatedSettings: CompanySettings = {
         ...settings,
-        updatedBy: userProfile?.email || 'ceo@topclues.in',
-        updatedAt: new Date().toISOString(),
-      };
-
-      const updatedRules = {
-        ...rules,
-        updatedBy: userProfile?.email || 'ceo@topclues.in',
-        updatedAt: new Date().toISOString(),
+        updatedBy: actor,
+        updatedAt: now,
       };
 
       await saveCompanySettings(updatedSettings);
       await savePayrollRules(updatedRules);
+      await insertPayrollRateHistory(ruleDiffs);
+      const recalculatedCount = await recalculateOpenPayrollPeriods(updatedRules);
+
+      setSettings(updatedSettings);
+      setSavedSettings(updatedSettings);
+      setRules(updatedRules);
+      setSavedRules(updatedRules);
+      setRateHistory(await listPayrollRateHistory().catch(() => rateHistory));
 
       await logAuditEvent({
         actorUid: userProfile?.uid || 'SUPER_ADMIN',
-        actorEmail: userProfile?.email || 'ceo@topclues.in',
+        actorEmail: actor,
         actorRole: 'SUPER_ADMIN',
         action: 'UPDATE_COMPANY_SETTINGS_AND_RULES',
         entityType: 'SETTINGS',
@@ -115,16 +228,28 @@ export const CompanySettingsPage: React.FC = () => {
         details: {
           companyName: updatedSettings.companyName,
           authorizedSignatory: updatedSettings.authorizedSignatoryName,
+          clAllowedPerMonth: updatedRules.clAllowedPerMonth,
+          elAllowedWithinCL: updatedRules.elAllowedWithinCL,
           earlyLeaveRate: updatedRules.earlyLeaveRatePerHour,
           extraBreakRate: updatedRules.extraBreakRatePerHour,
+          recalculatedOpenPeriods: recalculatedCount,
         },
       });
 
-      setStatusMsg('Company settings and calculation rules successfully saved.');
-      setTimeout(() => setStatusMsg(null), 3000);
+      setStatusBanner({
+        type: 'success',
+        text:
+          recalculatedCount > 0
+            ? `Settings and calculation rules saved. Recalculated ${recalculatedCount} open payroll period(s) and updated staff breakdowns.`
+            : 'Company settings and calculation rules successfully saved.',
+      });
+      setTimeout(() => setStatusBanner(null), 5000);
     } catch (err) {
       console.error('Error saving settings:', err);
-      setStatusMsg('Failed to save settings.');
+      setStatusBanner({
+        type: 'error',
+        text: err instanceof Error ? `Failed to save settings: ${err.message}` : 'Failed to save settings.',
+      });
     } finally {
       setSaving(false);
     }
@@ -150,20 +275,37 @@ export const CompanySettingsPage: React.FC = () => {
         </div>
 
         {isSuperAdmin && (
-          <button
-            onClick={handleSaveSettings}
-            disabled={saving}
-            className="flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-900 rounded-lg hover:bg-slate-800 shadow-sm disabled:opacity-50"
-          >
-            <Save className="w-3.5 h-3.5" />
-            <span>{saving ? 'Saving...' : 'Save Settings & Rates'}</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleCancelChanges}
+              disabled={saving}
+              className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 disabled:opacity-50"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Cancel</span>
+            </button>
+            <button
+              onClick={handleSaveSettings}
+              disabled={saving}
+              className="flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-900 rounded-lg hover:bg-slate-800 shadow-sm disabled:opacity-50"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>{saving ? 'Saving...' : 'Save Settings & Rates'}</span>
+            </button>
+          </div>
         )}
       </div>
 
-      {statusMsg && (
-        <div className="p-3 text-xs rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 flex items-center justify-between">
-          <span>{statusMsg}</span>
+      {statusBanner && (
+        <div
+          className={`p-3 text-xs rounded-lg border flex items-center justify-between ${
+            statusBanner.type === 'error'
+              ? 'bg-red-50 text-red-800 border-red-200 dark:bg-red-950/40 dark:text-red-200 dark:border-red-900'
+              : 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-200 dark:border-emerald-900'
+          }`}
+        >
+          <span>{statusBanner.text}</span>
         </div>
       )}
 
@@ -335,16 +477,29 @@ export const CompanySettingsPage: React.FC = () => {
 
         {/* Calculation Rates & Parameters Card */}
         <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 space-y-4">
-          <div className="flex items-center gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
-            <Sliders className="w-4 h-4 text-emerald-600" />
-            <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-              Configurable Payroll Calculation Rates
-            </h2>
+          <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+            <div className="flex items-center gap-2">
+              <Sliders className="w-4 h-4 text-emerald-600" />
+              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                Configurable Payroll Calculation Rates
+              </h2>
+            </div>
+            {isSuperAdmin && (
+              <button
+                type="button"
+                onClick={handleSaveSettings}
+                disabled={saving}
+                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-xs disabled:opacity-50"
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>{saving ? 'Saving...' : 'Save Rates'}</span>
+              </button>
+            )}
           </div>
 
           <div className="space-y-3 text-xs">
             <div className="p-3 bg-slate-50 dark:bg-slate-800/40 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] text-slate-500">
-              Note: Changes to calculation rates apply to future draft cycles only. Finalized periods retain their immutable snapshot.
+              Note: Saving updates active Draft/Calculated cycles and the Staff Dashboard immediately. Finalized periods retain their immutable snapshot.
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -358,7 +513,7 @@ export const CompanySettingsPage: React.FC = () => {
                   disabled={!isSuperAdmin}
                   value={rules.clAllowedPerMonth}
                   onChange={(e) =>
-                    setRules({ ...rules, clAllowedPerMonth: Number(e.target.value) })
+                    setRules({ ...rules, clAllowedPerMonth: safeNonNeg(e.target.value, 0) })
                   }
                   className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold"
                 />
@@ -374,7 +529,7 @@ export const CompanySettingsPage: React.FC = () => {
                   disabled={!isSuperAdmin}
                   value={rules.elAllowedWithinCL}
                   onChange={(e) =>
-                    setRules({ ...rules, elAllowedWithinCL: Number(e.target.value) })
+                    setRules({ ...rules, elAllowedWithinCL: safeNonNeg(e.target.value, 0) })
                   }
                   className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold"
                 />
@@ -391,7 +546,7 @@ export const CompanySettingsPage: React.FC = () => {
                   disabled={!isSuperAdmin}
                   value={rules.excessELMultiplier}
                   onChange={(e) =>
-                    setRules({ ...rules, excessELMultiplier: Number(e.target.value) })
+                    setRules({ ...rules, excessELMultiplier: safeNonNeg(e.target.value, 0) })
                   }
                   className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold"
                 />
@@ -407,7 +562,7 @@ export const CompanySettingsPage: React.FC = () => {
                   disabled={!isSuperAdmin}
                   value={rules.lateAllowedGrace}
                   onChange={(e) =>
-                    setRules({ ...rules, lateAllowedGrace: Number(e.target.value) })
+                    setRules({ ...rules, lateAllowedGrace: safeNonNeg(e.target.value, 0) })
                   }
                   className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold"
                 />
@@ -423,7 +578,7 @@ export const CompanySettingsPage: React.FC = () => {
                   disabled={!isSuperAdmin}
                   value={rules.latesPerDeductionBlock}
                   onChange={(e) =>
-                    setRules({ ...rules, latesPerDeductionBlock: Number(e.target.value) })
+                    setRules({ ...rules, latesPerDeductionBlock: safeNonNeg(e.target.value, 1) })
                   }
                   className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold"
                 />
@@ -440,7 +595,7 @@ export const CompanySettingsPage: React.FC = () => {
                   disabled={!isSuperAdmin}
                   value={rules.latePenaltyDaysPerPair}
                   onChange={(e) =>
-                    setRules({ ...rules, latePenaltyDaysPerPair: Number(e.target.value) })
+                    setRules({ ...rules, latePenaltyDaysPerPair: safeNonNeg(e.target.value, 0) })
                   }
                   className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold"
                 />
@@ -452,10 +607,11 @@ export const CompanySettingsPage: React.FC = () => {
                 </label>
                 <input
                   type="number"
+                  min="0"
                   disabled={!isSuperAdmin}
                   value={rules.extraBreakRatePerHour}
                   onChange={(e) =>
-                    setRules({ ...rules, extraBreakRatePerHour: Number(e.target.value) })
+                    setRules({ ...rules, extraBreakRatePerHour: safeNonNeg(e.target.value, 0) })
                   }
                   className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold"
                 />
@@ -467,10 +623,11 @@ export const CompanySettingsPage: React.FC = () => {
                 </label>
                 <input
                   type="number"
+                  min="0"
                   disabled={!isSuperAdmin}
                   value={rules.earlyLeaveRatePerHour}
                   onChange={(e) =>
-                    setRules({ ...rules, earlyLeaveRatePerHour: Number(e.target.value) })
+                    setRules({ ...rules, earlyLeaveRatePerHour: safeNonNeg(e.target.value, 0) })
                   }
                   className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold"
                 />
@@ -482,10 +639,11 @@ export const CompanySettingsPage: React.FC = () => {
                 </label>
                 <input
                   type="number"
+                  min="0"
                   disabled={!isSuperAdmin}
                   value={rules.extraHoursRatePerHour}
                   onChange={(e) =>
-                    setRules({ ...rules, extraHoursRatePerHour: Number(e.target.value) })
+                    setRules({ ...rules, extraHoursRatePerHour: safeNonNeg(e.target.value, 0) })
                   }
                   className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold"
                 />
@@ -497,10 +655,11 @@ export const CompanySettingsPage: React.FC = () => {
                 </label>
                 <input
                   type="number"
+                  min="0"
                   disabled={!isSuperAdmin}
                   value={rules.holidayHourlyRate}
                   onChange={(e) =>
-                    setRules({ ...rules, holidayHourlyRate: Number(e.target.value) })
+                    setRules({ ...rules, holidayHourlyRate: safeNonNeg(e.target.value, 0) })
                   }
                   className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold"
                 />
@@ -512,10 +671,11 @@ export const CompanySettingsPage: React.FC = () => {
                 </label>
                 <input
                   type="number"
+                  min="0"
                   disabled={!isSuperAdmin}
                   value={rules.outdoorWorkRatePerDay}
                   onChange={(e) =>
-                    setRules({ ...rules, outdoorWorkRatePerDay: Number(e.target.value) })
+                    setRules({ ...rules, outdoorWorkRatePerDay: safeNonNeg(e.target.value, 0) })
                   }
                   className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold"
                 />
@@ -527,11 +687,12 @@ export const CompanySettingsPage: React.FC = () => {
                 </label>
                 <input
                   type="number"
+                  min="0"
                   step="0.1"
                   disabled={!isSuperAdmin}
                   value={rules.holidayWorkingDayMultiplier}
                   onChange={(e) =>
-                    setRules({ ...rules, holidayWorkingDayMultiplier: Number(e.target.value) })
+                    setRules({ ...rules, holidayWorkingDayMultiplier: safeNonNeg(e.target.value, 0) })
                   }
                   className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold"
                 />
@@ -568,7 +729,224 @@ export const CompanySettingsPage: React.FC = () => {
                   className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                 />
               </div>
+
+              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Company Timezone
+                  </label>
+                  <input
+                    type="text"
+                    disabled={!isSuperAdmin}
+                    value={settings.companyTimezone || 'Asia/Kolkata'}
+                    onChange={(e) =>
+                      setSettings({ ...settings, companyTimezone: e.target.value })
+                    }
+                    className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Next-Day Leave Cutoff (24h)
+                  </label>
+                  <input
+                    type="time"
+                    disabled={!isSuperAdmin}
+                    value={(settings.nextDayLeaveCutoffTime || '19:00').slice(0, 5)}
+                    onChange={(e) =>
+                      setSettings({ ...settings, nextDayLeaveCutoffTime: e.target.value })
+                    }
+                    className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Max Signature PNG (KB)
+                  </label>
+                  <input
+                    type="number"
+                    min="64"
+                    max="5120"
+                    disabled={!isSuperAdmin}
+                    value={Math.round((settings.signatureMaxBytes || 1048576) / 1024)}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        signatureMaxBytes: safeNonNeg(e.target.value, 64) * 1024,
+                      })
+                    }
+                    className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+                <div className="flex items-end pb-1">
+                  <label className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      disabled={!isSuperAdmin}
+                      checked={settings.nextDayElOnlyEnabled ?? true}
+                      onChange={(e) =>
+                        setSettings({ ...settings, nextDayElOnlyEnabled: e.target.checked })
+                      }
+                      className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                    />
+                    <span>Enforce EL-only after 7 PM cutoff</span>
+                  </label>
+                </div>
+              </div>
             </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Role Management & Rate Change History */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 space-y-4">
+          <div className="flex items-center gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+            <UserPlus className="w-4 h-4 text-indigo-600" />
+            <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+              Admin &amp; HR Role Management
+            </h2>
+          </div>
+
+          {isSuperAdmin && (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <input
+                type="email"
+                placeholder="corporate.email@topclues.in"
+                value={newRoleEmail}
+                onChange={(e) => setNewRoleEmail(e.target.value)}
+                className="flex-1 min-w-[180px] px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+              />
+              <select
+                value={newRoleType}
+                onChange={(e) => setNewRoleType(e.target.value as 'HR' | 'SUPER_ADMIN')}
+                className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+              >
+                <option value="HR">HR</option>
+                <option value="SUPER_ADMIN">SUPER_ADMIN</option>
+              </select>
+              <button
+                type="button"
+                onClick={async () => {
+                  const email = newRoleEmail.trim().toLowerCase();
+                  if (!email || !email.includes('@')) return;
+                  await upsertUserRole({
+                    email,
+                    role: newRoleType,
+                    grantedBy: userProfile?.email,
+                  });
+                  await logAuditEvent({
+                    actorUid: userProfile?.uid || 'SUPER_ADMIN',
+                    actorEmail: userProfile?.email || 'ceo@topclues.in',
+                    actorRole: 'SUPER_ADMIN',
+                    action: 'UPSERT_USER_ROLE',
+                    entityType: 'SETTINGS',
+                    entityId: email,
+                    details: { email, role: newRoleType },
+                  });
+                  setNewRoleEmail('');
+                  setUserRoles(await listUserRoles());
+                }}
+                className="flex items-center gap-1 px-3 py-1.5 font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Grant</span>
+              </button>
+            </div>
+          )}
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="text-[11px] text-slate-500 border-b border-slate-100 dark:border-slate-800">
+                <tr>
+                  <th className="py-2 pr-3 font-semibold">Email</th>
+                  <th className="py-2 px-3 font-semibold">Role</th>
+                  <th className="py-2 pl-3 font-semibold text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {userRoles.map((entry) => (
+                  <tr key={entry.email}>
+                    <td className="py-2 pr-3 font-mono text-[11px]">{entry.email}</td>
+                    <td className="py-2 px-3">
+                      <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-slate-100 dark:bg-slate-800">
+                        {entry.role}
+                      </span>
+                    </td>
+                    <td className="py-2 pl-3 text-right">
+                      {isSuperAdmin && entry.email !== userProfile?.email?.toLowerCase() ? (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (!window.confirm(`Remove ${entry.role} access for ${entry.email}?`)) return;
+                            await deleteUserRole(entry.email);
+                            await logAuditEvent({
+                              actorUid: userProfile?.uid || 'SUPER_ADMIN',
+                              actorEmail: userProfile?.email || 'ceo@topclues.in',
+                              actorRole: 'SUPER_ADMIN',
+                              action: 'REMOVE_USER_ROLE',
+                              entityType: 'SETTINGS',
+                              entityId: entry.email,
+                              details: { email: entry.email, removedRole: entry.role },
+                            });
+                            setUserRoles(await listUserRoles());
+                          }}
+                          className="text-red-600 hover:underline text-[11px]"
+                        >
+                          Revoke
+                        </button>
+                      ) : (
+                        <span className="text-[11px] text-slate-400">—</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 space-y-4">
+          <div className="flex items-center gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+            <History className="w-4 h-4 text-emerald-600" />
+            <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+              Configuration &amp; Rate Change History
+            </h2>
+          </div>
+
+          <div className="overflow-x-auto max-h-64 overflow-y-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="text-[11px] text-slate-500 border-b border-slate-100 dark:border-slate-800">
+                <tr>
+                  <th className="py-2 pr-2 font-semibold">Rule</th>
+                  <th className="py-2 px-2 font-semibold">Old → New</th>
+                  <th className="py-2 px-2 font-semibold">By</th>
+                  <th className="py-2 pl-2 font-semibold">When</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {rateHistory.length === 0 ? (
+                  <tr>
+                    <td colSpan={4} className="py-6 text-center text-slate-400">
+                      No rate changes recorded yet.
+                    </td>
+                  </tr>
+                ) : (
+                  rateHistory.map((item) => (
+                    <tr key={item.id}>
+                      <td className="py-2 pr-2 font-mono text-[11px]">{item.settingKey}</td>
+                      <td className="py-2 px-2 font-mono text-[11px]">
+                        {item.previousValue ?? '—'} → <span className="font-semibold text-emerald-600">{item.newValue ?? '—'}</span>
+                      </td>
+                      <td className="py-2 px-2 text-[11px] text-slate-500">{item.updatedBy}</td>
+                      <td className="py-2 pl-2 text-[11px] text-slate-500 whitespace-nowrap">
+                        {formatKolkataDateTime(item.updatedAt)}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
           </div>
         </div>
       </div>

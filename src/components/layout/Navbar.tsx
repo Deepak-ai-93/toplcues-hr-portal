@@ -5,7 +5,7 @@
 
 import { Building2, LogOut, Menu, Shield, UserCheck, Users } from 'lucide-react';
 import React from 'react';
-import { useAuth } from '../../lib/authContext';
+import { IS_DEV_PERSONA_ENABLED, useAuth } from '../../lib/authContext';
 
 interface NavbarProps {
   onToggleSidebar?: () => void;
@@ -64,7 +64,8 @@ export const Navbar: React.FC<NavbarProps> = ({ activePeriod, onToggleSidebar })
 
       {/* Zone 3: Quick Switcher & Logout */}
       <div className="flex items-center gap-3 shrink-0">
-        {/* Test Persona Dropdown for reviewer verification */}
+        {/* Test Persona Dropdown for reviewer verification (dev only) */}
+        {IS_DEV_PERSONA_ENABLED && (
         <div className="hidden lg:flex items-center gap-1 text-xs text-slate-500">
           <span className="mr-1">Test Role:</span>
           <button
@@ -108,6 +109,7 @@ export const Navbar: React.FC<NavbarProps> = ({ activePeriod, onToggleSidebar })
             Unauthorized
           </button>
         </div>
+        )}
 
         <button
           onClick={signOutUser}

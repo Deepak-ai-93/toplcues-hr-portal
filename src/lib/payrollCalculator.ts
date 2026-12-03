@@ -3,7 +3,13 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { PayrollCalculationBreakdown, PayrollInputFields, PayrollRuleConfig } from '../types';
+import {
+  PayrollCalculationBreakdown,
+  PayrollInputFields,
+  PayrollRuleConfig,
+  SalaryHistoryEntry,
+  SalarySegment,
+} from '../types';
 
 /**
  * Standard rounding to 2 decimal places (paise precision)
@@ -38,6 +44,72 @@ export const DEFAULT_PAYROLL_RULES: PayrollRuleConfig = {
   updatedAt: new Date().toISOString(),
 };
 
+function finiteOr(value: unknown, fallback: number): number {
+  const n = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+/**
+ * Computes prorated monthly salary when mid-month salary segments are provided.
+ */
+export function resolveEffectiveMonthlySalary(
+  inputs: Pick<PayrollInputFields, 'monthlySalary' | 'salarySegments'>,
+  safePayrollDays: number
+): number {
+  const segments = inputs.salarySegments;
+  if (!Array.isArray(segments) || segments.length === 0) {
+    return Math.max(0, finiteOr(inputs.monthlySalary, 0));
+  }
+  const valid = segments.filter((seg) => finiteOr(seg.days, 0) > 0);
+  if (valid.length === 0) {
+    return Math.max(0, finiteOr(inputs.monthlySalary, 0));
+  }
+  const weightedSum = valid.reduce(
+    (sum, seg) => sum + Math.max(0, finiteOr(seg.monthlySalary, 0)) * Math.max(0, finiteOr(seg.days, 0)),
+    0
+  );
+  return roundToPaise(weightedSum / safePayrollDays);
+}
+
+/**
+ * Derives day-weighted salary segments for a given YYYY-MM period from salary_history entries.
+ */
+export function buildPeriodSalarySegments(
+  history: SalaryHistoryEntry[],
+  periodId: string,
+  daysInMonth: number,
+  fallbackSalary: number
+): SalarySegment[] {
+  if (!history || history.length === 0) {
+    return [{ monthlySalary: fallbackSalary, days: daysInMonth }];
+  }
+  const monthStart = `${periodId}-01`;
+  const monthEnd = `${periodId}-${String(daysInMonth).padStart(2, '0')}`;
+  const DAY_MS = 86_400_000;
+  const startMs = Date.parse(`${monthStart}T00:00:00Z`);
+  const endMs = Date.parse(`${monthEnd}T00:00:00Z`);
+
+  const sorted = [...history].sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom));
+  const segments: SalarySegment[] = [];
+
+  for (const entry of sorted) {
+    const effFromMs = Date.parse(`${entry.effectiveFrom.slice(0, 10)}T00:00:00Z`);
+    const effToMs = entry.effectiveTo
+      ? Date.parse(`${entry.effectiveTo.slice(0, 10)}T00:00:00Z`)
+      : endMs;
+    const overlapStart = Math.max(startMs, Number.isFinite(effFromMs) ? effFromMs : startMs);
+    const overlapEnd = Math.min(endMs, Number.isFinite(effToMs) ? effToMs : endMs);
+    if (overlapEnd >= overlapStart) {
+      const days = Math.floor((overlapEnd - overlapStart) / DAY_MS) + 1;
+      if (days > 0) {
+        segments.push({ monthlySalary: entry.monthlySalary, days });
+      }
+    }
+  }
+
+  return segments.length > 0 ? segments : [{ monthlySalary: fallbackSalary, days: daysInMonth }];
+}
+
 /**
  * Deterministic payroll calculation service
  */
@@ -46,56 +118,69 @@ export function calculatePayroll(
   payrollDays: number,
   rules: PayrollRuleConfig = DEFAULT_PAYROLL_RULES
 ): PayrollCalculationBreakdown {
-  const monthlySalary = Math.max(0, inputs.monthlySalary || 0);
-  const safePayrollDays = Math.max(1, payrollDays || 30);
+  const clAllowedPerMonth = Math.max(0, finiteOr(rules?.clAllowedPerMonth, DEFAULT_PAYROLL_RULES.clAllowedPerMonth));
+  const elAllowedWithinCL = Math.max(0, finiteOr(rules?.elAllowedWithinCL, DEFAULT_PAYROLL_RULES.elAllowedWithinCL));
+  const excessELMultiplier = Math.max(0, finiteOr(rules?.excessELMultiplier, DEFAULT_PAYROLL_RULES.excessELMultiplier));
+  const lateAllowedGrace = Math.max(0, finiteOr(rules?.lateAllowedGrace, DEFAULT_PAYROLL_RULES.lateAllowedGrace));
+  const latesPerBlock = Math.max(1, finiteOr(rules?.latesPerDeductionBlock, DEFAULT_PAYROLL_RULES.latesPerDeductionBlock));
+  const latePenaltyDaysPerPair = Math.max(0, finiteOr(rules?.latePenaltyDaysPerPair, DEFAULT_PAYROLL_RULES.latePenaltyDaysPerPair));
+  const extraBreakRatePerHour = Math.max(0, finiteOr(rules?.extraBreakRatePerHour, DEFAULT_PAYROLL_RULES.extraBreakRatePerHour));
+  const earlyLeaveRatePerHour = Math.max(0, finiteOr(rules?.earlyLeaveRatePerHour, DEFAULT_PAYROLL_RULES.earlyLeaveRatePerHour));
+  const extraHoursRatePerHour = Math.max(0, finiteOr(rules?.extraHoursRatePerHour, DEFAULT_PAYROLL_RULES.extraHoursRatePerHour));
+  const holidayWorkingDayMultiplier = Math.max(0, finiteOr(rules?.holidayWorkingDayMultiplier, DEFAULT_PAYROLL_RULES.holidayWorkingDayMultiplier));
+  const outdoorWorkRatePerDay = Math.max(0, finiteOr(rules?.outdoorWorkRatePerDay, DEFAULT_PAYROLL_RULES.outdoorWorkRatePerDay));
+  const holidayHourlyRate = Math.max(0, finiteOr(rules?.holidayHourlyRate, DEFAULT_PAYROLL_RULES.holidayHourlyRate));
+
+  const safePayrollDays = Math.max(1, finiteOr(payrollDays, 30));
+  const monthlySalary = resolveEffectiveMonthlySalary(inputs, safePayrollDays);
 
   // Per day salary
   const perDaySalary = roundToPaise(monthlySalary / safePayrollDays);
 
   // LWP deduction
-  const lwpDays = Math.max(0, inputs.lwpDays || 0);
+  const lwpDays = Math.max(0, finiteOr(inputs.lwpDays, 0));
   const lwpDeduction = roundToPaise(perDaySalary * lwpDays);
 
   // CL and EL calculation
-  const clDays = Math.max(0, inputs.clDays || 0);
-  const elCount = Math.max(0, inputs.elCount || 0);
+  const clDays = Math.max(0, finiteOr(inputs.clDays, 0));
+  const elCount = Math.max(0, finiteOr(inputs.elCount, 0));
 
-  // EL is an allowed category within the 2 allowed CL permissions, up to elAllowedWithinCL (1)
-  const allowedELWithinCL = Math.min(elCount, rules.elAllowedWithinCL);
-  const excessCLDays = Math.max(0, clDays + allowedELWithinCL - rules.clAllowedPerMonth);
+  // EL is an allowed category within the allowed CL permissions, up to elAllowedWithinCL
+  const allowedELWithinCL = Math.min(elCount, elAllowedWithinCL);
+  const excessCLDays = Math.max(0, clDays + allowedELWithinCL - clAllowedPerMonth);
   const excessCLDeduction = roundToPaise(perDaySalary * excessCLDays);
 
-  // Extra EL beyond 1 deducts 1.5 days of per-day salary each
-  const extraELCount = Math.max(0, elCount - rules.elAllowedWithinCL);
-  const extraELDeduction = roundToPaise(perDaySalary * extraELCount * rules.excessELMultiplier);
+  // Extra EL beyond allowance deducts excessELMultiplier days of per-day salary each
+  const extraELCount = Math.max(0, elCount - elAllowedWithinCL);
+  const extraELDeduction = roundToPaise(perDaySalary * extraELCount * excessELMultiplier);
 
   // Late calculation: late allowance is forgiven, then every complete block
   // beyond it deducts the configured number of day salaries.
-  const lateCount = Math.max(0, inputs.lateCount || 0);
-  const latesPerBlock = Math.max(1, rules.latesPerDeductionBlock || 2);
-  const chargeableLateDays = Math.floor(Math.max(0, lateCount - rules.lateAllowedGrace) / latesPerBlock) * rules.latePenaltyDaysPerPair;
+  const lateCount = Math.max(0, finiteOr(inputs.lateCount, 0));
+  const chargeableLateDays =
+    Math.floor(Math.max(0, lateCount - lateAllowedGrace) / latesPerBlock) * latePenaltyDaysPerPair;
   const lateDeduction = roundToPaise(perDaySalary * chargeableLateDays);
 
   // Extra break & Early leave
-  const extraBreakHours = Math.max(0, inputs.extraBreakHours || 0);
-  const extraBreakDeduction = roundToPaise(extraBreakHours * rules.extraBreakRatePerHour);
+  const extraBreakHours = Math.max(0, finiteOr(inputs.extraBreakHours, 0));
+  const extraBreakDeduction = roundToPaise(extraBreakHours * extraBreakRatePerHour);
 
-  const earlyLeaveHours = Math.max(0, inputs.earlyLeaveHours || 0);
-  const earlyLeaveDeduction = roundToPaise(earlyLeaveHours * rules.earlyLeaveRatePerHour);
+  const earlyLeaveHours = Math.max(0, finiteOr(inputs.earlyLeaveHours, 0));
+  const earlyLeaveDeduction = roundToPaise(earlyLeaveHours * earlyLeaveRatePerHour);
 
   // Additions
-  const extraPayment = Math.max(0, inputs.extraPayment || 0);
-  const extraHours = Math.max(0, inputs.extraHours || 0);
-  const extraHoursPayment = roundToPaise(extraHours * rules.extraHoursRatePerHour);
+  const extraPayment = Math.max(0, finiteOr(inputs.extraPayment, 0));
+  const extraHours = Math.max(0, finiteOr(inputs.extraHours, 0));
+  const extraHoursPayment = roundToPaise(extraHours * extraHoursRatePerHour);
 
-  const holidayWorkingDays = Math.max(0, inputs.holidayWorkingDays || 0);
-  const holidayDayPayment = roundToPaise(holidayWorkingDays * perDaySalary * rules.holidayWorkingDayMultiplier);
+  const holidayWorkingDays = Math.max(0, finiteOr(inputs.holidayWorkingDays, 0));
+  const holidayDayPayment = roundToPaise(holidayWorkingDays * perDaySalary * holidayWorkingDayMultiplier);
 
-  const outdoorWorkingDays = Math.max(0, inputs.outdoorWorkingDays || 0);
-  const outdoorPayment = roundToPaise(outdoorWorkingDays * rules.outdoorWorkRatePerDay);
+  const outdoorWorkingDays = Math.max(0, finiteOr(inputs.outdoorWorkingDays, 0));
+  const outdoorPayment = roundToPaise(outdoorWorkingDays * outdoorWorkRatePerDay);
 
-  const holidayWorkingHours = Math.max(0, inputs.holidayWorkingHours || 0);
-  const holidayHourlyPayment = roundToPaise(holidayWorkingHours * rules.holidayHourlyRate);
+  const holidayWorkingHours = Math.max(0, finiteOr(inputs.holidayWorkingHours, 0));
+  const holidayHourlyPayment = roundToPaise(holidayWorkingHours * holidayHourlyRate);
 
   const grossAdditions = roundToPaise(
     extraPayment +

@@ -6,6 +6,7 @@
 import React, { useEffect, useState } from 'react';
 import { Navbar } from './components/layout/Navbar';
 import { ActiveTab, Sidebar } from './components/layout/Sidebar';
+import { listPayrollPeriods } from './lib/api';
 import { AuthProvider, useAuth } from './lib/authContext';
 import { AuditLogsPage } from './pages/admin/AuditLogsPage';
 import { CompanySettingsPage } from './pages/admin/CompanySettingsPage';
@@ -33,6 +34,20 @@ const AppContent: React.FC = () => {
   const { currentUser, role, isLoading } = useAuth();
   const [currentTab, setCurrentTab] = useState<ActiveTab>('dashboard');
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const [activePeriodLabel, setActivePeriodLabel] = useState<string>(() =>
+    new Date().toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' })
+  );
+
+  useEffect(() => {
+    if (!currentUser || !role) return;
+    listPayrollPeriods()
+      .then((periods) => {
+        if (periods.length > 0) {
+          setActivePeriodLabel(`${periods[0].month} ${periods[0].year}`);
+        }
+      })
+      .catch(() => undefined);
+  }, [currentUser, role]);
 
   useEffect(() => {
     if (!isSidebarOpen) return;
@@ -122,7 +137,7 @@ const AppContent: React.FC = () => {
   return (
     <div className="min-h-screen flex flex-col bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       <Navbar
-        activePeriod="July 2026"
+        activePeriod={activePeriodLabel}
         onToggleSidebar={() => setIsSidebarOpen((open) => !open)}
       />
       <div className="flex-1 flex overflow-hidden">

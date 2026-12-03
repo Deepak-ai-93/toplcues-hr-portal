@@ -297,3 +297,73 @@ test('Number to Indian words converter', () => {
   assert.equal(amountToIndianWords(125000), 'Rupees One Lakh Twenty-Five Thousand Only');
   assert.equal(amountToIndianWords(0), 'Rupees Zero Only');
 });
+
+test('Raj dummy employee salary calculation (July 2026 - 31 days)', () => {
+  const baseSalary = 31000;
+  const payrollDays = 31; // perDaySalary = 1000
+
+  const res = calculatePayroll({
+    monthlySalary: baseSalary,
+    lwpDays: 4,
+    clDays: 4,
+    elCount: 2,
+    lateCount: 0,
+    extraBreakHours: 0,
+    earlyLeaveHours: 14,
+    extraPayment: 0,
+    extraHours: 8,
+    holidayWorkingDays: 1,
+    outdoorWorkingDays: 0.5,
+    holidayWorkingHours: 0.5,
+  }, payrollDays);
+
+  assert.equal(res.perDaySalary, 1000);
+  assert.equal(res.lwpDeduction, 4000);
+  assert.equal(res.allowedELWithinCL, 1);
+  assert.equal(res.excessCLDays, 3);
+  assert.equal(res.excessCLDeduction, 3000);
+  assert.equal(res.extraELCount, 1);
+  assert.equal(res.extraELDeduction, 1500);
+  assert.equal(res.lateDeduction, 0);
+  assert.equal(res.extraBreakDeduction, 0);
+  assert.equal(res.earlyLeaveDeduction, 700);
+  assert.equal(res.totalDeductions, 9200);
+
+  assert.equal(res.extraHoursPayment, 800);
+  assert.equal(res.holidayDayPayment, 1500);
+  assert.equal(res.outdoorPayment, 250);
+  assert.equal(res.holidayHourlyPayment, 75);
+  assert.equal(res.grossAdditions, 2625);
+  assert.equal(res.grossEarnings, 33625);
+  assert.equal(res.netSalary, 24425);
+});
+
+test('Mid-month salary proration across two salary segments', () => {
+  // 15 days at ₹20,000 + 16 days at ₹31,000 in 31-day month
+  // Weighted = (20000 * 15 + 31000 * 16) / 31 = (300000 + 496000) / 31 = 796000 / 31 = 25677.42
+  const res = calculatePayroll(
+    {
+      monthlySalary: 31000,
+      salarySegments: [
+        { monthlySalary: 20000, days: 15 },
+        { monthlySalary: 31000, days: 16 },
+      ],
+      lwpDays: 0,
+      clDays: 0,
+      elCount: 0,
+      lateCount: 0,
+      extraBreakHours: 0,
+      earlyLeaveHours: 0,
+      extraPayment: 0,
+      extraHours: 0,
+      holidayWorkingDays: 0,
+      outdoorWorkingDays: 0,
+      holidayWorkingHours: 0,
+    },
+    31
+  );
+
+  assert.equal(res.grossEarnings, 25677.42);
+  assert.equal(res.netSalary, 25677.42);
+});
+

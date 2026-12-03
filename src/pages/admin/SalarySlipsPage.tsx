@@ -15,8 +15,8 @@ import {
   ShieldAlert
 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
-import { CompanySettings, PayrollRecord, PayrollRuleConfig, TermsVersion } from '../../types';
-import { getCompanySettings, getPayrollRules, getTerm, listPayrollRecords } from '../../lib/api';
+import { CompanySettings, PayrollPeriod, PayrollRecord, PayrollRuleConfig, TermsVersion } from '../../types';
+import { getCompanySettings, getPayrollRules, getTerm, listPayrollPeriods, listPayrollRecords } from '../../lib/api';
 import { queueOrSendSalarySlipEmail } from '../../lib/emailService';
 import { generateSalarySlipPDF, getSalarySlipFileName } from '../../lib/pdfGenerator';
 import { DEFAULT_PAYROLL_RULES, formatIndianCurrency } from '../../lib/payrollCalculator';
@@ -24,7 +24,8 @@ import { useAuth } from '../../lib/authContext';
 
 export const SalarySlipsPage: React.FC = () => {
   const { userProfile, role } = useAuth();
-  const [periodId, setPeriodId] = useState<string>('2026-07');
+  const [periods, setPeriods] = useState<PayrollPeriod[]>([]);
+  const [periodId, setPeriodId] = useState<string>('');
   const [records, setRecords] = useState<PayrollRecord[]>([]);
   const [company, setCompanySettings] = useState<CompanySettings | null>(null);
   const [terms, setTerms] = useState<TermsVersion | null>(null);
@@ -33,7 +34,20 @@ export const SalarySlipsPage: React.FC = () => {
   const [sendingEmailStaffId, setSendingEmailStaffId] = useState<string | null>(null);
 
   useEffect(() => {
-    loadSlips(periodId);
+    listPayrollPeriods()
+      .then((loaded) => {
+        setPeriods(loaded);
+        if (loaded.length > 0) {
+          setPeriodId((prev) => prev || loaded[0].id);
+        } else {
+          setLoading(false);
+        }
+      })
+      .catch(() => setLoading(false));
+  }, []);
+
+  useEffect(() => {
+    if (periodId) loadSlips(periodId);
   }, [periodId]);
 
   async function loadSlips(pId: string) {
@@ -133,9 +147,15 @@ export const SalarySlipsPage: React.FC = () => {
           onChange={(e) => setPeriodId(e.target.value)}
           className="text-xs px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-medium"
         >
-          <option value="2026-07">July 2026 (31 Days)</option>
-          <option value="2026-08">August 2026 (31 Days)</option>
-          <option value="2026-09">September 2026 (30 Days)</option>
+          {periods.length === 0 ? (
+            <option value="">No periods available</option>
+          ) : (
+            periods.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.month} {p.year} ({p.daysInMonth} Days)
+              </option>
+            ))
+          )}
         </select>
       </div>
 

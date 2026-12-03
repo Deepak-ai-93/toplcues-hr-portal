@@ -29,6 +29,7 @@ import {
   getTerm,
   listPayrollRecords,
   listStaff,
+  reopenPayrollPeriod,
   savePayrollPeriod,
   savePayrollRecords,
   saveSalarySlip,
@@ -42,7 +43,8 @@ import {
   calculatePayroll,
   DEFAULT_PAYROLL_RULES,
   formatIndianCurrency,
-  getDaysInPeriod
+  getDaysInPeriod,
+  roundToPaise
 } from '../../lib/payrollCalculator';
 import { useAuth } from '../../lib/authContext';
 import { DecimalInput } from '../../components/DecimalInput';
@@ -61,7 +63,7 @@ export const PayrollEntryPage: React.FC = () => {
 
   const [loading, setLoading] = useState<boolean>(true);
   const [saving, setSaving] = useState<boolean>(false);
-  const [saveStatus, setSaveStatus] = useState<string | null>(null);
+  const [saveStatus, setSaveStatus] = useState<{ type: 'info' | 'success' | 'error'; text: string } | null>(null);
 
   // Breakdown Preview Modal
   const [previewRecord, setPreviewRecord] = useState<PayrollRecord | null>(null);
@@ -147,7 +149,7 @@ export const PayrollEntryPage: React.FC = () => {
 
           const recalculated = calculatePayroll(
             {
-              monthlySalary: existing.monthlySalary,
+              monthlySalary: staff.monthlySalary,
               lwpDays: existing.lwpDays,
               clDays: existing.clDays,
               elCount: existing.elCount,
@@ -164,7 +166,20 @@ export const PayrollEntryPage: React.FC = () => {
             loadedRules
           );
 
-          return { ...existing, ...recalculated, ruleVersionId: loadedRules.id };
+          return {
+            ...existing,
+            employeeCode: staff.employeeCode,
+            fullName: staff.fullName,
+            department: staff.department,
+            designation: staff.designation,
+            dateOfJoining: staff.dateOfJoining,
+            bankName: staff.bankName,
+            accountNumberMasked: staff.accountNumberMasked,
+            ifsc: staff.ifsc,
+            monthlySalary: staff.monthlySalary,
+            ...recalculated,
+            ruleVersionId: loadedRules.id,
+          };
         }
 
         // Initialize new record
@@ -224,13 +239,20 @@ export const PayrollEntryPage: React.FC = () => {
       return;
     }
 
+    const sanitizedValue =
+      typeof value === 'number'
+        ? field === 'lateCount'
+          ? Math.max(0, Math.round(value))
+          : Math.max(0, value)
+        : value;
+
     setRecords((prev) =>
       prev.map((r) => {
         if (r.staffId !== staffId) return r;
 
         const updated = {
           ...r,
-          [field]: typeof value === 'number' ? Math.max(0, value) : value,
+          [field]: sanitizedValue,
         };
 
         // Recompute live calculation deterministically
@@ -262,35 +284,87 @@ export const PayrollEntryPage: React.FC = () => {
     );
   }
 
+  // Persist current grid records and period totals to Supabase
+  async function persistPayrollDraft() {
+    if (!period) throw new Error('No payroll period loaded.');
+
+    const now = new Date().toISOString();
+    let sumBase = 0;
+    let sumAdd = 0;
+    let sumDed = 0;
+    let sumNet = 0;
+
+    const recordsToSave = records.map((r) => {
+      sumBase += r.monthlySalary || 0;
+      sumAdd += r.grossAdditions || 0;
+      sumDed += r.totalDeductions || 0;
+      sumNet += r.netSalary || 0;
+      return {
+        ...r,
+        ruleVersionId: rules.id,
+        updatedAt: now,
+      };
+    });
+
+    const nextStatus = period.status === 'Draft' ? 'Calculated' : period.status;
+    await savePayrollRecords(recordsToSave);
+
+    // Keep previously generated/published salary slip metadata aligned with edits
+    for (const r of recordsToSave) {
+      if (r.slipStatus === 'Generated' || r.slipStatus === 'Published') {
+        const slipNumber = `TCS-${period.id}-${r.employeeCode}-v${r.slipVersion || 1}`;
+        await saveSalarySlip({
+          slipNumber,
+          periodId: period.id,
+          staffId: r.staffId,
+          employeeCode: r.employeeCode,
+          fullName: r.fullName,
+          version: r.slipVersion || 1,
+          netSalary: r.netSalary,
+          termsVersionId: terms?.id || r.termsVersionId || 'terms-v1.0',
+          generatedAt: now,
+          isSuperseded: false,
+        });
+      }
+    }
+
+    await updatePayrollPeriod(period.id, {
+      totalEmployees: recordsToSave.length,
+      totalBaseSalary: sumBase,
+      totalAdditions: sumAdd,
+      totalDeductions: sumDed,
+      totalNetPayout: sumNet,
+      ruleVersionId: rules.id,
+      status: nextStatus,
+    });
+
+    setRecords(recordsToSave);
+    setPeriod((prev) =>
+      prev
+        ? {
+            ...prev,
+            totalEmployees: recordsToSave.length,
+            totalBaseSalary: sumBase,
+            totalAdditions: sumAdd,
+            totalDeductions: sumDed,
+            totalNetPayout: sumNet,
+            ruleVersionId: rules.id,
+            status: nextStatus,
+          }
+        : null
+    );
+
+    return { recordsToSave, sumNet, nextStatus };
+  }
+
   // Save draft inputs to the database
   async function handleSaveDraft() {
     if (!period) return;
     setSaving(true);
-    setSaveStatus('Saving changes...');
+    setSaveStatus({ type: 'info', text: 'Saving changes...' });
 
     try {
-      let sumBase = 0;
-      let sumAdd = 0;
-      let sumDed = 0;
-      let sumNet = 0;
-
-      records.forEach((r) => {
-        sumBase += r.monthlySalary || 0;
-        sumAdd += r.grossAdditions || 0;
-        sumDed += r.totalDeductions || 0;
-        sumNet += r.netSalary || 0;
-      });
-
-      await savePayrollRecords(records);
-      await updatePayrollPeriod(period.id, {
-        totalBaseSalary: sumBase,
-        totalAdditions: sumAdd,
-        totalDeductions: sumDed,
-        totalNetPayout: sumNet,
-        status: period.status === 'Draft' ? 'Calculated' : period.status,
-      });
-
-      setPeriod((prev) => (prev ? { ...prev, totalBaseSalary: sumBase, totalAdditions: sumAdd, totalDeductions: sumDed, totalNetPayout: sumNet } : null));
+      const { recordsToSave, sumNet } = await persistPayrollDraft();
 
       await logAuditEvent({
         actorUid: userProfile?.uid || 'HR',
@@ -301,16 +375,17 @@ export const PayrollEntryPage: React.FC = () => {
         entityId: period.id,
         details: {
           periodId: period.id,
-          totalEmployees: records.length,
+          totalEmployees: recordsToSave.length,
           totalNetPayout: sumNet,
         },
       });
 
-      setSaveStatus('Draft saved successfully.');
+      setSaveStatus({ type: 'success', text: 'Draft saved and updated successfully.' });
       setTimeout(() => setSaveStatus(null), 3000);
     } catch (err) {
       console.error('Save draft error:', err);
-      setSaveStatus('Error saving draft.');
+      const message = err instanceof Error ? err.message : 'Error saving draft.';
+      setSaveStatus({ type: 'error', text: `Error saving draft: ${message}` });
     } finally {
       setSaving(false);
     }
@@ -327,8 +402,9 @@ export const PayrollEntryPage: React.FC = () => {
     if (!confirmed) return;
 
     setSaving(true);
+    setSaveStatus({ type: 'info', text: 'Saving & finalizing payroll period...' });
     try {
-      await handleSaveDraft();
+      const { sumNet } = await persistPayrollDraft();
 
       await updatePayrollPeriod(period.id, {
         status: 'Finalized',
@@ -345,14 +421,17 @@ export const PayrollEntryPage: React.FC = () => {
         entityId: period.id,
         details: {
           periodId: period.id,
-          totalNetPayout: period.totalNetPayout,
+          totalNetPayout: sumNet,
         },
       });
 
       setPeriod((prev) => (prev ? { ...prev, status: 'Finalized' } : null));
-      alert('Payroll has been successfully Finalized and locked.');
+      setSaveStatus({ type: 'success', text: 'Payroll finalized and locked.' });
+      setTimeout(() => setSaveStatus(null), 3000);
     } catch (err) {
       console.error('Finalize error:', err);
+      const message = err instanceof Error ? err.message : 'Error finalizing payroll.';
+      setSaveStatus({ type: 'error', text: `Error finalizing payroll: ${message}` });
     } finally {
       setSaving(false);
     }
@@ -370,33 +449,51 @@ export const PayrollEntryPage: React.FC = () => {
 
     setSaving(true);
     try {
-      await updatePayrollPeriod(periodId, {
-        status: 'Calculated',
-        reopenedBy: userProfile?.email,
-        reopenedAt: new Date().toISOString(),
-        reopenReason: reason.trim(),
+      const updated = await reopenPayrollPeriod(periodId, reason.trim());
+      setPeriod(updated);
+      await loadPayrollData(periodId);
+      setSaveStatus({
+        type: 'success',
+        text: 'Payroll reopened for corrections; previous slips marked superseded and version bumped.',
       });
-
-      await logAuditEvent({
-        actorUid: userProfile?.uid || 'SUPER_ADMIN',
-        actorEmail: userProfile?.email || 'ceo@topclues.in',
-        actorRole: 'SUPER_ADMIN',
-        action: 'REOPEN_PAYROLL',
-        entityType: 'PAYROLL',
-        entityId: periodId,
-        details: {
-          periodId,
-          reason: reason.trim(),
-        },
-      });
-
-      setPeriod((prev) => (prev ? { ...prev, status: 'Calculated' } : null));
-      alert('Payroll reopened for corrections. Audit event logged.');
+      setTimeout(() => setSaveStatus(null), 4000);
     } catch (err) {
       console.error('Reopen error:', err);
+      const message = err instanceof Error ? err.message : 'Error reopening payroll.';
+      setSaveStatus({ type: 'error', text: `Error reopening payroll: ${message}` });
     } finally {
       setSaving(false);
     }
+  }
+
+  function handleRecalculateAll() {
+    if (isLocked || records.length === 0) return;
+    const days = period?.daysInMonth || getDaysInPeriod(periodId);
+    setRecords((prev) =>
+      prev.map((r) => ({
+        ...r,
+        ...calculatePayroll(r, days, rules),
+        updatedAt: new Date().toISOString(),
+      }))
+    );
+    setSaveStatus({ type: 'info', text: 'Recalculated all rows using active payroll rules. Click Save Draft to persist.' });
+    setTimeout(() => setSaveStatus(null), 3500);
+  }
+
+  function handleDownloadPayrollCSV() {
+    if (records.length === 0) return;
+    const days = period?.daysInMonth || getDaysInPeriod(periodId);
+    const header =
+      'Employee Code,Full Name,Department,Base Salary,Present Days,LWP,CL,EL,Late,Extra Break Hrs,Early Leave Hrs,Extra Pay,OT Hrs,Hol Days,Outdoor Days,Hol Hrs,+Additions,-Deductions,Net Payout';
+    const rows = records.map((r) => {
+      const presentDays = Math.max(0, roundToPaise(days - (r.lwpDays || 0) - (r.clDays || 0) - (r.elCount || 0)));
+      return `"${r.employeeCode}","${r.fullName}","${r.department}",${r.monthlySalary},${presentDays},${r.lwpDays || 0},${r.clDays || 0},${r.elCount || 0},${r.lateCount || 0},${r.extraBreakHours || 0},${r.earlyLeaveHours || 0},${r.extraPayment || 0},${r.extraHours || 0},${r.holidayWorkingDays || 0},${r.outdoorWorkingDays || 0},${r.holidayWorkingHours || 0},${r.grossAdditions || 0},${r.totalDeductions || 0},${r.netSalary || 0}`;
+    });
+    const blob = new Blob([`${header}\n${rows.join('\n')}`], { type: 'text/csv;charset=utf-8;' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = `Topclues_Payroll_${periodId}.csv`;
+    link.click();
   }
 
   // Batch Generate Salary Slips
@@ -404,10 +501,13 @@ export const PayrollEntryPage: React.FC = () => {
     if (!companySettings || records.length === 0) return;
 
     setSaving(true);
-    setSaveStatus('Generating salary slip PDFs...');
+    setSaveStatus({ type: 'info', text: 'Saving records & generating salary slips...' });
 
     try {
-      for (const record of records) {
+      const { recordsToSave } = await persistPayrollDraft();
+      const now = new Date().toISOString();
+
+      for (const record of recordsToSave) {
         const slipNumber = `TCS-${periodId}-${record.employeeCode}-v${record.slipVersion || 1}`;
 
         // Save slip metadata
@@ -420,14 +520,14 @@ export const PayrollEntryPage: React.FC = () => {
           version: record.slipVersion || 1,
           netSalary: record.netSalary,
           termsVersionId: terms?.id || 'terms-v1.0',
-          generatedAt: new Date().toISOString(),
+          generatedAt: now,
           isSuperseded: false,
         });
 
         // Update record status
         await updatePayrollRecord(periodId, record.staffId, {
           slipStatus: 'Generated',
-          updatedAt: new Date().toISOString(),
+          updatedAt: now,
         });
       }
 
@@ -440,16 +540,17 @@ export const PayrollEntryPage: React.FC = () => {
         entityId: periodId,
         details: {
           periodId,
-          count: records.length,
+          count: recordsToSave.length,
         },
       });
 
-      setRecords((prev) => prev.map((r) => ({ ...r, slipStatus: 'Generated' })));
-      setSaveStatus('All salary slips generated successfully.');
+      setRecords((prev) => prev.map((r) => ({ ...r, slipStatus: 'Generated', updatedAt: now })));
+      setSaveStatus({ type: 'success', text: 'All salary slips generated successfully.' });
       setTimeout(() => setSaveStatus(null), 3000);
     } catch (err) {
       console.error('Batch generate error:', err);
-      setSaveStatus('Error generating slips.');
+      const message = err instanceof Error ? err.message : 'Error generating slips.';
+      setSaveStatus({ type: 'error', text: `Error generating slips: ${message}` });
     } finally {
       setSaving(false);
     }
@@ -460,35 +561,50 @@ export const PayrollEntryPage: React.FC = () => {
     if (!companySettings || records.length === 0) return;
 
     setIsBatchEmailModalOpen(false);
+    setSaving(true);
     setEmailProgress({ sent: 0, total: records.length, isSending: true });
 
-    let sentCount = 0;
-    for (const record of records) {
-      await queueOrSendSalarySlipEmail({
-        record,
-        monthName: period?.month || 'July',
-        year: period?.year || 2026,
-        company: companySettings,
-        senderUid: userProfile?.uid || 'HR',
-        senderEmail: userProfile?.email || 'hr@topclues.in',
-        senderRole: (role as 'SUPER_ADMIN' | 'HR') || 'HR',
+    try {
+      const { recordsToSave } = await persistPayrollDraft();
+
+      let sentCount = 0;
+      for (const record of recordsToSave) {
+        await queueOrSendSalarySlipEmail({
+          record,
+          monthName: period?.month || 'July',
+          year: period?.year || 2026,
+          company: companySettings,
+          senderUid: userProfile?.uid || 'HR',
+          senderEmail: userProfile?.email || 'hr@topclues.in',
+          senderRole: (role as 'SUPER_ADMIN' | 'HR') || 'HR',
+        });
+        sentCount++;
+        setEmailProgress({ sent: sentCount, total: recordsToSave.length, isSending: true });
+      }
+
+      setRecords((prev) => prev.map((r) => ({ ...r, emailStatus: 'Sent', slipStatus: 'Published' })));
+
+      // Mark period Published
+      await updatePayrollPeriod(periodId, {
+        status: 'Published',
+        publishedBy: userProfile?.email,
+        publishedAt: new Date().toISOString(),
       });
-      sentCount++;
-      setEmailProgress({ sent: sentCount, total: records.length, isSending: true });
+      setPeriod((prev) => (prev ? { ...prev, status: 'Published' } : null));
+
+      setSaveStatus({
+        type: 'success',
+        text: `Published & dispatched ${sentCount} individual salary slip(s).`,
+      });
+      setTimeout(() => setSaveStatus(null), 4000);
+    } catch (err) {
+      console.error('Batch email error:', err);
+      const message = err instanceof Error ? err.message : 'Error publishing salary slips.';
+      setSaveStatus({ type: 'error', text: `Error publishing salary slips: ${message}` });
+    } finally {
+      setEmailProgress(null);
+      setSaving(false);
     }
-
-    setEmailProgress(null);
-    setRecords((prev) => prev.map((r) => ({ ...r, emailStatus: 'Sent', slipStatus: 'Published' })));
-
-    // Mark period Published
-    await updatePayrollPeriod(periodId, {
-      status: 'Published',
-      publishedBy: userProfile?.email,
-      publishedAt: new Date().toISOString(),
-    });
-    setPeriod((prev) => (prev ? { ...prev, status: 'Published' } : null));
-
-    alert(`Batch email complete: ${sentCount} individual salary slips dispatched to employees.`);
   }
 
   const isLocked = period?.status === 'Finalized' || period?.status === 'Closed';
@@ -536,6 +652,15 @@ export const PayrollEntryPage: React.FC = () => {
           {!isLocked ? (
             <>
               <button
+                onClick={handleRecalculateAll}
+                disabled={saving}
+                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 disabled:opacity-50"
+              >
+                <Calculator className="w-3.5 h-3.5" />
+                <span>Recalculate Salary</span>
+              </button>
+
+              <button
                 onClick={handleSaveDraft}
                 disabled={saving}
                 className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 disabled:opacity-50"
@@ -566,6 +691,15 @@ export const PayrollEntryPage: React.FC = () => {
           )}
 
           <button
+            onClick={handleDownloadPayrollCSV}
+            disabled={records.length === 0}
+            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 disabled:opacity-50"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Payroll Report</span>
+          </button>
+
+          <button
             onClick={handleBatchGenerateSlips}
             disabled={saving}
             className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-900 rounded-lg hover:bg-indigo-100"
@@ -586,8 +720,16 @@ export const PayrollEntryPage: React.FC = () => {
       </div>
 
       {saveStatus && (
-        <div className="p-3 text-xs rounded-lg bg-blue-50 text-blue-700 border border-blue-200 flex items-center justify-between">
-          <span>{saveStatus}</span>
+        <div
+          className={`p-3 text-xs rounded-lg border flex items-center justify-between ${
+            saveStatus.type === 'error'
+              ? 'bg-red-50 text-red-700 border-red-200 dark:bg-red-950/40 dark:text-red-300 dark:border-red-900'
+              : saveStatus.type === 'success'
+              ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-900'
+              : 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-900'
+          }`}
+        >
+          <span>{saveStatus.text}</span>
         </div>
       )}
 
@@ -618,6 +760,7 @@ export const PayrollEntryPage: React.FC = () => {
                   Employee
                 </th>
                 <th className="py-2.5 px-3 font-semibold text-right">Base Salary</th>
+                <th className="py-2.5 px-3 font-semibold text-center">Present Days</th>
                 <th className="py-2.5 px-3 font-semibold text-center">LWP</th>
                 <th className="py-2.5 px-3 font-semibold text-center">CL (Max {rules.clAllowedPerMonth})</th>
                 <th className="py-2.5 px-3 font-semibold text-center">EL ({rules.excessELMultiplier}x)</th>
@@ -644,7 +787,7 @@ export const PayrollEntryPage: React.FC = () => {
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {records.length === 0 ? (
                 <tr>
-                  <td colSpan={17} className="py-8 text-center text-slate-400">
+                  <td colSpan={18} className="py-8 text-center text-slate-400">
                     No active staff found for this payroll cycle.
                   </td>
                 </tr>
@@ -662,6 +805,19 @@ export const PayrollEntryPage: React.FC = () => {
                     {/* Monthly Base */}
                     <td className="py-2 px-3 text-right font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                       {formatIndianCurrency(r.monthlySalary)}
+                    </td>
+
+                    {/* Present Days */}
+                    <td className="py-2 px-3 text-center tabular-nums text-slate-600 dark:text-slate-300 font-medium">
+                      {Math.max(
+                        0,
+                        roundToPaise(
+                          (period?.daysInMonth || getDaysInPeriod(periodId)) -
+                            (r.lwpDays || 0) -
+                            (r.clDays || 0) -
+                            (r.elCount || 0)
+                        )
+                      )}
                     </td>
 
                     {/* LWP Days */}
@@ -695,6 +851,7 @@ export const PayrollEntryPage: React.FC = () => {
                     <td className="py-2 px-2 text-center">
                       <DecimalInput
                         value={r.lateCount || 0}
+                        allowDecimal={false}
                         disabled={isLocked}
                         onChange={(value) => handleInputChange(r.staffId, 'lateCount', value)}
                       />

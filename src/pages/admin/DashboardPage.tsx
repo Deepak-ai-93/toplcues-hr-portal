@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { EmailJob, PayrollPeriod, PayrollRecord, StaffProfile } from '../../types';
-import { getPayrollPeriod, listEmailJobs, listPayrollRecords, listStaff } from '../../lib/api';
+import { listEmailJobs, listPayrollPeriods, listPayrollRecords, listStaff } from '../../lib/api';
 import { formatIndianCurrency } from '../../lib/payrollCalculator';
 import { useAuth } from '../../lib/authContext';
 
@@ -33,36 +33,46 @@ interface DashboardPageProps {
 
 export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
   const { role } = useAuth();
+  const [periods, setPeriods] = useState<PayrollPeriod[]>([]);
+  const [selectedPeriodId, setSelectedPeriodId] = useState<string>('');
   const [period, setPeriod] = useState<PayrollPeriod | null>(null);
   const [records, setRecords] = useState<PayrollRecord[]>([]);
   const [staffList, setStaffList] = useState<StaffProfile[]>([]);
   const [emailJobs, setEmailJobs] = useState<EmailJob[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
 
-  const activePeriodId = '2026-07';
-
   useEffect(() => {
-    loadDashboardData();
-  }, []);
+    loadDashboardData(selectedPeriodId || undefined);
+  }, [selectedPeriodId]);
 
-  async function loadDashboardData() {
+  async function loadDashboardData(requestedPeriodId?: string) {
     setLoading(true);
     try {
-      // 1. Load active period
-      const loadedPeriod = await getPayrollPeriod(activePeriodId);
-      if (loadedPeriod) setPeriod(loadedPeriod);
+      const [loadedPeriods, loadedStaff, loadedEmails] = await Promise.all([
+        listPayrollPeriods(),
+        listStaff(),
+        listEmailJobs(),
+      ]);
 
-      // 2. Load records for period
-      const loadedRecords = await listPayrollRecords(activePeriodId);
-      setRecords(loadedRecords);
-
-      // 3. Load staff list
-      const loadedStaff = await listStaff();
+      setPeriods(loadedPeriods);
       setStaffList(loadedStaff);
-
-      // 4. Load email jobs
-      const loadedEmails = await listEmailJobs();
       setEmailJobs(loadedEmails);
+
+      const targetPeriod =
+        (requestedPeriodId && loadedPeriods.find((p) => p.id === requestedPeriodId)) ||
+        loadedPeriods[0] ||
+        null;
+
+      setPeriod(targetPeriod);
+      if (targetPeriod) {
+        if (targetPeriod.id !== selectedPeriodId) {
+          setSelectedPeriodId(targetPeriod.id);
+        }
+        const loadedRecords = await listPayrollRecords(targetPeriod.id);
+        setRecords(loadedRecords);
+      } else {
+        setRecords([]);
+      }
     } catch (err) {
       console.warn('Dashboard data load note:', err);
     } finally {
@@ -95,14 +105,28 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-slate-200 dark:border-slate-800">
         <div>
           <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-            Executive Payroll Overview
+            {role === 'SUPER_ADMIN' ? 'Super Admin Dashboard' : 'HR Dashboard'}
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Real-time monthly compensation, attendance metrics, and salary distribution for July 2026.
+            Real-time monthly compensation, attendance metrics, and salary distribution
+            {period ? ` for ${period.month} ${period.year}` : ''}.
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {periods.length > 0 && (
+            <select
+              value={selectedPeriodId}
+              onChange={(e) => setSelectedPeriodId(e.target.value)}
+              className="text-xs px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-medium"
+            >
+              {periods.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.month} {p.year}
+                </option>
+              ))}
+            </select>
+          )}
           <button
             onClick={() => onNavigate('payroll')}
             className="px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap shadow-sm"
@@ -271,24 +295,26 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
                 Period Status & Governance
               </h2>
               <span className="px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300 border border-blue-200 dark:border-blue-900">
-                {period?.status || 'Calculated'}
+                {period?.status || 'No Period'}
               </span>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
-              Configured for 31 payroll days under rule specification v1.0.
+              {period
+                ? `Configured for ${period.daysInMonth} payroll days under rule ${period.ruleVersionId}.`
+                : 'No payroll periods created yet. Open Payroll Entry to create one.'}
             </p>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800">
                 <div className="text-slate-400 text-[11px]">Period Identifier</div>
                 <div className="font-mono font-semibold text-slate-800 dark:text-slate-200 mt-0.5">
-                  {period?.id || '2026-07'}
+                  {period?.id || '—'}
                 </div>
               </div>
               <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800">
                 <div className="text-slate-400 text-[11px]">Calendar Basis</div>
                 <div className="font-mono font-semibold text-slate-800 dark:text-slate-200 mt-0.5">
-                  {period?.daysInMonth || 31} Days
+                  {period ? `${period.daysInMonth} Days` : '—'}
                 </div>
               </div>
               <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800">

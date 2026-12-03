@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 interface DecimalInputProps {
   value: number;
   onChange: (value: number) => void;
+  allowDecimal?: boolean;
   disabled?: boolean;
   required?: boolean;
   placeholder?: string;
@@ -15,6 +16,7 @@ interface DecimalInputProps {
 export const DecimalInput: React.FC<DecimalInputProps> = ({
   value,
   onChange,
+  allowDecimal = true,
   disabled,
   required,
   placeholder,
@@ -26,7 +28,7 @@ export const DecimalInput: React.FC<DecimalInputProps> = ({
   return (
     <input
       type="text"
-      inputMode="decimal"
+      inputMode={allowDecimal ? 'decimal' : 'numeric'}
       autoComplete="off"
       disabled={disabled}
       required={required}
@@ -38,9 +40,10 @@ export const DecimalInput: React.FC<DecimalInputProps> = ({
       }}
       onChange={(e) => {
         const raw = e.target.value;
-        if (!/^\d*\.?\d*$/.test(raw)) return;
+        const pattern = allowDecimal ? /^\d*\.?\d*$/ : /^\d*$/;
+        if (!pattern.test(raw)) return;
         setDraft(raw);
-        const parsed = Number.parseFloat(raw);
+        const parsed = allowDecimal ? Number.parseFloat(raw) : Number.parseInt(raw, 10);
         onChange(Number.isFinite(parsed) ? parsed : 0);
       }}
       onBlur={() => setDraft(null)}

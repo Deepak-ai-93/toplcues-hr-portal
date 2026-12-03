@@ -3,56 +3,115 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Calendar, Download, FileText } from 'lucide-react';
-import React, { useEffect, useState } from 'react';
-import { CompanySettings, PayrollRecord, PayrollRuleConfig, TermsVersion } from '../../types';
-import { getCompanySettings, getPayrollRecord, getPayrollRules, getTerm } from '../../lib/api';
+import { Calendar, Download, FileText, RefreshCw } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { CompanySettings, PayrollPeriod, PayrollRecord, PayrollRuleConfig, TermsVersion } from '../../types';
+import {
+  getCompanySettings,
+  getPayrollRecord,
+  getPayrollRules,
+  getTerm,
+  listPayrollPeriods,
+} from '../../lib/api';
 import { generateSalarySlipPDF, getSalarySlipFileName } from '../../lib/pdfGenerator';
-import { DEFAULT_PAYROLL_RULES, formatIndianCurrency, formatKolkataDate } from '../../lib/payrollCalculator';
+import {
+  calculatePayroll,
+  DEFAULT_PAYROLL_RULES,
+  formatIndianCurrency,
+  getDaysInPeriod,
+} from '../../lib/payrollCalculator';
 import { useAuth } from '../../lib/authContext';
 
 export const StaffSalaryHistoryPage: React.FC = () => {
   const { staffProfile } = useAuth();
   const [historyRecords, setHistoryRecords] = useState<PayrollRecord[]>([]);
+  const [periods, setPeriods] = useState<PayrollPeriod[]>([]);
   const [company, setCompanySettings] = useState<CompanySettings | null>(null);
   const [terms, setTerms] = useState<TermsVersion | null>(null);
   const [rules, setRules] = useState<PayrollRuleConfig>(DEFAULT_PAYROLL_RULES);
   const [loading, setLoading] = useState<boolean>(true);
+  const isFetchingRef = useRef<boolean>(false);
 
-  useEffect(() => {
-    loadSalaryHistory();
-  }, [staffProfile]);
-
-  async function loadSalaryHistory() {
-    if (!staffProfile) return;
+  const loadSalaryHistory = useCallback(async () => {
+    if (!staffProfile || isFetchingRef.current) return;
+    isFetchingRef.current = true;
     setLoading(true);
     try {
-      const company = await getCompanySettings();
-      if (company) setCompanySettings(company);
+      const [loadedCompany, termsVersion, loadedRules, loadedPeriods] = await Promise.all([
+        getCompanySettings(),
+        getTerm('terms-v1.0'),
+        getPayrollRules(DEFAULT_PAYROLL_RULES.id),
+        listPayrollPeriods(),
+      ]);
 
-      const termsVersion = await getTerm('terms-v1.0');
+      if (loadedCompany) setCompanySettings(loadedCompany);
       if (termsVersion) setTerms(termsVersion);
+      const effectiveRules = loadedRules ?? DEFAULT_PAYROLL_RULES;
+      setRules(effectiveRules);
+      setPeriods(loadedPeriods);
 
-      const loadedRules = (await getPayrollRules(DEFAULT_PAYROLL_RULES.id)) ?? DEFAULT_PAYROLL_RULES;
-      setRules(loadedRules);
+      const periodIds = loadedPeriods.length > 0 ? loadedPeriods.map((p) => p.id) : ['2026-07'];
+      const fetched = await Promise.all(
+        periodIds.map(async (pId) => {
+          const rec = await getPayrollRecord(pId, staffProfile.id);
+          if (!rec) return null;
+          const period = loadedPeriods.find((p) => p.id === pId);
+          if (!period || period.status === 'Draft' || period.status === 'Calculated') {
+            const days = period?.daysInMonth || rec.payrollDays || getDaysInPeriod(pId);
+            return { ...rec, ...calculatePayroll(rec, days, effectiveRules) };
+          }
+          return rec;
+        })
+      );
 
-      // Scoped only to the authenticated staff member by RLS
-      const periodId = '2026-07';
-      const record = await getPayrollRecord(periodId, staffProfile.id);
-      if (record) setHistoryRecords([record]);
+      setHistoryRecords(fetched.filter((r): r is PayrollRecord => r !== null));
     } catch (err) {
       console.warn('Salary history load error:', err);
     } finally {
+      isFetchingRef.current = false;
       setLoading(false);
     }
+  }, [staffProfile?.id]);
+
+  useEffect(() => {
+    void loadSalaryHistory();
+  }, [loadSalaryHistory]);
+
+  useEffect(() => {
+    const handleFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void loadSalaryHistory();
+      }
+    };
+    window.addEventListener('focus', handleFocusOrVisible);
+    document.addEventListener('visibilitychange', handleFocusOrVisible);
+    return () => {
+      window.removeEventListener('focus', handleFocusOrVisible);
+      document.removeEventListener('visibilitychange', handleFocusOrVisible);
+    };
+  }, [loadSalaryHistory]);
+
+  function getPeriodMeta(pId: string) {
+    const period = periods.find((p) => p.id === pId);
+    const monthNames = [
+      'January', 'February', 'March', 'April', 'May', 'June',
+      'July', 'August', 'September', 'October', 'November', 'December',
+    ];
+    const [yearStr, monthStr] = pId.split('-');
+    return {
+      monthName: period?.month || monthNames[parseInt(monthStr, 10) - 1] || 'Current',
+      year: period?.year || parseInt(yearStr, 10) || 2026,
+      days: period?.daysInMonth || getDaysInPeriod(pId),
+    };
   }
 
   function handleDownloadPDF(record: PayrollRecord) {
     if (!company) return;
+    const { monthName, year } = getPeriodMeta(record.periodId);
     const doc = generateSalarySlipPDF({
       record,
-      monthName: 'July',
-      year: 2026,
+      monthName,
+      year,
       company,
       terms: terms || undefined,
       slipNumber: `TCS-${record.periodId}-${record.employeeCode}-v${record.slipVersion || 1}`,
@@ -60,19 +119,29 @@ export const StaffSalaryHistoryPage: React.FC = () => {
       rules,
     });
 
-    const fileName = getSalarySlipFileName(record.fullName, 'July', 2026);
+    const fileName = getSalarySlipFileName(record.fullName, monthName, year);
     doc.save(fileName);
   }
 
   return (
     <div className="space-y-6">
-      <div className="pb-2 border-b border-slate-200 dark:border-slate-800">
-        <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-          My Salary History & Compensation Ledger
-        </h1>
-        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-          Review historical compensation breakdowns, additions, deductions, and official A4 PDF salary slips.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-slate-200 dark:border-slate-800">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+            My Salary History & Compensation Ledger
+          </h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            Review historical compensation breakdowns, additions, deductions, and official A4 PDF salary slips.
+          </p>
+        </div>
+        <button
+          onClick={() => void loadSalaryHistory()}
+          disabled={loading}
+          className="self-start sm:self-center flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 disabled:opacity-50"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+          <span>Refresh</span>
+        </button>
       </div>
 
       <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-xs">
@@ -97,10 +166,12 @@ export const StaffSalaryHistoryPage: React.FC = () => {
                   </td>
                 </tr>
               ) : (
-                historyRecords.map((r) => (
+                historyRecords.map((r) => {
+                  const meta = getPeriodMeta(r.periodId);
+                  return (
                   <tr key={r.periodId} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40">
                     <td className="py-3 px-4 font-semibold text-slate-900 dark:text-slate-100">
-                      July 2026 (31 Days)
+                      {meta.monthName} {meta.year} ({meta.days} Days)
                     </td>
 
                     <td className="py-3 px-4 text-right tabular-nums text-slate-700 dark:text-slate-300">
@@ -135,7 +206,8 @@ export const StaffSalaryHistoryPage: React.FC = () => {
                       </button>
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>

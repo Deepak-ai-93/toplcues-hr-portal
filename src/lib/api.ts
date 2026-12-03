@@ -11,19 +11,33 @@ import type {
   LeaveRequest,
   LeaveType,
   PayrollPeriod,
+  PayrollRateHistoryEntry,
   PayrollRecord,
   PayrollRuleConfig,
   ResignationRequest,
   SalaryHistoryEntry,
   StaffProfile,
   TermsVersion,
-  UserProfile
+  UserProfile,
+  UserRoleEntry
 } from '../types';
+import { amountToIndianWords, calculatePayroll, DEFAULT_PAYROLL_RULES } from './payrollCalculator';
 import { supabase } from './supabase';
 
 interface SupabaseError {
   message: string;
 }
+
+const CAMEL_KEY_OVERRIDES: Record<string, string> = {
+  el_allowed_within_cl: 'elAllowedWithinCL',
+  excess_el_multiplier: 'excessELMultiplier',
+  allowed_el_within_cl: 'allowedELWithinCL',
+  excess_cl_days: 'excessCLDays',
+  excess_cl_deduction: 'excessCLDeduction',
+  extra_el_count: 'extraELCount',
+  extra_el_deduction: 'extraELDeduction',
+  photo_url: 'photoURL',
+};
 
 function toSnakeCase(key: string): string {
   return key
@@ -33,6 +47,7 @@ function toSnakeCase(key: string): string {
 }
 
 function toCamelCase(key: string): string {
+  if (CAMEL_KEY_OVERRIDES[key]) return CAMEL_KEY_OVERRIDES[key];
   return key.replace(/_([a-z0-9])/g, (_, char: string) => char.toUpperCase());
 }
 
@@ -54,6 +69,116 @@ function snakeize(value: unknown): unknown {
 
 function camelize<T>(value: unknown): T {
   return mapKeys(value, toCamelCase) as T;
+}
+
+function num(value: unknown, fallback: number = 0): number {
+  const parsed = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function normalizeRules(raw: PayrollRuleConfig): PayrollRuleConfig {
+  return {
+    ...raw,
+    clAllowedPerMonth: num(raw.clAllowedPerMonth, DEFAULT_PAYROLL_RULES.clAllowedPerMonth),
+    elAllowedWithinCL: num(raw.elAllowedWithinCL, DEFAULT_PAYROLL_RULES.elAllowedWithinCL),
+    excessELMultiplier: num(raw.excessELMultiplier, DEFAULT_PAYROLL_RULES.excessELMultiplier),
+    lateAllowedGrace: num(raw.lateAllowedGrace, DEFAULT_PAYROLL_RULES.lateAllowedGrace),
+    latesPerDeductionBlock: Math.max(
+      1,
+      num(raw.latesPerDeductionBlock, DEFAULT_PAYROLL_RULES.latesPerDeductionBlock)
+    ),
+    latePenaltyDaysPerPair: num(
+      raw.latePenaltyDaysPerPair,
+      DEFAULT_PAYROLL_RULES.latePenaltyDaysPerPair
+    ),
+    extraBreakRatePerHour: num(
+      raw.extraBreakRatePerHour,
+      DEFAULT_PAYROLL_RULES.extraBreakRatePerHour
+    ),
+    earlyLeaveRatePerHour: num(
+      raw.earlyLeaveRatePerHour,
+      DEFAULT_PAYROLL_RULES.earlyLeaveRatePerHour
+    ),
+    extraHoursRatePerHour: num(
+      raw.extraHoursRatePerHour,
+      DEFAULT_PAYROLL_RULES.extraHoursRatePerHour
+    ),
+    holidayWorkingDayMultiplier: num(
+      raw.holidayWorkingDayMultiplier,
+      DEFAULT_PAYROLL_RULES.holidayWorkingDayMultiplier
+    ),
+    outdoorWorkRatePerDay: num(
+      raw.outdoorWorkRatePerDay,
+      DEFAULT_PAYROLL_RULES.outdoorWorkRatePerDay
+    ),
+    holidayHourlyRate: num(raw.holidayHourlyRate, DEFAULT_PAYROLL_RULES.holidayHourlyRate),
+  };
+}
+
+function normalizeStaff(raw: StaffProfile): StaffProfile {
+  return {
+    ...raw,
+    monthlySalary: num(raw.monthlySalary, 0),
+  };
+}
+
+function normalizePeriod(raw: PayrollPeriod): PayrollPeriod {
+  return {
+    ...raw,
+    year: num(raw.year, 2026),
+    daysInMonth: num(raw.daysInMonth, 30),
+    totalEmployees: num(raw.totalEmployees, 0),
+    totalBaseSalary: num(raw.totalBaseSalary, 0),
+    totalAdditions: num(raw.totalAdditions, 0),
+    totalDeductions: num(raw.totalDeductions, 0),
+    totalNetPayout: num(raw.totalNetPayout, 0),
+  };
+}
+
+function normalizeRecord(raw: PayrollRecord): PayrollRecord {
+  return {
+    ...raw,
+    department: raw.department ?? '',
+    designation: raw.designation ?? '',
+    dateOfJoining: raw.dateOfJoining ? raw.dateOfJoining : (null as unknown as string),
+    bankName: raw.bankName ?? (null as unknown as string),
+    accountNumberMasked: raw.accountNumberMasked ?? (null as unknown as string),
+    ifsc: raw.ifsc ?? (null as unknown as string),
+    remarks: raw.remarks ?? (null as unknown as string),
+    monthlySalary: num(raw.monthlySalary, 0),
+    lwpDays: num(raw.lwpDays, 0),
+    clDays: num(raw.clDays, 0),
+    elCount: num(raw.elCount, 0),
+    lateCount: Math.max(0, Math.round(num(raw.lateCount, 0))),
+    extraBreakHours: num(raw.extraBreakHours, 0),
+    earlyLeaveHours: num(raw.earlyLeaveHours, 0),
+    extraPayment: num(raw.extraPayment, 0),
+    extraHours: num(raw.extraHours, 0),
+    holidayWorkingDays: num(raw.holidayWorkingDays, 0),
+    outdoorWorkingDays: num(raw.outdoorWorkingDays, 0),
+    holidayWorkingHours: num(raw.holidayWorkingHours, 0),
+    payrollDays: Math.max(1, Math.round(num(raw.payrollDays, 30))),
+    perDaySalary: num(raw.perDaySalary, 0),
+    lwpDeduction: num(raw.lwpDeduction, 0),
+    allowedELWithinCL: num(raw.allowedELWithinCL, 0),
+    excessCLDays: num(raw.excessCLDays, 0),
+    excessCLDeduction: num(raw.excessCLDeduction, 0),
+    extraELCount: num(raw.extraELCount, 0),
+    extraELDeduction: num(raw.extraELDeduction, 0),
+    chargeableLateDays: num(raw.chargeableLateDays, 0),
+    lateDeduction: num(raw.lateDeduction, 0),
+    extraBreakDeduction: num(raw.extraBreakDeduction, 0),
+    earlyLeaveDeduction: num(raw.earlyLeaveDeduction, 0),
+    extraHoursPayment: num(raw.extraHoursPayment, 0),
+    holidayDayPayment: num(raw.holidayDayPayment, 0),
+    outdoorPayment: num(raw.outdoorPayment, 0),
+    holidayHourlyPayment: num(raw.holidayHourlyPayment, 0),
+    grossAdditions: num(raw.grossAdditions, 0),
+    grossEarnings: num(raw.grossEarnings, 0),
+    totalDeductions: num(raw.totalDeductions, 0),
+    netSalary: num(raw.netSalary, 0),
+    slipVersion: Math.max(1, Math.round(num(raw.slipVersion, 1))),
+  };
 }
 
 function ensure(data: unknown, error: SupabaseError | null, context: string): void {
@@ -109,8 +234,7 @@ async function updateRows(table: string, patch: unknown, filters: Record<string,
 // ---------------------------------------------------------------------------
 
 export async function getCompanySettings(): Promise<CompanySettings | null> {
-  const row = await fetchById<CompanySettings>('company_settings', 'main');
-  return row;
+  return fetchById<CompanySettings>('company_settings', 'main');
 }
 
 export async function saveCompanySettings(settings: CompanySettings): Promise<void> {
@@ -118,11 +242,83 @@ export async function saveCompanySettings(settings: CompanySettings): Promise<vo
 }
 
 export async function getPayrollRules(id: string): Promise<PayrollRuleConfig | null> {
-  return fetchById<PayrollRuleConfig>('payroll_rule_versions', id);
+  const row = await fetchById<PayrollRuleConfig>('payroll_rule_versions', id);
+  return row ? normalizeRules(row) : null;
 }
 
 export async function savePayrollRules(rules: PayrollRuleConfig): Promise<void> {
-  await upsertRow('payroll_rule_versions', rules, 'id');
+  await upsertRow('payroll_rule_versions', normalizeRules(rules), 'id');
+}
+
+/**
+ * Recalculates and persists all open (Draft / Calculated) payroll periods
+ * after a Super Admin updates calculation rules. Finalized / Published / Closed
+ * periods retain their immutable snapshot.
+ */
+export async function recalculateOpenPayrollPeriods(rules: PayrollRuleConfig): Promise<number> {
+  const normalizedRules = normalizeRules(rules);
+  const periods = await listPayrollPeriods();
+  const openPeriods = periods.filter((p) => p.status === 'Draft' || p.status === 'Calculated');
+
+  let updatedCount = 0;
+  const now = new Date().toISOString();
+
+  for (const period of openPeriods) {
+    const records = await listPayrollRecords(period.id);
+    if (records.length === 0) continue;
+
+    const days = period.daysInMonth || 31;
+    let sumBase = 0;
+    let sumAdd = 0;
+    let sumDed = 0;
+    let sumNet = 0;
+
+    const updatedRecords = records.map((record) => {
+      const calc = calculatePayroll(
+        {
+          monthlySalary: record.monthlySalary,
+          lwpDays: record.lwpDays,
+          clDays: record.clDays,
+          elCount: record.elCount,
+          lateCount: record.lateCount,
+          extraBreakHours: record.extraBreakHours,
+          earlyLeaveHours: record.earlyLeaveHours,
+          extraPayment: record.extraPayment,
+          extraHours: record.extraHours,
+          holidayWorkingDays: record.holidayWorkingDays,
+          outdoorWorkingDays: record.outdoorWorkingDays,
+          holidayWorkingHours: record.holidayWorkingHours,
+        },
+        days,
+        normalizedRules
+      );
+
+      sumBase += record.monthlySalary || 0;
+      sumAdd += calc.grossAdditions;
+      sumDed += calc.totalDeductions;
+      sumNet += calc.netSalary;
+
+      return {
+        ...record,
+        ...calc,
+        ruleVersionId: normalizedRules.id,
+        updatedAt: now,
+      };
+    });
+
+    await savePayrollRecords(updatedRecords);
+    await updatePayrollPeriod(period.id, {
+      totalEmployees: updatedRecords.length,
+      totalBaseSalary: sumBase,
+      totalAdditions: sumAdd,
+      totalDeductions: sumDed,
+      totalNetPayout: sumNet,
+      ruleVersionId: normalizedRules.id,
+    });
+    updatedCount += 1;
+  }
+
+  return updatedCount;
 }
 
 // ---------------------------------------------------------------------------
@@ -130,11 +326,13 @@ export async function savePayrollRules(rules: PayrollRuleConfig): Promise<void> 
 // ---------------------------------------------------------------------------
 
 export async function listStaff(): Promise<StaffProfile[]> {
-  return fetchAll<StaffProfile>('staff', { column: 'employee_code' });
+  const rows = await fetchAll<StaffProfile>('staff', { column: 'employee_code' });
+  return rows.map(normalizeStaff);
 }
 
 export async function getStaffById(id: string): Promise<StaffProfile | null> {
-  return fetchById<StaffProfile>('staff', id);
+  const row = await fetchById<StaffProfile>('staff', id);
+  return row ? normalizeStaff(row) : null;
 }
 
 export async function getStaffByEmail(email: string): Promise<StaffProfile | null> {
@@ -144,7 +342,7 @@ export async function getStaffByEmail(email: string): Promise<StaffProfile | nul
     .ilike('google_email', email)
     .maybeSingle();
   ensure(data, error, 'load staff by email');
-  return data ? camelize<StaffProfile>(data) : null;
+  return data ? normalizeStaff(camelize<StaffProfile>(data)) : null;
 }
 
 export async function saveStaff(staff: StaffProfile): Promise<void> {
@@ -156,7 +354,8 @@ export async function updateStaff(id: string, patch: Partial<StaffProfile>): Pro
 }
 
 export async function listSalaryHistory(staffId: string): Promise<SalaryHistoryEntry[]> {
-  return fetchWhere<SalaryHistoryEntry>('salary_history', 'staff_id', staffId);
+  const rows = await fetchWhere<SalaryHistoryEntry>('salary_history', 'staff_id', staffId);
+  return rows.map((r) => ({ ...r, monthlySalary: num(r.monthlySalary, 0) }));
 }
 
 export async function addSalaryHistory(entry: SalaryHistoryEntry): Promise<void> {
@@ -168,23 +367,29 @@ export async function addSalaryHistory(entry: SalaryHistoryEntry): Promise<void>
 // ---------------------------------------------------------------------------
 
 export async function listPayrollPeriods(): Promise<PayrollPeriod[]> {
-  return fetchAll<PayrollPeriod>('payroll_periods', { column: 'id', ascending: false });
+  const rows = await fetchAll<PayrollPeriod>('payroll_periods', { column: 'id', ascending: false });
+  return rows.map(normalizePeriod);
 }
 
 export async function getPayrollPeriod(id: string): Promise<PayrollPeriod | null> {
-  return fetchById<PayrollPeriod>('payroll_periods', id);
+  const row = await fetchById<PayrollPeriod>('payroll_periods', id);
+  return row ? normalizePeriod(row) : null;
 }
 
 export async function savePayrollPeriod(period: PayrollPeriod): Promise<void> {
   await upsertRow('payroll_periods', period, 'id');
 }
 
-export async function updatePayrollPeriod(id: string, patch: Partial<PayrollPeriod> | Record<string, unknown>): Promise<void> {
+export async function updatePayrollPeriod(
+  id: string,
+  patch: Partial<PayrollPeriod> | Record<string, unknown>
+): Promise<void> {
   await updateRowById('payroll_periods', id, patch);
 }
 
 export async function listPayrollRecords(periodId: string): Promise<PayrollRecord[]> {
-  return fetchWhere<PayrollRecord>('payroll_records', 'period_id', periodId);
+  const rows = await fetchWhere<PayrollRecord>('payroll_records', 'period_id', periodId);
+  return rows.map(normalizeRecord);
 }
 
 export async function getPayrollRecord(periodId: string, staffId: string): Promise<PayrollRecord | null> {
@@ -195,14 +400,16 @@ export async function getPayrollRecord(periodId: string, staffId: string): Promi
     .eq('staff_id', staffId)
     .maybeSingle();
   ensure(data, error, `load payroll record ${periodId}/${staffId}`);
-  return data ? camelize<PayrollRecord>(data) : null;
+  return data ? normalizeRecord(camelize<PayrollRecord>(data)) : null;
 }
 
 export async function savePayrollRecords(records: PayrollRecord[]): Promise<void> {
   if (records.length === 0) return;
   const { error } = await supabase
     .from('payroll_records')
-    .upsert(records.map((record) => snakeize(record)) as never, { onConflict: 'period_id,staff_id' });
+    .upsert(records.map((record) => snakeize(normalizeRecord(record))) as never, {
+      onConflict: 'period_id,staff_id',
+    });
   ensure(null, error, 'save payroll records');
 }
 
@@ -237,6 +444,7 @@ export async function saveSalarySlip(slip: {
       fullName: slip.fullName,
       version: slip.version,
       netSalary: slip.netSalary,
+      netSalaryWords: amountToIndianWords(slip.netSalary),
       termsVersionId: slip.termsVersionId,
       generatedAt: slip.generatedAt,
       isSuperseded: slip.isSuperseded,
@@ -263,7 +471,7 @@ export async function findEmailJobByIdempotencyKey(key: string): Promise<EmailJo
     .select('*')
     .eq('idempotency_key', key)
     .maybeSingle();
-  ensure(data, error, 'load email job');
+  ensure(data, error, 'find email job');
   return data ? camelize<EmailJob>(data) : null;
 }
 
@@ -333,7 +541,9 @@ export async function listLeaveRequests(staffId?: string): Promise<LeaveRequest[
   const rows = staffId
     ? await fetchWhere<LeaveRequest>('leave_requests', 'staff_id', staffId)
     : await fetchAll<LeaveRequest>('leave_requests', { column: 'created_at', ascending: false });
-  return rows.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+  return rows
+    .map((r) => ({ ...r, days: num(r.days, 0) }))
+    .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
 }
 
 export async function applyLeave(input: {
@@ -343,13 +553,14 @@ export async function applyLeave(input: {
   reason: string;
   staffId?: string;
 }): Promise<LeaveRequest> {
-  return callRpc<LeaveRequest>('apply_leave', {
+  const row = await callRpc<LeaveRequest>('apply_leave', {
     p_leave_type: input.leaveType,
     p_start_date: input.startDate,
     p_end_date: input.endDate,
     p_reason: input.reason,
     p_staff_id: input.staffId ?? null,
   });
+  return { ...row, days: num(row.days, 0) };
 }
 
 export async function reviewLeave(
@@ -357,15 +568,17 @@ export async function reviewLeave(
   decision: 'APPROVE' | 'REJECT',
   note?: string
 ): Promise<LeaveRequest> {
-  return callRpc<LeaveRequest>('review_leave', {
+  const row = await callRpc<LeaveRequest>('review_leave', {
     p_request_id: id,
     p_decision: decision,
     p_note: note ?? null,
   });
+  return { ...row, days: num(row.days, 0) };
 }
 
 export async function cancelLeave(id: string): Promise<LeaveRequest> {
-  return callRpc<LeaveRequest>('cancel_leave', { p_request_id: id });
+  const row = await callRpc<LeaveRequest>('cancel_leave', { p_request_id: id });
+  return { ...row, days: num(row.days, 0) };
 }
 
 // ---------------------------------------------------------------------------
@@ -412,11 +625,12 @@ export async function reactivateStaff(
   rejoinedDate: string,
   note?: string
 ): Promise<StaffProfile> {
-  return callRpc<StaffProfile>('reactivate_staff', {
+  const row = await callRpc<StaffProfile>('reactivate_staff', {
     p_staff_id: staffId,
     p_rejoined_date: rejoinedDate,
     p_note: note ?? null,
   });
+  return normalizeStaff(row);
 }
 
 // ---------------------------------------------------------------------------
@@ -425,8 +639,8 @@ export async function reactivateStaff(
 
 export async function getMyRole(): Promise<UserProfile['role'] | null> {
   const { data, error } = await supabase.rpc('my_role');
-  if (error) throw error;
-  return (data as UserProfile['role'] | null) ?? null;
+  if (error) return null;
+  return (data as UserProfile['role']) ?? null;
 }
 
 export async function getProfile(uid: string): Promise<UserProfile | null> {
@@ -436,6 +650,7 @@ export async function getProfile(uid: string): Promise<UserProfile | null> {
     uid: String(row.id ?? uid),
     email: String(row.email ?? ''),
     displayName: String(row.displayName ?? ''),
+    photoURL: (row.photoURL as string | undefined) ?? undefined,
     role: (row.role as UserProfile['role']) ?? 'STAFF',
     staffId: (row.staffId as string | undefined) ?? undefined,
     isActive: Boolean(row.isActive ?? true),
@@ -459,4 +674,94 @@ export async function upsertProfile(profile: UserProfile): Promise<void> {
     },
     'id'
   );
+}
+
+// ---------- Payroll Reopen, Rate History, Leave Edit & User Roles ----------
+
+export async function reopenPayrollPeriod(periodId: string, reason: string): Promise<PayrollPeriod> {
+  const { data, error } = await supabase.rpc('reopen_payroll_period', {
+    p_period_id: periodId,
+    p_reason: reason,
+  });
+  if (error) throw new Error(error.message);
+  return normalizePeriod(camelize<PayrollPeriod>(data));
+}
+
+export async function updateLeaveRecord(input: {
+  requestId: string;
+  leaveType: 'CL' | 'EL' | 'LWP';
+  startDate: string;
+  endDate: string;
+  reason: string;
+  status?: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+}): Promise<LeaveRequest> {
+  const { data, error } = await supabase.rpc('update_leave_record', {
+    p_request_id: input.requestId,
+    p_leave_type: input.leaveType,
+    p_start_date: input.startDate,
+    p_end_date: input.endDate,
+    p_reason: input.reason,
+    p_status: input.status ?? null,
+  });
+  if (error) throw new Error(error.message);
+  return camelize<LeaveRequest>(data);
+}
+
+export async function listPayrollRateHistory(): Promise<PayrollRateHistoryEntry[]> {
+  const { data, error } = await supabase
+    .from('payroll_rate_history')
+    .select('*')
+    .order('updated_at', { ascending: false })
+    .limit(100);
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((row) => camelize<PayrollRateHistoryEntry>(row));
+}
+
+export async function insertPayrollRateHistory(
+  entries: Array<Omit<PayrollRateHistoryEntry, 'id' | 'updatedAt'>>
+): Promise<void> {
+  if (entries.length === 0) return;
+  const rows = entries.map((entry) => ({
+    setting_key: entry.settingKey,
+    previous_value: entry.previousValue ?? null,
+    new_value: entry.newValue ?? null,
+    updated_by: entry.updatedBy,
+    effective_period_id: entry.effectivePeriodId ?? null,
+  }));
+  const { error } = await supabase.from('payroll_rate_history').insert(rows);
+  if (error) throw new Error(error.message);
+}
+
+export async function listUserRoles(): Promise<UserRoleEntry[]> {
+  const { data, error } = await supabase
+    .from('user_roles')
+    .select('*')
+    .order('role', { ascending: true })
+    .order('email', { ascending: true });
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((row) => camelize<UserRoleEntry>(row));
+}
+
+export async function upsertUserRole(entry: {
+  email: string;
+  role: 'SUPER_ADMIN' | 'HR';
+  grantedBy?: string;
+}): Promise<void> {
+  await upsertRow(
+    'user_roles',
+    {
+      email: entry.email.trim().toLowerCase(),
+      role: entry.role,
+      granted_by: entry.grantedBy ?? null,
+    },
+    'email'
+  );
+}
+
+export async function deleteUserRole(email: string): Promise<void> {
+  const { error } = await supabase
+    .from('user_roles')
+    .delete()
+    .eq('email', email.trim().toLowerCase());
+  if (error) throw new Error(error.message);
 }

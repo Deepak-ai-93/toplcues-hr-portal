@@ -15,6 +15,18 @@ export interface LeaveDraft {
   reason: string;
 }
 
+export interface LeaveCutoffConfig {
+  timeZone?: string;
+  cutoffTime?: string;
+  enabled?: boolean;
+  now?: Date;
+}
+
+export const DEFAULT_COMPANY_TIMEZONE = 'Asia/Kolkata';
+export const DEFAULT_NEXT_DAY_CUTOFF_TIME = '19:00';
+export const NEXT_DAY_CUTOFF_BANNER =
+  'Since you are applying for next-day leave after the 7 PM cutoff, only Emergency Leave is available.';
+
 export function getLeaveAllowance(rules: PayrollRuleConfig): LeaveAllowance {
   return {
     clAllowed: Number.isFinite(rules.clAllowedPerMonth) ? rules.clAllowedPerMonth : DEFAULT_CL_ALLOWANCE,
@@ -23,6 +35,55 @@ export function getLeaveAllowance(rules: PayrollRuleConfig): LeaveAllowance {
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+export function getLocalDateAndTime(
+  now: Date = new Date(),
+  timeZone: string = DEFAULT_COMPANY_TIMEZONE
+): { date: string; timeMinutes: number } {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(now);
+
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '00';
+  const hour = Number(get('hour')) % 24;
+  const minute = Number(get('minute'));
+  return {
+    date: `${get('year')}-${get('month')}-${get('day')}`,
+    timeMinutes: hour * 60 + minute,
+  };
+}
+
+export function addDaysToIsoDate(isoDate: string, days: number): string {
+  const ms = Date.parse(`${isoDate}T00:00:00Z`);
+  if (!Number.isFinite(ms)) return isoDate;
+  return new Date(ms + days * DAY_MS).toISOString().slice(0, 10);
+}
+
+function parseCutoffMinutes(cutoffTime: string = DEFAULT_NEXT_DAY_CUTOFF_TIME): number {
+  const [hhStr, mmStr] = cutoffTime.split(':');
+  const hh = Number.parseInt(hhStr ?? '19', 10);
+  const mm = Number.parseInt(mmStr ?? '0', 10);
+  if (!Number.isFinite(hh) || !Number.isFinite(mm)) return 19 * 60;
+  return Math.max(0, Math.min(23, hh)) * 60 + Math.max(0, Math.min(59, mm));
+}
+
+export function isNextDayAfterCutoff(
+  startDate: string,
+  config?: LeaveCutoffConfig
+): boolean {
+  if (!startDate || config?.enabled === false) return false;
+  const tz = config?.timeZone || DEFAULT_COMPANY_TIMEZONE;
+  const cutoffMinutes = parseCutoffMinutes(config?.cutoffTime || DEFAULT_NEXT_DAY_CUTOFF_TIME);
+  const { date: localToday, timeMinutes } = getLocalDateAndTime(config?.now || new Date(), tz);
+  const localTomorrow = addDaysToIsoDate(localToday, 1);
+  return startDate === localTomorrow && timeMinutes >= cutoffMinutes;
+}
 
 export function countInclusiveDays(startDate: string, endDate: string): number {
   if (!startDate || !endDate) return 0;
@@ -73,7 +134,8 @@ export function summarizeLeaveBalance(
 export function validateLeaveDraft(
   draft: LeaveDraft,
   rules: PayrollRuleConfig,
-  requests: LeaveRequest[]
+  requests: LeaveRequest[],
+  cutoffConfig?: LeaveCutoffConfig
 ): string[] {
   const errors: string[] = [];
 
@@ -89,6 +151,9 @@ export function validateLeaveDraft(
   }
   if (!draft.reason.trim()) {
     errors.push('A reason is required.');
+  }
+  if (cutoffConfig && isNextDayAfterCutoff(draft.startDate, cutoffConfig) && draft.leaveType !== 'EL') {
+    errors.push(NEXT_DAY_CUTOFF_BANNER);
   }
   if (errors.length > 0) return errors;
 

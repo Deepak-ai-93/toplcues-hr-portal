@@ -118,6 +118,10 @@ export interface LeaveRequest {
   reviewedAt?: string;
   reviewNote?: string;
   cancelledAt?: string;
+  submittedAtUtc?: string;
+  companyTimezone?: string;
+  cutoffApplied?: boolean;
+  policyOutcome?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -176,8 +180,14 @@ export interface PayrollPeriod {
   publishedAt?: string;
 }
 
+export interface SalarySegment {
+  monthlySalary: number;
+  days: number;
+}
+
 export interface PayrollInputFields {
   monthlySalary: number;
+  salarySegments?: SalarySegment[];
   lwpDays: number;
   clDays: number;
   elCount: number;
@@ -282,8 +292,29 @@ export interface CompanySettings {
   payrollEmailSenderName: string;
   payrollEmailSenderAddress: string;
   defaultEmailTemplate: string;
+  companyTimezone?: string;
+  nextDayLeaveCutoffTime?: string;
+  nextDayElOnlyEnabled?: boolean;
+  signatureMaxBytes?: number;
   updatedBy: string;
   updatedAt: string;
+}
+
+export interface PayrollRateHistoryEntry {
+  id: string;
+  settingKey: string;
+  previousValue?: string;
+  newValue?: string;
+  updatedBy: string;
+  updatedAt: string;
+  effectivePeriodId?: string;
+}
+
+export interface UserRoleEntry {
+  email: string;
+  role: 'SUPER_ADMIN' | 'HR';
+  grantedBy?: string;
+  createdAt: string;
 }
 
 export interface PayrollRuleConfig {

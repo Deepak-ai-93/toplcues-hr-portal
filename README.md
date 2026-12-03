@@ -121,4 +121,4 @@ npm run build
 2. Framework preset: **Vite** · Build: `npm run build` · Output: `dist`.
 3. Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` as environment variables in Vercel.
 4. Add the deployed Vercel domain (and custom domain) to the Supabase redirect URLs.
-5. First sign-in as `ceo@topclues.in` seeds default company settings, staff, terms, and the July 2026 period. Staff can also be imported from the Excel/CSV page.
+5. First sign-in as `ceo@topclues.in` seeds default company settings, payroll rules, and terms only (no demo staff or demo payroll). Add real staff manually or import them from the Excel/CSV page.
