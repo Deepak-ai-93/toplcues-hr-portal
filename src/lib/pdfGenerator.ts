@@ -11,6 +11,7 @@ import {
   formatKolkataDate,
   formatKolkataDateTime
 } from './payrollCalculator';
+import { COMPANY_LOGO_DATA_URL } from './companyLogo';
 
 export interface SalarySlipPDFData {
   record: PayrollRecord;
@@ -60,7 +61,8 @@ function pdfCurrency(amount: number): string {
 function renderTextImage(
   text: string,
   fontPx: number,
-  maxWidthMm: number
+  maxWidthMm: number,
+  color = '#94a3b8'
 ): { dataUrl: string; widthMm: number; heightMm: number } | null {
   if (typeof document === 'undefined') return null;
 
@@ -83,7 +85,7 @@ function renderTextImage(
     const ctx = canvas.getContext('2d');
     if (!ctx) return null;
     ctx.font = `${fontPx}px ${fontStack}`;
-    ctx.fillStyle = '#94a3b8';
+    ctx.fillStyle = color;
     ctx.textBaseline = 'middle';
     ctx.fillText(text, paddingPx, canvas.height / 2);
 
@@ -138,11 +140,35 @@ export function generateSalarySlipPDF(data: SalarySlipPDFData): jsPDF {
   doc.setLineWidth(0.4);
   doc.rect(margin, margin, contentWidth, pageHeight - margin * 2);
 
-  let y = margin + 9;
+  let y = margin + 6;
 
   // ---------------------------------------------------------------------------
-  // Header
+  // Header (company logo, then name)
   // ---------------------------------------------------------------------------
+  const logoSource =
+    company.companyLogoUrl && company.companyLogoUrl.trim().startsWith('data:')
+      ? company.companyLogoUrl
+      : COMPANY_LOGO_DATA_URL;
+
+  try {
+    const logoProps = doc.getImageProperties(logoSource);
+    if (logoProps.width > 0 && logoProps.height > 0) {
+      const logoWidth = 36;
+      const logoHeight = (logoProps.height / logoProps.width) * logoWidth;
+      doc.addImage(
+        logoSource,
+        'PNG',
+        pageWidth / 2 - logoWidth / 2,
+        y,
+        logoWidth,
+        logoHeight
+      );
+      y += logoHeight + 6;
+    }
+  } catch {
+    // If the logo cannot be decoded, continue with the text header only.
+  }
+
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(16);
   doc.setTextColor(15, 23, 42);
@@ -536,6 +562,37 @@ export function generateSalarySlipPDF(data: SalarySlipPDFData): jsPDF {
   // Footer
   // ---------------------------------------------------------------------------
   const footerY = pageHeight - margin - 4; // 279mm
+
+  // Bhagavad Gita shloka, shaped via canvas so Devanagari renders correctly
+  // and stays centered just above the footer.
+  const shlokaLines = [
+    'कर्मण्येवाधिकारस्ते मा फलेषु कदाचन।',
+    'मा कर्मफलहेतुर्भूर्मा ते सङ्गोऽस्त्वकर्मणि॥',
+  ];
+  const shlokaImages = shlokaLines
+    .map((line) => renderTextImage(line, 40, contentWidth - 40, '#64748b'))
+    .filter(
+      (img): img is { dataUrl: string; widthMm: number; heightMm: number } => img !== null
+    );
+
+  if (shlokaImages.length > 0) {
+    const gap = 1.6;
+    const totalHeight =
+      shlokaImages.reduce((sum, img) => sum + img.heightMm, 0) + gap * (shlokaImages.length - 1);
+    let shlokaY = footerY - 9 - totalHeight;
+    shlokaImages.forEach((img) => {
+      doc.addImage(
+        img.dataUrl,
+        'PNG',
+        pageWidth / 2 - img.widthMm / 2,
+        shlokaY,
+        img.widthMm,
+        img.heightMm
+      );
+      shlokaY += img.heightMm + gap;
+    });
+  }
+
   const footerNoteRaw =
     company.salarySlipFooter || 'Confidential - Strictly for employee reference only. Topclues Solutions.';
   const footerImage = /[\u0900-\u097F]/.test(footerNoteRaw)
