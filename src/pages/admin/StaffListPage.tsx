@@ -86,6 +86,8 @@ export const StaffListPage: React.FC = () => {
     dateOfJoining: new Date().toISOString().split('T')[0],
     employmentType: 'Full-Time' as EmploymentType,
     workLocation: 'Bengaluru HQ',
+    shiftStartTime: '09:00',
+    shiftEndTime: '17:00',
     monthlySalary: 40000,
     salaryEffectiveDate: new Date().toISOString().split('T')[0],
     notes: '',
@@ -207,6 +209,8 @@ export const StaffListPage: React.FC = () => {
       dateOfJoining: formData.dateOfJoining,
       employmentType: formData.employmentType,
       workLocation: formData.workLocation,
+      shiftStartTime: formData.shiftStartTime || '09:00',
+      shiftEndTime: formData.shiftEndTime || '17:00',
       monthlySalary: Number(formData.monthlySalary),
       salaryEffectiveDate: formData.salaryEffectiveDate,
       status: 'Active',
@@ -843,6 +847,32 @@ export const StaffListPage: React.FC = () => {
                       className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                     />
                   </div>
+
+                  <div>
+                    <label className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
+                      Shift Start Time *
+                    </label>
+                    <input
+                      type="time"
+                      required
+                      value={formData.shiftStartTime}
+                      onChange={(e) => setFormData({ ...formData, shiftStartTime: e.target.value })}
+                      className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
+                      Shift End Time *
+                    </label>
+                    <input
+                      type="time"
+                      required
+                      value={formData.shiftEndTime}
+                      onChange={(e) => setFormData({ ...formData, shiftEndTime: e.target.value })}
+                      className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100"
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -993,6 +1023,12 @@ export const StaffListPage: React.FC = () => {
                 <div>
                   <span className="text-slate-400">Work Location:</span>
                   <div className="text-slate-800 dark:text-slate-200">{selectedStaff.workLocation}</div>
+                </div>
+                <div>
+                  <span className="text-slate-400">Shift Timing:</span>
+                  <div className="font-mono text-slate-800 dark:text-slate-200">
+                    {selectedStaff.shiftStartTime || '09:00'} – {selectedStaff.shiftEndTime || '17:00'}
+                  </div>
                 </div>
                 {selectedStaff.leavingDate && (
                   <div>

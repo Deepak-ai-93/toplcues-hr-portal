@@ -35,6 +35,8 @@ export interface StaffProfile {
   dateOfJoining: string;
   employmentType: EmploymentType;
   workLocation: string;
+  shiftStartTime?: string;
+  shiftEndTime?: string;
   monthlySalary: number;
   salaryEffectiveDate: string;
   status: StaffStatus;

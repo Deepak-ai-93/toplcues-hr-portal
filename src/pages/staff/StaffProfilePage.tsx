@@ -108,6 +108,13 @@ export const StaffProfilePage: React.FC = () => {
             <div className="text-slate-900 dark:text-slate-100">{staffProfile?.workLocation || 'Bengaluru HQ'}</div>
           </div>
 
+          <div className="p-4 rounded-lg bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 space-y-1">
+            <span className="text-slate-400">Assigned Shift Timing</span>
+            <div className="font-mono text-slate-900 dark:text-slate-100">
+              {staffProfile?.shiftStartTime || '09:00'} – {staffProfile?.shiftEndTime || '17:00'}
+            </div>
+          </div>
+
           {staffProfile?.rejoinedDate && (
             <div className="p-4 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 space-y-1">
               <span className="text-emerald-700 dark:text-emerald-300">Rejoined On</span>

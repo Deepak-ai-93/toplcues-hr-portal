@@ -31,6 +31,8 @@ export const StaffEditModal: React.FC<StaffEditModalProps> = ({ staff, allStaff,
     dateOfJoining: (staff.dateOfJoining || '').slice(0, 10),
     employmentType: staff.employmentType,
     workLocation: staff.workLocation,
+    shiftStartTime: staff.shiftStartTime || '09:00',
+    shiftEndTime: staff.shiftEndTime || '17:00',
     notes: staff.notes || '',
   });
   const [errors, setErrors] = useState<string[]>([]);
@@ -93,6 +95,8 @@ export const StaffEditModal: React.FC<StaffEditModalProps> = ({ staff, allStaff,
         dateOfJoining: form.dateOfJoining,
         employmentType: form.employmentType as EmploymentType,
         workLocation: form.workLocation.trim(),
+        shiftStartTime: form.shiftStartTime || '09:00',
+        shiftEndTime: form.shiftEndTime || '17:00',
         notes: form.notes.trim(),
         updatedAt: new Date().toISOString(),
       });
@@ -272,6 +276,26 @@ export const StaffEditModal: React.FC<StaffEditModalProps> = ({ staff, allStaff,
                 required
                 value={form.workLocation}
                 onChange={(e) => setForm({ ...form, workLocation: e.target.value })}
+                className={inputClass}
+              />
+            </div>
+            <div>
+              <label className="block text-slate-700 dark:text-slate-300 font-medium mb-1">Shift Start Time *</label>
+              <input
+                type="time"
+                required
+                value={form.shiftStartTime}
+                onChange={(e) => setForm({ ...form, shiftStartTime: e.target.value })}
+                className={inputClass}
+              />
+            </div>
+            <div>
+              <label className="block text-slate-700 dark:text-slate-300 font-medium mb-1">Shift End Time *</label>
+              <input
+                type="time"
+                required
+                value={form.shiftEndTime}
+                onChange={(e) => setForm({ ...form, shiftEndTime: e.target.value })}
                 className={inputClass}
               />
             </div>
