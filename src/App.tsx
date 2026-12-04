@@ -13,6 +13,7 @@ import { CompanySettingsPage } from './pages/admin/CompanySettingsPage';
 import { DashboardPage } from './pages/admin/DashboardPage';
 import { EmailHistoryPage } from './pages/admin/EmailHistoryPage';
 import { ExcelImportPage } from './pages/admin/ExcelImportPage';
+import { ExpenseClaimsPage } from './pages/admin/ExpenseClaimsPage';
 import { LeaveCalendarPage } from './pages/admin/LeaveCalendarPage';
 import { LeaveRequestsPage } from './pages/admin/LeaveRequestsPage';
 import { NotificationsPage } from './pages/admin/NotificationsPage';
@@ -29,6 +30,7 @@ import { LandingPage } from './pages/LandingPage';
 import { StaffNotificationsPage } from './pages/staff/NotificationsPage';
 import { StaffBankDetailsPage } from './pages/staff/StaffBankDetailsPage';
 import { StaffDashboardPage } from './pages/staff/StaffDashboardPage';
+import { StaffExpenseClaimsPage } from './pages/staff/StaffExpenseClaimsPage';
 import { StaffHelpPage } from './pages/staff/StaffHelpPage';
 import { StaffLeaveCalendarPage } from './pages/staff/StaffLeaveCalendarPage';
 import { StaffLeavePage } from './pages/staff/StaffLeavePage';
@@ -110,6 +112,8 @@ const AppContent: React.FC = () => {
         return <SalaryRevisionsPage />;
       case 'points-management':
         return <PointsManagementPage />;
+      case 'expense-claims':
+        return <ExpenseClaimsPage />;
       case 'notifications':
         return <NotificationsPage />;
       case 'salary-slips':
@@ -138,6 +142,8 @@ const AppContent: React.FC = () => {
         return <StaffLeaveCalendarPage />;
       case 'staff-points':
         return <StaffPointsPage />;
+      case 'staff-expense-claims':
+        return <StaffExpenseClaimsPage />;
       case 'staff-notifications':
         return <StaffNotificationsPage />;
       case 'staff-resignation':

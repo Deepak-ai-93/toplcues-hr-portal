@@ -1,0 +1,135 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import { CheckCircle2, Receipt, XCircle } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { listExpenseClaims, listStaff, reviewExpenseClaim } from '../../lib/api';
+import { formatIndianCurrency } from '../../lib/payrollCalculator';
+import type { ExpenseClaim, ExpenseClaimType, StaffProfile } from '../../types';
+
+const CLAIM_LABELS: Record<ExpenseClaimType, string> = {
+  PETROL_FUEL: 'Petrol / Fuel',
+  FOOD: 'Food Expense',
+  TELECALLER_INCENTIVE: 'Telecaller Incentive',
+  OTHER_EXPENSE: 'Other Expense',
+};
+
+export const ExpenseClaimsPage: React.FC = () => {
+  const [claims, setClaims] = useState<ExpenseClaim[]>([]);
+  const [staffList, setStaffList] = useState<StaffProfile[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+
+  useEffect(() => {
+    setIsLoading(true);
+    Promise.all([listExpenseClaims(), listStaff()])
+      .then(([claimRows, staffRows]) => {
+        setClaims(claimRows);
+        setStaffList(staffRows);
+      })
+      .finally(() => setIsLoading(false));
+  }, []);
+
+  const staffById = useMemo(() => new Map(staffList.map((s) => [s.id, s])), [staffList]);
+
+  async function handleReview(id: string, decision: 'APPROVE' | 'REJECT') {
+    const note =
+      decision === 'REJECT' ? window.prompt('Enter rejection reason (optional):') ?? undefined : undefined;
+    try {
+      const updated = await reviewExpenseClaim(id, decision, note);
+      setClaims((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Failed to update claim.');
+    }
+  }
+
+  return (
+    <div className="space-y-5">
+      <div>
+        <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">
+          Expense & Incentive Claims
+        </h1>
+        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+          Review and approve petrol/fuel, food, other work reimbursements, and telecaller incentives separately from base payroll.
+        </p>
+      </div>
+
+      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-slate-500 uppercase tracking-wider text-[11px]">
+              <tr>
+                <th className="py-3 px-4 font-semibold">Employee</th>
+                <th className="py-3 px-4 font-semibold">Date</th>
+                <th className="py-3 px-4 font-semibold">Category</th>
+                <th className="py-3 px-4 font-semibold">Description</th>
+                <th className="py-3 px-4 font-semibold text-right">Amount</th>
+                <th className="py-3 px-4 font-semibold">Status</th>
+                <th className="py-3 px-4 font-semibold text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {isLoading ? (
+                <tr>
+                  <td colSpan={7} className="py-8 text-center text-slate-400">
+                    Loading claims...
+                  </td>
+                </tr>
+              ) : claims.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-10 text-center text-slate-400">
+                    <Receipt className="w-6 h-6 mx-auto mb-2 opacity-40" />
+                    No expense or incentive claims found.
+                  </td>
+                </tr>
+              ) : (
+                claims.map((c) => {
+                  const staff = staffById.get(c.staffId);
+                  return (
+                    <tr key={c.id}>
+                      <td className="py-3 px-4 font-semibold">
+                        {staff?.fullName || c.staffId}
+                      </td>
+                      <td className="py-3 px-4 font-mono">{c.expenseDate}</td>
+                      <td className="py-3 px-4">{CLAIM_LABELS[c.claimType]}</td>
+                      <td className="py-3 px-4 max-w-xs truncate">{c.description}</td>
+                      <td className="py-3 px-4 text-right font-mono font-semibold">
+                        {formatIndianCurrency(c.amount)}
+                      </td>
+                      <td className="py-3 px-4 font-semibold">{c.status}</td>
+                      <td className="py-3 px-4 text-right">
+                        {c.status === 'PENDING' ? (
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => void handleReview(c.id, 'APPROVE')}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-600 text-white hover:bg-emerald-700"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              Approve
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleReview(c.id, 'REJECT')}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-rose-600 text-white hover:bg-rose-700"
+                            >
+                              <XCircle className="w-3.5 h-3.5" />
+                              Reject
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="text-slate-400">Reviewed</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+};

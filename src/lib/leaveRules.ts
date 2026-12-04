@@ -1,6 +1,6 @@
-import { LeaveBalance, LeaveRequest, LeaveType, PayrollRuleConfig } from '../types';
+import { LeaveBalance, LeaveDuration, LeaveRequest, LeaveType, PayrollRuleConfig } from '../types';
 
-export const DEFAULT_CL_ALLOWANCE = 7;
+export const DEFAULT_CL_ALLOWANCE = 1;
 export const DEFAULT_EL_ALLOWANCE = 1;
 
 export interface LeaveAllowance {
@@ -10,6 +10,7 @@ export interface LeaveAllowance {
 
 export interface LeaveDraft {
   leaveType: LeaveType;
+  leaveDuration?: LeaveDuration;
   startDate: string;
   endDate: string;
   reason: string;
@@ -82,7 +83,7 @@ export function isNextDayAfterCutoff(
   const cutoffMinutes = parseCutoffMinutes(config?.cutoffTime || DEFAULT_NEXT_DAY_CUTOFF_TIME);
   const { date: localToday, timeMinutes } = getLocalDateAndTime(config?.now || new Date(), tz);
   const localTomorrow = addDaysToIsoDate(localToday, 1);
-  return startDate === localTomorrow && timeMinutes >= cutoffMinutes;
+  return startDate === localToday || (startDate === localTomorrow && timeMinutes >= cutoffMinutes);
 }
 
 export function countInclusiveDays(startDate: string, endDate: string): number {
@@ -152,12 +153,29 @@ export function validateLeaveDraft(
   if (!draft.reason.trim()) {
     errors.push('A reason is required.');
   }
-  if (cutoffConfig && isNextDayAfterCutoff(draft.startDate, cutoffConfig) && draft.leaveType !== 'EL') {
+  const duration = draft.leaveDuration ?? 'FULL_DAY';
+  if (duration !== 'FULL_DAY' && draft.startDate !== draft.endDate) {
+    errors.push('Half-day leave must start and end on the same date.');
+  }
+  if (
+    cutoffConfig &&
+    duration !== 'SECOND_HALF' &&
+    isNextDayAfterCutoff(draft.startDate, cutoffConfig) &&
+    draft.leaveType !== 'EL'
+  ) {
     errors.push(NEXT_DAY_CUTOFF_BANNER);
   }
   if (errors.length > 0) return errors;
 
-  const days = countInclusiveDays(draft.startDate, draft.endDate);
+  const isShortNotice = cutoffConfig ? isNextDayAfterCutoff(draft.startDate, cutoffConfig) : false;
+  const days =
+    duration === 'SECOND_HALF'
+      ? 0.5
+      : duration === 'FIRST_HALF'
+      ? isShortNotice
+        ? 1
+        : 0.5
+      : countInclusiveDays(draft.startDate, draft.endDate);
   if (days <= 0) return ['Invalid date range.'];
 
   const month = monthOf(draft.startDate);
@@ -187,6 +205,8 @@ export function validateLeaveDraft(
 
 export interface AutoLeaveClassification {
   leaveType: LeaveType;
+  leaveDuration: LeaveDuration;
+  effectiveDays: number;
   label: string;
   explanation: string;
 }
@@ -196,39 +216,61 @@ export function determineAutoLeaveType(
   endDate: string,
   rules: PayrollRuleConfig,
   requests: LeaveRequest[],
-  cutoffConfig?: LeaveCutoffConfig
+  cutoffConfig?: LeaveCutoffConfig,
+  leaveDuration: LeaveDuration = 'FULL_DAY'
 ): AutoLeaveClassification {
   const month = monthOf(startDate);
-  const days = Math.max(1, countInclusiveDays(startDate, endDate));
-  const balance = summarizeLeaveBalance(requests, rules, month);
+  const isShortNotice = Boolean(cutoffConfig && isNextDayAfterCutoff(startDate, cutoffConfig));
 
-  if (cutoffConfig && isNextDayAfterCutoff(startDate, cutoffConfig)) {
+  if (leaveDuration === 'FIRST_HALF' && isShortNotice) {
     return {
       leaveType: 'EL',
-      label: 'Emergency Leave (EL)',
-      explanation: 'Next-day leave after cutoff is classified as Emergency Leave.',
+      leaveDuration,
+      effectiveDays: 1,
+      label: 'Full-Day Emergency Leave (EL — 1.0 day)',
+      explanation: 'First-half leave requested same morning or after 7 PM previous day is treated as full-day EL.',
     };
   }
 
-  if (days <= balance.clRemaining) {
+  const effectiveDays =
+    leaveDuration === 'FULL_DAY' ? Math.max(1, countInclusiveDays(startDate, endDate)) : 0.5;
+  const balance = summarizeLeaveBalance(requests, rules, month);
+
+  if (leaveDuration === 'FULL_DAY' && isShortNotice) {
+    return {
+      leaveType: 'EL',
+      leaveDuration,
+      effectiveDays,
+      label: 'Emergency Leave (EL)',
+      explanation: 'Same-day or post-7 PM next-day leave is classified as Emergency Leave.',
+    };
+  }
+
+  if (effectiveDays <= balance.clRemaining) {
     return {
       leaveType: 'CL',
-      label: 'Casual Leave (CL)',
+      leaveDuration,
+      effectiveDays,
+      label: `Casual Leave (CL${leaveDuration !== 'FULL_DAY' ? ' — Half Day' : ''})`,
       explanation: `Covered by your Casual Leave balance (${balance.clRemaining} day(s) remaining this month).`,
     };
   }
 
-  if (days <= balance.elRemaining) {
+  if (effectiveDays <= balance.elRemaining) {
     return {
       leaveType: 'EL',
-      label: 'Emergency Leave (EL)',
+      leaveDuration,
+      effectiveDays,
+      label: `Emergency Leave (EL${leaveDuration !== 'FULL_DAY' ? ' — Half Day' : ''})`,
       explanation: `Casual Leave allowance reached; covered by Emergency Leave (${balance.elRemaining} day(s) remaining).`,
     };
   }
 
   return {
     leaveType: 'LWP',
-    label: 'Leave Without Pay (LWP)',
+    leaveDuration,
+    effectiveDays,
+    label: `Leave Without Pay (LWP${leaveDuration !== 'FULL_DAY' ? ' — Half Day' : ''})`,
     explanation: 'Paid CL/EL allowance for this month is exhausted; classified as Leave Without Pay.',
   };
 }

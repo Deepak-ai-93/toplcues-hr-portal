@@ -9,7 +9,10 @@ import type {
   CompanySettings,
   DocumentType,
   EmailJob,
+  ExpenseClaim,
+  ExpenseClaimType,
   LeaveCalendarEntry,
+  LeaveDuration,
   LeaveRequest,
   LeaveType,
   Notification,
@@ -561,6 +564,7 @@ export async function listLeaveRequests(staffId?: string): Promise<LeaveRequest[
 
 export async function applyLeave(input: {
   leaveType: LeaveType;
+  leaveDuration?: LeaveDuration;
   startDate: string;
   endDate: string;
   reason: string;
@@ -572,6 +576,7 @@ export async function applyLeave(input: {
     p_end_date: input.endDate,
     p_reason: input.reason,
     p_staff_id: input.staffId ?? null,
+    p_leave_duration: input.leaveDuration ?? 'FULL_DAY',
   });
   return { ...row, days: num(row.days, 0) };
 }
@@ -1144,4 +1149,53 @@ export async function sendBulkSalarySlipEmails(input: {
     }
   }
   return { sent, failed };
+}
+
+// ---------------------------------------------------------------------------
+// Expense Claims & Telecaller Incentives
+// ---------------------------------------------------------------------------
+
+export async function listExpenseClaims(staffId?: string): Promise<ExpenseClaim[]> {
+  let query = supabase
+    .from('expense_claims')
+    .select('*')
+    .order('expense_date', { ascending: false })
+    .order('created_at', { ascending: false });
+  if (staffId) query = query.eq('staff_id', staffId);
+  const { data, error } = await query;
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((row) => {
+    const c = camelize<ExpenseClaim>(row);
+    return { ...c, amount: num(c.amount, 0) };
+  });
+}
+
+export async function submitExpenseClaim(input: {
+  claimType: ExpenseClaimType;
+  expenseDate: string;
+  amount: number;
+  description: string;
+  staffId?: string;
+}): Promise<ExpenseClaim> {
+  const row = await callRpc<ExpenseClaim>('submit_expense_claim', {
+    p_claim_type: input.claimType,
+    p_expense_date: input.expenseDate,
+    p_amount: input.amount,
+    p_description: input.description,
+    p_staff_id: input.staffId ?? null,
+  });
+  return { ...row, amount: num(row.amount, 0) };
+}
+
+export async function reviewExpenseClaim(
+  id: string,
+  decision: 'APPROVE' | 'REJECT',
+  note?: string
+): Promise<ExpenseClaim> {
+  const row = await callRpc<ExpenseClaim>('review_expense_claim', {
+    p_claim_id: id,
+    p_decision: decision,
+    p_note: note ?? null,
+  });
+  return { ...row, amount: num(row.amount, 0) };
 }

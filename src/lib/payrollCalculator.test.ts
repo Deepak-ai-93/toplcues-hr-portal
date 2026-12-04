@@ -140,14 +140,11 @@ test('CL and EL Combinations', () => {
   const baseSalary = 31000;
   const payrollDays = 31; // perDaySalary = 1000
 
-  // Combo 1: CL 2 + EL 0
-  // allowedELWithinCL = min(0, 1) = 0
-  // excessCLDays = max(0, 2 + 0 - 2) = 0
-  // extraELCount = max(0, 0 - 1) = 0
+  // Combo 1: CL 1 + EL 0 (within 1 CL/month policy)
   const c1 = calculatePayroll({
     monthlySalary: baseSalary,
     lwpDays: 0,
-    clDays: 2,
+    clDays: 1,
     elCount: 0,
     lateCount: 0,
     extraBreakHours: 0,
@@ -163,10 +160,7 @@ test('CL and EL Combinations', () => {
   assert.equal(c1.extraELCount, 0);
   assert.equal(c1.extraELDeduction, 0);
 
-  // Combo 2: CL 1 + EL 1
-  // allowedELWithinCL = min(1, 1) = 1
-  // excessCLDays = max(0, 1 + 1 - 2) = 0
-  // extraELCount = max(0, 1 - 1) = 0
+  // Combo 2: CL 1 + EL 1 (1 + 1 - 1 = 1 excess CL day)
   const c2 = calculatePayroll({
     monthlySalary: baseSalary,
     lwpDays: 0,
@@ -181,15 +175,12 @@ test('CL and EL Combinations', () => {
     outdoorWorkingDays: 0,
     holidayWorkingHours: 0,
   }, payrollDays);
-  assert.equal(c2.excessCLDays, 0);
-  assert.equal(c2.excessCLDeduction, 0);
+  assert.equal(c2.excessCLDays, 1);
+  assert.equal(c2.excessCLDeduction, 1000);
   assert.equal(c2.extraELCount, 0);
   assert.equal(c2.extraELDeduction, 0);
 
-  // Combo 3: CL 2 + EL 1
-  // allowedELWithinCL = min(1, 1) = 1
-  // excessCLDays = max(0, 2 + 1 - 2) = 1 (1 day excess CL deduction)
-  // extraELCount = max(0, 1 - 1) = 0
+  // Combo 3: CL 2 + EL 1 (2 + 1 - 1 = 2 excess CL days)
   const c3 = calculatePayroll({
     monthlySalary: baseSalary,
     lwpDays: 0,
@@ -204,16 +195,12 @@ test('CL and EL Combinations', () => {
     outdoorWorkingDays: 0,
     holidayWorkingHours: 0,
   }, payrollDays);
-  assert.equal(c3.excessCLDays, 1);
-  assert.equal(c3.excessCLDeduction, 1000);
+  assert.equal(c3.excessCLDays, 2);
+  assert.equal(c3.excessCLDeduction, 2000);
   assert.equal(c3.extraELCount, 0);
   assert.equal(c3.extraELDeduction, 0);
 
-  // Combo 4: CL 2 + EL 2
-  // allowedELWithinCL = min(2, 1) = 1
-  // excessCLDays = max(0, 2 + 1 - 2) = 1 day excess CL
-  // extraELCount = max(0, 2 - 1) = 1 extra EL (1.5 days per-day salary)
-  // total deduction for CL/EL = 1000 + 1500 = 2500
+  // Combo 4: CL 2 + EL 2 (excess CL = 2, extra EL = 1 @ 1.5x)
   const c4 = calculatePayroll({
     monthlySalary: baseSalary,
     lwpDays: 0,
@@ -228,8 +215,8 @@ test('CL and EL Combinations', () => {
     outdoorWorkingDays: 0,
     holidayWorkingHours: 0,
   }, payrollDays);
-  assert.equal(c4.excessCLDays, 1);
-  assert.equal(c4.excessCLDeduction, 1000);
+  assert.equal(c4.excessCLDays, 2);
+  assert.equal(c4.excessCLDeduction, 2000);
   assert.equal(c4.extraELCount, 1);
   assert.equal(c4.extraELDeduction, 1500);
 });
@@ -249,7 +236,8 @@ test('Decimal hours & addition calculations', () => {
     extraPayment: 500, // 500
     extraHours: 4.5, // 4.5 * 100 = 450
     holidayWorkingDays: 1, // 1 * 1000 * 1.5 = 1500
-    outdoorWorkingDays: 2, // 2 * 500 = 1000
+    outdoorWorkingDays: 2, // 2 * 250 = 500
+    outstationNightStayDays: 1, // 1 * 500 = 500
     holidayWorkingHours: 3, // 3 * 150 = 450
   }, payrollDays);
 
@@ -259,7 +247,7 @@ test('Decimal hours & addition calculations', () => {
   assert.equal(res.earlyLeaveDeduction, 75);
   assert.equal(res.totalDeductions, 1200);
 
-  // Gross Additions = 500 + 450 + 1500 + 1000 + 450 = 3900
+  // Gross Additions = 500 + 450 + 1500 + 500 + 500 + 450 = 3900
   assert.equal(res.grossAdditions, 3900);
   assert.equal(res.grossEarnings, 33900);
   assert.equal(res.netSalary, 32700);
@@ -320,22 +308,22 @@ test('Raj dummy employee salary calculation (July 2026 - 31 days)', () => {
   assert.equal(res.perDaySalary, 1000);
   assert.equal(res.lwpDeduction, 4000);
   assert.equal(res.allowedELWithinCL, 1);
-  assert.equal(res.excessCLDays, 3);
-  assert.equal(res.excessCLDeduction, 3000);
+  assert.equal(res.excessCLDays, 4);
+  assert.equal(res.excessCLDeduction, 4000);
   assert.equal(res.extraELCount, 1);
   assert.equal(res.extraELDeduction, 1500);
   assert.equal(res.lateDeduction, 0);
   assert.equal(res.extraBreakDeduction, 0);
   assert.equal(res.earlyLeaveDeduction, 700);
-  assert.equal(res.totalDeductions, 9200);
+  assert.equal(res.totalDeductions, 10200);
 
   assert.equal(res.extraHoursPayment, 800);
   assert.equal(res.holidayDayPayment, 1500);
-  assert.equal(res.outdoorPayment, 250);
+  assert.equal(res.outdoorPayment, 125);
   assert.equal(res.holidayHourlyPayment, 75);
-  assert.equal(res.grossAdditions, 2625);
-  assert.equal(res.grossEarnings, 33625);
-  assert.equal(res.netSalary, 24425);
+  assert.equal(res.grossAdditions, 2500);
+  assert.equal(res.grossEarnings, 33500);
+  assert.equal(res.netSalary, 23300);
 });
 
 test('Mid-month salary proration across two salary segments', () => {

@@ -102,12 +102,14 @@ export interface ResignationRequest {
 }
 
 export type LeaveType = 'CL' | 'EL' | 'LWP';
+export type LeaveDuration = 'FULL_DAY' | 'FIRST_HALF' | 'SECOND_HALF';
 export type LeaveStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
 
 export interface LeaveRequest {
   id: string;
   staffId: string;
   leaveType: LeaveType;
+  leaveDuration?: LeaveDuration;
   startDate: string;
   endDate: string;
   days: number;
@@ -203,6 +205,7 @@ export interface PayrollInputFields {
   extraHours: number;
   holidayWorkingDays: number;
   outdoorWorkingDays: number;
+  outstationNightStayDays?: number;
   holidayWorkingHours: number;
   remarks?: string;
 }
@@ -223,6 +226,7 @@ export interface PayrollCalculationBreakdown {
   extraHoursPayment: number;
   holidayDayPayment: number;
   outdoorPayment: number;
+  outstationNightStayPayment?: number;
   holidayHourlyPayment: number;
   grossAdditions: number;
   grossEarnings: number;
@@ -343,7 +347,9 @@ export interface PayrollRuleConfig {
   earlyLeaveRatePerHour: number; // default: 50
   extraHoursRatePerHour: number; // default: 100
   holidayWorkingDayMultiplier: number; // default: 1.5
-  outdoorWorkRatePerDay: number; // default: 500
+  outdoorWorkRatePerDay: number; // default: 250
+  outstationNightStayRate?: number; // default: 500
+  lateGraceMinutes?: number; // default: 10
   holidayHourlyRate: number; // default: 150
   status: 'Active' | 'Archived';
   effectiveFrom: string;
@@ -397,9 +403,12 @@ export type NotificationType =
   | 'POINT_ADJUSTED'
   | 'SALARY_REVISION_CREATED'
   | 'SALARY_REVISION_APPROVED'
-  | 'SALARY_REVISION_REJECTED';
+  | 'SALARY_REVISION_REJECTED'
+  | 'EXPENSE_SUBMITTED'
+  | 'EXPENSE_APPROVED'
+  | 'EXPENSE_REJECTED';
 
-export type NotificationEntityType = 'LEAVE' | 'RESIGNATION' | 'PAYROLL' | 'STAFF' | 'SETTINGS' | 'POINTS';
+export type NotificationEntityType = 'LEAVE' | 'RESIGNATION' | 'PAYROLL' | 'STAFF' | 'SETTINGS' | 'POINTS' | 'EXPENSE';
 
 export interface Notification {
   id: string;
@@ -515,4 +524,23 @@ export interface UnavailableStaffEntry {
   employeeCode: string;
   department?: string;
   leaveType: LeaveType;
+}
+
+export type ExpenseClaimType = 'PETROL_FUEL' | 'FOOD' | 'TELECALLER_INCENTIVE' | 'OTHER_EXPENSE';
+export type ExpenseClaimStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+
+export interface ExpenseClaim {
+  id: string;
+  staffId: string;
+  claimType: ExpenseClaimType;
+  expenseDate: string;
+  amount: number;
+  description: string;
+  status: ExpenseClaimStatus;
+  reviewedBy?: string;
+  reviewedAt?: string;
+  reviewNote?: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
 }

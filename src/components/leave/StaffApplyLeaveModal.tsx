@@ -12,7 +12,7 @@ import {
   LeaveCutoffConfig,
   validateLeaveDraft,
 } from '../../lib/leaveRules';
-import type { LeaveCalendarEntry, LeaveRequest, PayrollRuleConfig } from '../../types';
+import type { LeaveCalendarEntry, LeaveDuration, LeaveRequest, PayrollRuleConfig } from '../../types';
 
 interface StaffApplyLeaveModalProps {
   initialDate: string;
@@ -35,14 +35,23 @@ export const StaffApplyLeaveModal: React.FC<StaffApplyLeaveModalProps> = ({
 }) => {
   const [startDate, setStartDate] = useState(initialDate);
   const [endDate, setEndDate] = useState(initialDate);
+  const [leaveDuration, setLeaveDuration] = useState<LeaveDuration>('FULL_DAY');
   const [reason, setReason] = useState('');
   const [errors, setErrors] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
 
-  const days = countInclusiveDays(startDate, endDate);
+  const effectiveEndDate = leaveDuration === 'FULL_DAY' ? endDate : startDate;
   const classification = useMemo(
-    () => determineAutoLeaveType(startDate, endDate, rules, requests, cutoffConfig),
-    [startDate, endDate, rules, requests, cutoffConfig]
+    () =>
+      determineAutoLeaveType(
+        startDate,
+        effectiveEndDate,
+        rules,
+        requests,
+        cutoffConfig,
+        leaveDuration
+      ),
+    [startDate, effectiveEndDate, rules, requests, cutoffConfig, leaveDuration]
   );
 
   async function handleSubmit(e: React.FormEvent) {
@@ -50,8 +59,9 @@ export const StaffApplyLeaveModal: React.FC<StaffApplyLeaveModalProps> = ({
     const validationErrors = validateLeaveDraft(
       {
         leaveType: classification.leaveType,
+        leaveDuration,
         startDate,
-        endDate,
+        endDate: effectiveEndDate,
         reason,
       },
       rules,
@@ -68,8 +78,9 @@ export const StaffApplyLeaveModal: React.FC<StaffApplyLeaveModalProps> = ({
     try {
       await applyLeave({
         leaveType: classification.leaveType,
+        leaveDuration,
         startDate,
-        endDate,
+        endDate: effectiveEndDate,
         reason: reason.trim(),
       });
       onSubmitted(startDate);
@@ -121,6 +132,34 @@ export const StaffApplyLeaveModal: React.FC<StaffApplyLeaveModalProps> = ({
             </div>
           )}
 
+          <div>
+            <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
+              Leave Duration *
+            </label>
+            <div className="grid grid-cols-3 gap-2">
+              {(
+                [
+                  { id: 'FULL_DAY', label: 'Full Day' },
+                  { id: 'FIRST_HALF', label: 'First Half' },
+                  { id: 'SECOND_HALF', label: 'Second Half' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setLeaveDuration(opt.id)}
+                  className={`py-1.5 px-2 rounded-lg border font-medium transition-colors ${
+                    leaveDuration === opt.id
+                      ? 'bg-indigo-600 text-white border-indigo-600'
+                      : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
@@ -133,7 +172,7 @@ export const StaffApplyLeaveModal: React.FC<StaffApplyLeaveModalProps> = ({
                 onChange={(e) => {
                   const val = e.target.value;
                   setStartDate(val);
-                  if (endDate < val) setEndDate(val);
+                  if (endDate < val || leaveDuration !== 'FULL_DAY') setEndDate(val);
                 }}
                 className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100"
               />
@@ -146,9 +185,10 @@ export const StaffApplyLeaveModal: React.FC<StaffApplyLeaveModalProps> = ({
                 type="date"
                 required
                 min={startDate}
-                value={endDate}
+                disabled={leaveDuration !== 'FULL_DAY'}
+                value={effectiveEndDate}
                 onChange={(e) => setEndDate(e.target.value)}
-                className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100"
+                className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 disabled:opacity-60"
               />
             </div>
           </div>
@@ -157,7 +197,7 @@ export const StaffApplyLeaveModal: React.FC<StaffApplyLeaveModalProps> = ({
             <Info className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
             <div>
               <div className="font-semibold text-indigo-900 dark:text-indigo-200">
-                {classification.label} {days > 0 ? `• ${days} day(s)` : ''}
+                {classification.label} • {classification.effectiveDays} day(s)
               </div>
               <p className="text-[11px] text-indigo-700 dark:text-indigo-300 mt-0.5">
                 {classification.explanation}

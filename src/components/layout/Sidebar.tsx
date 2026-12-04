@@ -18,6 +18,7 @@ import {
   History,
   LayoutDashboard,
   Mail,
+  Receipt,
   ScrollText,
   Settings,
   ShieldCheck,
@@ -47,6 +48,7 @@ export type ActiveTab =
   | 'resignation-requests'
   | 'salary-revisions'
   | 'points-management'
+  | 'expense-claims'
   | 'notifications'
   | 'staff-dashboard'
   | 'staff-salary-history'
@@ -57,6 +59,7 @@ export type ActiveTab =
   | 'staff-leave'
   | 'staff-leave-calendar'
   | 'staff-points'
+  | 'staff-expense-claims'
   | 'staff-notifications'
   | 'staff-resignation';
 
@@ -80,6 +83,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, isOpe
     { tab: 'resignation-requests', label: 'Resignation Requests', icon: UserMinus },
     { tab: 'salary-revisions', label: 'Salary Revisions', icon: TrendingUp },
     { tab: 'points-management', label: 'Points Management', icon: Award },
+    { tab: 'expense-claims', label: 'Expense & Incentives', icon: Receipt },
     { tab: 'notifications', label: 'Notifications', icon: Bell },
     { tab: 'salary-slips', label: 'Salary Slips', icon: FileText },
     { tab: 'email-history', label: 'Email Delivery Queue', icon: Mail },
@@ -96,6 +100,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, isOpe
     { tab: 'staff-leave', label: 'Apply for Leave', icon: CalendarDays },
     { tab: 'staff-leave-calendar', label: 'Leave Calendar', icon: Calendar },
     { tab: 'staff-points', label: 'My Points', icon: Award },
+    { tab: 'staff-expense-claims', label: 'Expenses & Incentives', icon: Receipt },
     { tab: 'staff-notifications', label: 'Notifications', icon: Bell },
     { tab: 'staff-resignation', label: 'My Resignation', icon: FileWarning },
     { tab: 'staff-salary-history', label: 'My Salary History', icon: History },

@@ -169,16 +169,29 @@ test('7 PM next-day EL-only rule: allows CL before 19:00 IST, restricts at/after
 });
 
 test('7 PM next-day rule handles UTC vs Asia/Kolkata midnight rollover', () => {
-  // 2026-11-10 19:00 UTC === 2026-11-11 00:30 IST (already Nov 11 in IST, so Nov 12 is next day, not Nov 11)
+  // 2026-11-10 19:00 UTC === 2026-11-11 00:30 IST (already Nov 11 in IST: same-day is short-notice, Nov 12 is not)
   const istPastMidnight = new Date('2026-11-10T19:00:00Z');
   assert.equal(
     isNextDayAfterCutoff('2026-11-11', { timeZone: 'Asia/Kolkata', cutoffTime: '19:00', enabled: true, now: istPastMidnight }),
-    false
+    true
   );
   assert.equal(
     isNextDayAfterCutoff('2026-11-12', { timeZone: 'Asia/Kolkata', cutoffTime: '19:00', enabled: true, now: istPastMidnight }),
     false
   );
+});
+
+test('determineAutoLeaveType handles FIRST_HALF short-notice -> full EL and SECOND_HALF -> 0.5 day', () => {
+  const afterCutoff = new Date('2026-11-10T16:00:00Z'); // 21:30 IST
+  const cutoffCfg = { timeZone: 'Asia/Kolkata', cutoffTime: '19:00', enabled: true, now: afterCutoff };
+
+  const firstHalfShort = determineAutoLeaveType('2026-11-11', '2026-11-11', rules, [], cutoffCfg, 'FIRST_HALF');
+  assert.equal(firstHalfShort.leaveType, 'EL');
+  assert.equal(firstHalfShort.effectiveDays, 1);
+
+  const secondHalf = determineAutoLeaveType('2026-11-11', '2026-11-11', rules, [], cutoffCfg, 'SECOND_HALF');
+  assert.equal(secondHalf.leaveType, 'CL');
+  assert.equal(secondHalf.effectiveDays, 0.5);
 });
 
 test('determineAutoLeaveType classifies CL -> EL -> LWP and EL after cutoff', () => {

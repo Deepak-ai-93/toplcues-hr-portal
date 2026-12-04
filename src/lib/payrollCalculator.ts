@@ -26,7 +26,7 @@ export function roundToPaise(amount: number): number {
 export const DEFAULT_PAYROLL_RULES: PayrollRuleConfig = {
   id: 'rules-v1.0',
   versionNumber: '1.0',
-  clAllowedPerMonth: 2,
+  clAllowedPerMonth: 1,
   elAllowedWithinCL: 1,
   excessELMultiplier: 1.5,
   lateAllowedGrace: 2,
@@ -36,7 +36,9 @@ export const DEFAULT_PAYROLL_RULES: PayrollRuleConfig = {
   earlyLeaveRatePerHour: 50,
   extraHoursRatePerHour: 100,
   holidayWorkingDayMultiplier: 1.5,
-  outdoorWorkRatePerDay: 500,
+  outdoorWorkRatePerDay: 250,
+  outstationNightStayRate: 500,
+  lateGraceMinutes: 10,
   holidayHourlyRate: 150,
   status: 'Active',
   effectiveFrom: '2026-04-01',
@@ -129,6 +131,7 @@ export function calculatePayroll(
   const extraHoursRatePerHour = Math.max(0, finiteOr(rules?.extraHoursRatePerHour, DEFAULT_PAYROLL_RULES.extraHoursRatePerHour));
   const holidayWorkingDayMultiplier = Math.max(0, finiteOr(rules?.holidayWorkingDayMultiplier, DEFAULT_PAYROLL_RULES.holidayWorkingDayMultiplier));
   const outdoorWorkRatePerDay = Math.max(0, finiteOr(rules?.outdoorWorkRatePerDay, DEFAULT_PAYROLL_RULES.outdoorWorkRatePerDay));
+  const outstationNightStayRate = Math.max(0, finiteOr(rules?.outstationNightStayRate, DEFAULT_PAYROLL_RULES.outstationNightStayRate ?? 500));
   const holidayHourlyRate = Math.max(0, finiteOr(rules?.holidayHourlyRate, DEFAULT_PAYROLL_RULES.holidayHourlyRate));
 
   const safePayrollDays = Math.max(1, finiteOr(payrollDays, 30));
@@ -179,6 +182,9 @@ export function calculatePayroll(
   const outdoorWorkingDays = Math.max(0, finiteOr(inputs.outdoorWorkingDays, 0));
   const outdoorPayment = roundToPaise(outdoorWorkingDays * outdoorWorkRatePerDay);
 
+  const outstationNightStayDays = Math.max(0, finiteOr(inputs.outstationNightStayDays, 0));
+  const outstationNightStayPayment = roundToPaise(outstationNightStayDays * outstationNightStayRate);
+
   const holidayWorkingHours = Math.max(0, finiteOr(inputs.holidayWorkingHours, 0));
   const holidayHourlyPayment = roundToPaise(holidayWorkingHours * holidayHourlyRate);
 
@@ -187,6 +193,7 @@ export function calculatePayroll(
     extraHoursPayment +
     holidayDayPayment +
     outdoorPayment +
+    outstationNightStayPayment +
     holidayHourlyPayment
   );
 
@@ -219,6 +226,7 @@ export function calculatePayroll(
     extraHoursPayment,
     holidayDayPayment,
     outdoorPayment,
+    outstationNightStayPayment,
     holidayHourlyPayment,
     grossAdditions,
     grossEarnings,
