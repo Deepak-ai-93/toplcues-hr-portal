@@ -4,7 +4,9 @@
  */
 
 import {
+  Award,
   Banknote,
+  Bell,
   BookOpen,
   Calendar,
   CalendarDays,
@@ -19,6 +21,7 @@ import {
   ScrollText,
   Settings,
   ShieldCheck,
+  TrendingUp,
   UserCheck,
   UserMinus,
   Users,
@@ -37,9 +40,14 @@ export type ActiveTab =
   | 'terms'
   | 'audit-logs'
   | 'settings'
+  | 'roles-permissions'
   | 'excel-import'
   | 'leave-requests'
+  | 'leave-calendar'
   | 'resignation-requests'
+  | 'salary-revisions'
+  | 'points-management'
+  | 'notifications'
   | 'staff-dashboard'
   | 'staff-salary-history'
   | 'staff-profile'
@@ -47,6 +55,9 @@ export type ActiveTab =
   | 'staff-terms'
   | 'staff-help'
   | 'staff-leave'
+  | 'staff-leave-calendar'
+  | 'staff-points'
+  | 'staff-notifications'
   | 'staff-resignation';
 
 interface SidebarProps {
@@ -65,7 +76,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, isOpe
     { tab: 'staff', label: 'Staff Directory', icon: Users },
     { tab: 'payroll', label: 'Payroll & Attendance', icon: Calculator },
     { tab: 'leave-requests', label: 'Leave Requests', icon: CalendarDays },
+    { tab: 'leave-calendar', label: 'Team Leave Calendar', icon: Calendar },
     { tab: 'resignation-requests', label: 'Resignation Requests', icon: UserMinus },
+    { tab: 'salary-revisions', label: 'Salary Revisions', icon: TrendingUp },
+    { tab: 'points-management', label: 'Points Management', icon: Award },
+    { tab: 'notifications', label: 'Notifications', icon: Bell },
     { tab: 'salary-slips', label: 'Salary Slips', icon: FileText },
     { tab: 'email-history', label: 'Email Delivery Queue', icon: Mail },
     { tab: 'reports', label: 'Reports & Exports', icon: Banknote },
@@ -73,11 +88,15 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, isOpe
     { tab: 'terms', label: 'Terms & Conditions', icon: ScrollText },
     { tab: 'audit-logs', label: 'Audit Trail Logs', icon: History, adminOnly: true },
     { tab: 'settings', label: 'Company Settings', icon: Settings, adminOnly: true },
+    { tab: 'roles-permissions', label: 'Role Management', icon: ShieldCheck, adminOnly: true },
   ];
 
   const staffNavItems: { tab: ActiveTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
     { tab: 'staff-dashboard', label: 'My Dashboard', icon: LayoutDashboard },
     { tab: 'staff-leave', label: 'Apply for Leave', icon: CalendarDays },
+    { tab: 'staff-leave-calendar', label: 'Leave Calendar', icon: Calendar },
+    { tab: 'staff-points', label: 'My Points', icon: Award },
+    { tab: 'staff-notifications', label: 'Notifications', icon: Bell },
     { tab: 'staff-resignation', label: 'My Resignation', icon: FileWarning },
     { tab: 'staff-salary-history', label: 'My Salary History', icon: History },
     { tab: 'staff-profile', label: 'My Profile', icon: UserCheck },

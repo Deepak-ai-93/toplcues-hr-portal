@@ -8,7 +8,7 @@ Copy the text inside the block below and send it on WhatsApp.
 We are adding a proper permission system so every person sees only what they need.
 
 *1. Super Admin (Owner)*
-- Logins: ceo@topclues.in and dbagada910@gmail.com
+- Logins: ceo@topclues.in
 - Full access to everything.
 - Can create new roles and tick/untick permissions for HR and Staff.
 - This is the only role that can change access.

@@ -94,6 +94,7 @@ export interface ResignationRequest {
   rejectionStage?: 'HR' | 'CEO';
   rejectionNote?: string;
   withdrawnAt?: string;
+  letterDocumentId?: string;
   submittedAt: string;
   updatedAt: string;
 }
@@ -122,6 +123,8 @@ export interface LeaveRequest {
   companyTimezone?: string;
   cutoffApplied?: boolean;
   policyOutcome?: string;
+  hrNotifiedAt?: string;
+  ceoNotifiedAt?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -296,6 +299,14 @@ export interface CompanySettings {
   nextDayLeaveCutoffTime?: string;
   nextDayElOnlyEnabled?: boolean;
   signatureMaxBytes?: number;
+  pointSystemEnabled?: boolean;
+  pointPerOvertimeHour?: number;
+  pointPerHolidayDay?: number;
+  pointPerOutdoorDay?: number;
+  pointDeductionPerLeaveDay?: number;
+  pointDeductionPerLate?: number;
+  pointDeductionPerEarlyLeave?: number;
+  pointDeductionPerExtraBreak?: number;
   updatedBy: string;
   updatedAt: string;
 }
@@ -362,9 +373,144 @@ export interface AuditLogEntry {
   actorEmail: string;
   actorRole: UserRole | 'SYSTEM';
   action: string;
-  entityType: 'STAFF' | 'PAYROLL' | 'SALARY_SLIP' | 'EMAIL' | 'TERMS' | 'SETTINGS' | 'BANK' | 'AUTH' | 'LEAVE' | 'RESIGNATION';
+  entityType: 'STAFF' | 'PAYROLL' | 'SALARY_SLIP' | 'EMAIL' | 'TERMS' | 'SETTINGS' | 'BANK' | 'AUTH' | 'LEAVE' | 'RESIGNATION' | 'POINTS' | 'SALARY_REVISION' | 'DOCUMENT';
   entityId: string;
   timestamp: string;
   details: string;
   ipAddress?: string;
+}
+
+export type NotificationType =
+  | 'LEAVE_APPLIED'
+  | 'LEAVE_APPROVED'
+  | 'LEAVE_REJECTED'
+  | 'LEAVE_CANCELLED'
+  | 'RESIGNATION_SUBMITTED'
+  | 'RESIGNATION_HR_APPROVED'
+  | 'RESIGNATION_CEO_APPROVED'
+  | 'RESIGNATION_REJECTED'
+  | 'SALARY_SLIP_SENT'
+  | 'SALARY_REVISED'
+  | 'OFFER_LETTER_UPLOADED'
+  | 'POINT_ADJUSTED'
+  | 'SALARY_REVISION_CREATED'
+  | 'SALARY_REVISION_APPROVED'
+  | 'SALARY_REVISION_REJECTED';
+
+export type NotificationEntityType = 'LEAVE' | 'RESIGNATION' | 'PAYROLL' | 'STAFF' | 'SETTINGS' | 'POINTS';
+
+export interface Notification {
+  id: string;
+  recipientUid: string;
+  recipientEmail: string;
+  actorUid?: string;
+  actorEmail?: string;
+  actorRole?: string;
+  type: NotificationType;
+  entityType: NotificationEntityType;
+  entityId: string;
+  title: string;
+  message: string;
+  readAt?: string;
+  createdAt: string;
+}
+
+export type PointType = 'POSITIVE' | 'NEGATIVE';
+
+export type PointCategory =
+  | 'OVERTIME'
+  | 'HOLIDAY_WORK'
+  | 'OUTDOOR_DUTY'
+  | 'EXTRA_BREAK'
+  | 'EARLY_LEAVE'
+  | 'LATE_ARRIVAL'
+  | 'LEAVE_CL'
+  | 'LEAVE_EL'
+  | 'LEAVE_LWP'
+  | 'MANUAL_ADJUSTMENT';
+
+export interface StaffPoint {
+  id: string;
+  staffId: string;
+  periodId: string;
+  pointType: PointType;
+  category: PointCategory;
+  points: number;
+  referenceId?: string;
+  reason?: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface PointsSummary {
+  totalPositive: number;
+  totalNegative: number;
+  netPoints: number;
+  byCategory: Record<string, number>;
+}
+
+export type SalaryRevisionStatus = 'PENDING_HR' | 'PENDING_CEO' | 'APPROVED' | 'REJECTED';
+
+export interface SalaryRevision {
+  id: string;
+  staffId: string;
+  currentSalary: number;
+  proposedSalary: number;
+  effectiveFrom: string;
+  reason: string;
+  status: SalaryRevisionStatus;
+  hrReviewedBy?: string;
+  hrReviewedAt?: string;
+  hrNote?: string;
+  ceoReviewedBy?: string;
+  ceoReviewedAt?: string;
+  ceoNote?: string;
+  rejectedBy?: string;
+  rejectedAt?: string;
+  rejectionStage?: 'HR' | 'CEO';
+  rejectionNote?: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type DocumentType =
+  | 'OFFER_LETTER'
+  | 'RESIGNATION_LETTER'
+  | 'EXPERIENCE_LETTER'
+  | 'RELIEVING_LETTER'
+  | 'OTHER';
+
+export interface StaffDocument {
+  id: string;
+  staffId: string;
+  documentType: DocumentType;
+  fileName: string;
+  filePath: string;
+  fileSize: number;
+  mimeType: string;
+  uploadedBy: string;
+  uploadedAt: string;
+  description?: string;
+}
+
+export interface LeaveCalendarEntry {
+  id: string;
+  staffId: string;
+  fullName: string;
+  employeeCode: string;
+  department: string;
+  leaveType: LeaveType;
+  startDate: string;
+  endDate: string;
+  days: number;
+  status: LeaveStatus;
+}
+
+export interface UnavailableStaffEntry {
+  staffId: string;
+  fullName: string;
+  employeeCode: string;
+  department?: string;
+  leaveType: LeaveType;
 }

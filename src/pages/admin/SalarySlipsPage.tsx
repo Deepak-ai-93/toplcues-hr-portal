@@ -18,6 +18,7 @@ import React, { useEffect, useState } from 'react';
 import { CompanySettings, PayrollPeriod, PayrollRecord, PayrollRuleConfig, TermsVersion } from '../../types';
 import { getCompanySettings, getPayrollRules, getTerm, listPayrollPeriods, listPayrollRecords } from '../../lib/api';
 import { queueOrSendSalarySlipEmail } from '../../lib/emailService';
+import { BulkSendSlipEmailsButton } from '../../components/payroll/BulkSendSlipEmailsButton';
 import { generateSalarySlipPDF, getSalarySlipFileName } from '../../lib/pdfGenerator';
 import { DEFAULT_PAYROLL_RULES, formatIndianCurrency } from '../../lib/payrollCalculator';
 import { useAuth } from '../../lib/authContext';
@@ -142,21 +143,44 @@ export const SalarySlipsPage: React.FC = () => {
           </p>
         </div>
 
-        <select
-          value={periodId}
-          onChange={(e) => setPeriodId(e.target.value)}
-          className="text-xs px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-medium"
-        >
-          {periods.length === 0 ? (
-            <option value="">No periods available</option>
-          ) : (
-            periods.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.month} {p.year} ({p.daysInMonth} Days)
-              </option>
-            ))
-          )}
-        </select>
+        <div className="flex items-center gap-2">
+          <BulkSendSlipEmailsButton
+            periodId={periodId}
+            records={records}
+            company={company}
+            senderUid={userProfile?.uid || 'HR'}
+            senderEmail={userProfile?.email || 'hr@topclues.in'}
+            senderRole={(role as 'SUPER_ADMIN' | 'HR') || 'HR'}
+            onCompleted={(sentIds, failedCount) => {
+              if (sentIds.length > 0) {
+                const sentSet = new Set(sentIds);
+                setRecords((prev) =>
+                  prev.map((r) => (sentSet.has(r.staffId) ? { ...r, emailStatus: 'Sent' } : r))
+                );
+              }
+              alert(
+                `Bulk email completed: ${sentIds.length} sent${
+                  failedCount > 0 ? `, ${failedCount} failed` : ''
+                }.`
+              );
+            }}
+          />
+          <select
+            value={periodId}
+            onChange={(e) => setPeriodId(e.target.value)}
+            className="text-xs px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-medium"
+          >
+            {periods.length === 0 ? (
+              <option value="">No periods available</option>
+            ) : (
+              periods.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.month} {p.year} ({p.daysInMonth} Days)
+                </option>
+              ))
+            )}
+          </select>
+        </div>
       </div>
 
       {/* Salary Slips Table */}

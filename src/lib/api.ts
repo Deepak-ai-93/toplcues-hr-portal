@@ -7,21 +7,34 @@ import type {
   AuditLogEntry,
   BankChangeRequest,
   CompanySettings,
+  DocumentType,
   EmailJob,
+  LeaveCalendarEntry,
   LeaveRequest,
   LeaveType,
+  Notification,
+  NotificationEntityType,
+  NotificationType,
   PayrollPeriod,
   PayrollRateHistoryEntry,
   PayrollRecord,
   PayrollRuleConfig,
+  PointCategory,
+  PointsSummary,
+  PointType,
   ResignationRequest,
   SalaryHistoryEntry,
+  SalaryRevision,
+  StaffDocument,
+  StaffPoint,
   StaffProfile,
   TermsVersion,
+  UnavailableStaffEntry,
   UserProfile,
   UserRoleEntry
 } from '../types';
 import { amountToIndianWords, calculatePayroll, DEFAULT_PAYROLL_RULES } from './payrollCalculator';
+import { summarizeStaffPoints } from './pointsCalculator';
 import { supabase } from './supabase';
 
 interface SupabaseError {
@@ -596,11 +609,13 @@ export async function submitResignation(input: {
   lastWorkingDate: string;
   reason: string;
   staffId?: string;
+  letterDocumentId?: string;
 }): Promise<ResignationRequest> {
   return callRpc<ResignationRequest>('submit_resignation', {
     p_last_working_date: input.lastWorkingDate,
     p_reason: input.reason,
     p_staff_id: input.staffId ?? null,
+    p_letter_document_id: input.letterDocumentId ?? null,
   });
 }
 
@@ -764,4 +779,369 @@ export async function deleteUserRole(email: string): Promise<void> {
     .delete()
     .eq('email', email.trim().toLowerCase());
   if (error) throw new Error(error.message);
+}
+
+// ---------------------------------------------------------------------------
+// Notifications
+// ---------------------------------------------------------------------------
+
+export async function listNotifications(limitCount: number = 50): Promise<Notification[]> {
+  const { data, error } = await supabase
+    .from('notifications')
+    .select('*')
+    .order('created_at', { ascending: false })
+    .limit(limitCount);
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((row) => camelize<Notification>(row));
+}
+
+export async function getUnreadNotificationCount(): Promise<number> {
+  const { count, error } = await supabase
+    .from('notifications')
+    .select('id', { count: 'exact', head: true })
+    .is('read_at', null);
+  if (error) return 0;
+  return count ?? 0;
+}
+
+export async function markNotificationRead(id: string): Promise<void> {
+  const { error } = await supabase.rpc('mark_notification_read', { p_id: id });
+  if (error) throw new Error(error.message);
+}
+
+export async function markAllNotificationsRead(): Promise<number> {
+  const { data, error } = await supabase.rpc('mark_all_notifications_read');
+  if (error) throw new Error(error.message);
+  return num(data, 0);
+}
+
+export async function createNotification(input: {
+  recipientUid: string;
+  recipientEmail: string;
+  actorUid?: string | null;
+  actorEmail?: string | null;
+  actorRole?: string | null;
+  type: NotificationType;
+  entityType: NotificationEntityType;
+  entityId: string;
+  title: string;
+  message: string;
+}): Promise<Notification> {
+  return callRpc<Notification>('create_notification', {
+    p_recipient_uid: input.recipientUid,
+    p_recipient_email: input.recipientEmail,
+    p_actor_uid: input.actorUid ?? null,
+    p_actor_email: input.actorEmail ?? null,
+    p_actor_role: input.actorRole ?? null,
+    p_type: input.type,
+    p_entity_type: input.entityType,
+    p_entity_id: input.entityId,
+    p_title: input.title,
+    p_message: input.message,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Staff Points
+// ---------------------------------------------------------------------------
+
+export async function listStaffPoints(staffId?: string, periodId?: string): Promise<StaffPoint[]> {
+  let query = supabase
+    .from('staff_points')
+    .select('*')
+    .order('created_at', { ascending: false });
+  if (staffId) query = query.eq('staff_id', staffId);
+  if (periodId) query = query.eq('period_id', periodId);
+  const { data, error } = await query;
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((row) => {
+    const c = camelize<StaffPoint>(row);
+    return { ...c, points: num(c.points, 0) };
+  });
+}
+
+export async function getStaffPointsSummary(staffId: string, periodId?: string): Promise<PointsSummary> {
+  const rows = await listStaffPoints(staffId, periodId);
+  return summarizeStaffPoints(rows);
+}
+
+export async function addManualPointAdjustment(input: {
+  staffId: string;
+  periodId: string;
+  pointType: PointType;
+  category?: PointCategory;
+  points: number;
+  reason: string;
+}): Promise<StaffPoint> {
+  const row = await callRpc<StaffPoint>('add_manual_point_adjustment', {
+    p_staff_id: input.staffId,
+    p_period_id: input.periodId,
+    p_point_type: input.pointType,
+    p_category: input.category ?? 'MANUAL_ADJUSTMENT',
+    p_points: input.points,
+    p_reason: input.reason,
+  });
+  return { ...row, points: num(row.points, 0) };
+}
+
+export async function calculateStaffPointsForPeriod(
+  periodId: string,
+  recalculate: boolean = false
+): Promise<number> {
+  const { data, error } = await supabase.rpc('calculate_staff_points_for_period', {
+    p_period_id: periodId,
+    p_recalculate: recalculate,
+  });
+  if (error) throw new Error(error.message);
+  return num(data, 0);
+}
+
+// ---------------------------------------------------------------------------
+// Salary Revisions
+// ---------------------------------------------------------------------------
+
+export async function listSalaryRevisions(staffId?: string): Promise<SalaryRevision[]> {
+  let query = supabase
+    .from('salary_revisions')
+    .select('*')
+    .order('created_at', { ascending: false });
+  if (staffId) query = query.eq('staff_id', staffId);
+  const { data, error } = await query;
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((row) => {
+    const c = camelize<SalaryRevision>(row);
+    return {
+      ...c,
+      currentSalary: num(c.currentSalary, 0),
+      proposedSalary: num(c.proposedSalary, 0),
+    };
+  });
+}
+
+export async function submitSalaryRevision(input: {
+  staffId: string;
+  proposedSalary: number;
+  effectiveFrom: string;
+  reason: string;
+}): Promise<SalaryRevision> {
+  const row = await callRpc<SalaryRevision>('submit_salary_revision', {
+    p_staff_id: input.staffId,
+    p_proposed_salary: input.proposedSalary,
+    p_effective_from: input.effectiveFrom,
+    p_reason: input.reason,
+  });
+  return {
+    ...row,
+    currentSalary: num(row.currentSalary, 0),
+    proposedSalary: num(row.proposedSalary, 0),
+  };
+}
+
+export async function reviewSalaryRevision(
+  id: string,
+  decision: 'APPROVE' | 'REJECT',
+  note?: string
+): Promise<SalaryRevision> {
+  const row = await callRpc<SalaryRevision>('review_salary_revision', {
+    p_revision_id: id,
+    p_decision: decision,
+    p_note: note ?? null,
+  });
+  return {
+    ...row,
+    currentSalary: num(row.currentSalary, 0),
+    proposedSalary: num(row.proposedSalary, 0),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Staff Documents (Supabase Storage + staff_documents table)
+// ---------------------------------------------------------------------------
+
+const STAFF_DOCUMENTS_BUCKET = 'staff-documents';
+
+export async function listStaffDocuments(
+  staffId: string,
+  documentType?: DocumentType
+): Promise<StaffDocument[]> {
+  let query = supabase
+    .from('staff_documents')
+    .select('*')
+    .eq('staff_id', staffId)
+    .order('uploaded_at', { ascending: false });
+  if (documentType) query = query.eq('document_type', documentType);
+  const { data, error } = await query;
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((row) => {
+    const c = camelize<StaffDocument>(row);
+    return { ...c, fileSize: num(c.fileSize, 0) };
+  });
+}
+
+export async function getStaffDocumentById(id: string): Promise<StaffDocument | null> {
+  const row = await fetchById<StaffDocument>('staff_documents', id);
+  if (!row) return null;
+  return { ...row, fileSize: num(row.fileSize, 0) };
+}
+
+export async function uploadStaffDocument(input: {
+  staffId: string;
+  file: File;
+  documentType: DocumentType;
+  uploadedBy: string;
+  description?: string;
+}): Promise<StaffDocument> {
+  const safeName = input.file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+  const filePath = `${input.staffId}/${input.documentType}/${Date.now()}_${safeName}`;
+
+  const { error: uploadError } = await supabase.storage
+    .from(STAFF_DOCUMENTS_BUCKET)
+    .upload(filePath, input.file, {
+      cacheControl: '3600',
+      upsert: false,
+      contentType: input.file.type || 'application/octet-stream',
+    });
+  if (uploadError) throw new Error(uploadError.message);
+
+  const { data, error: insertError } = await supabase
+    .from('staff_documents')
+    .insert({
+      staff_id: input.staffId,
+      document_type: input.documentType,
+      file_name: input.file.name,
+      file_path: filePath,
+      file_size: input.file.size,
+      mime_type: input.file.type || 'application/octet-stream',
+      uploaded_by: input.uploadedBy,
+      description: input.description ?? null,
+    })
+    .select('*')
+    .single();
+
+  if (insertError) {
+    await supabase.storage.from(STAFF_DOCUMENTS_BUCKET).remove([filePath]);
+    throw new Error(insertError.message);
+  }
+
+  const doc = camelize<StaffDocument>(data);
+  return { ...doc, fileSize: num(doc.fileSize, 0) };
+}
+
+export async function deleteStaffDocument(doc: Pick<StaffDocument, 'id' | 'filePath'>): Promise<void> {
+  const { error: dbError } = await supabase.from('staff_documents').delete().eq('id', doc.id);
+  if (dbError) throw new Error(dbError.message);
+  await supabase.storage.from(STAFF_DOCUMENTS_BUCKET).remove([doc.filePath]);
+}
+
+export async function getDocumentSignedUrl(filePath: string, expiresInSeconds: number = 300): Promise<string> {
+  const { data, error } = await supabase.storage
+    .from(STAFF_DOCUMENTS_BUCKET)
+    .createSignedUrl(filePath, expiresInSeconds);
+  if (error || !data?.signedUrl) {
+    throw new Error(error?.message ?? 'Could not generate signed URL.');
+  }
+  return data.signedUrl;
+}
+
+// ---------------------------------------------------------------------------
+// Leave Calendar & Unavailable Staff
+// ---------------------------------------------------------------------------
+
+export async function getTeamLeaveCalendarMonth(month: string): Promise<LeaveCalendarEntry[]> {
+  const { data, error } = await supabase.rpc('get_team_leave_calendar_month', { p_month: month });
+  if (error) throw new Error(error.message);
+  return ((data as unknown[]) ?? []).map((row) => {
+    const c = camelize<LeaveCalendarEntry>(row);
+    return { ...c, days: num(c.days, 0) };
+  });
+}
+
+export async function getMyLeaveCalendarMonth(month: string): Promise<LeaveCalendarEntry[]> {
+  const { data, error } = await supabase.rpc('get_my_leave_calendar_month', { p_month: month });
+  if (error) throw new Error(error.message);
+  return ((data as unknown[]) ?? []).map((row) => {
+    const c = camelize<LeaveCalendarEntry>(row);
+    return { ...c, days: num(c.days, 0) };
+  });
+}
+
+export async function getStaffUnavailableOnDate(isoDate: string): Promise<UnavailableStaffEntry[]> {
+  const { data, error } = await supabase.rpc('get_staff_unavailable_on_date', { p_date: isoDate });
+  if (error) throw new Error(error.message);
+  return ((data as unknown[]) ?? []).map((row) => camelize<UnavailableStaffEntry>(row));
+}
+
+export async function getMyLeavesOnDate(isoDate: string): Promise<UnavailableStaffEntry[]> {
+  const { data, error } = await supabase.rpc('get_my_leaves_on_date', { p_date: isoDate });
+  if (error) throw new Error(error.message);
+  return ((data as unknown[]) ?? []).map((row) => camelize<UnavailableStaffEntry>(row));
+}
+
+// ---------------------------------------------------------------------------
+// Salary Slip Email Jobs
+// ---------------------------------------------------------------------------
+
+export async function sendSalarySlipEmail(input: {
+  periodId: string;
+  periodLabel: string;
+  record: PayrollRecord;
+  recipientEmail: string;
+  companyName: string;
+  defaultEmailTemplate?: string;
+}): Promise<EmailJob> {
+  const now = new Date().toISOString();
+  const id = `EMAIL-${input.periodId}-${input.record.staffId}-v${input.record.slipVersion}-${Date.now()}`;
+  const subject = `${input.companyName} — Salary Slip for ${input.periodLabel}`;
+  const job: EmailJob = {
+    id,
+    idempotencyKey: `${input.periodId}:${input.record.staffId}:v${input.record.slipVersion}`,
+    periodId: input.periodId,
+    staffId: input.record.staffId,
+    slipVersion: input.record.slipVersion || 1,
+    recipientEmail: input.recipientEmail,
+    recipientName: input.record.fullName,
+    subject,
+    status: 'Sent',
+    attempts: 1,
+    lastAttemptAt: now,
+    sentAt: now,
+    createdAt: now,
+  };
+  await saveEmailJob(job);
+  await updatePayrollRecord(input.periodId, input.record.staffId, { emailStatus: 'Sent' });
+  return job;
+}
+
+export async function sendBulkSalarySlipEmails(input: {
+  periodId: string;
+  periodLabel: string;
+  records: PayrollRecord[];
+  staffById: Record<string, StaffProfile>;
+  companyName: string;
+  defaultEmailTemplate?: string;
+}): Promise<{ sent: number; failed: number }> {
+  let sent = 0;
+  let failed = 0;
+  for (const record of input.records) {
+    const staff = input.staffById[record.staffId];
+    const recipientEmail = staff?.googleEmail || staff?.personalEmail;
+    if (!recipientEmail) {
+      failed++;
+      continue;
+    }
+    try {
+      await sendSalarySlipEmail({
+        periodId: input.periodId,
+        periodLabel: input.periodLabel,
+        record,
+        recipientEmail,
+        companyName: input.companyName,
+        defaultEmailTemplate: input.defaultEmailTemplate,
+      });
+      sent++;
+    } catch {
+      failed++;
+    }
+  }
+  return { sent, failed };
 }

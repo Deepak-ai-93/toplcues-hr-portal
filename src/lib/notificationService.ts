@@ -1,0 +1,49 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import type { Notification } from '../types';
+import { supabase } from './supabase';
+
+export function subscribeToNotifications(
+  recipientUid: string,
+  onInsert: (notification: Notification) => void
+): () => void {
+  const channel = supabase
+    .channel(`notifications:${recipientUid}`)
+    .on(
+      'postgres_changes',
+      {
+        event: 'INSERT',
+        schema: 'public',
+        table: 'notifications',
+        filter: `recipient_uid=eq.${recipientUid}`,
+      },
+      (payload) => {
+        const raw = payload.new as Record<string, unknown>;
+        if (!raw) return;
+        const mapped: Notification = {
+          id: String(raw.id),
+          recipientUid: String(raw.recipient_uid),
+          recipientEmail: String(raw.recipient_email),
+          actorUid: raw.actor_uid ? String(raw.actor_uid) : undefined,
+          actorEmail: raw.actor_email ? String(raw.actor_email) : undefined,
+          actorRole: raw.actor_role ? String(raw.actor_role) : undefined,
+          type: raw.type as Notification['type'],
+          entityType: raw.entity_type as Notification['entityType'],
+          entityId: String(raw.entity_id),
+          title: String(raw.title),
+          message: String(raw.message),
+          readAt: raw.read_at ? String(raw.read_at) : undefined,
+          createdAt: String(raw.created_at),
+        };
+        onInsert(mapped);
+      }
+    )
+    .subscribe();
+
+  return () => {
+    void supabase.removeChannel(channel);
+  };
+}

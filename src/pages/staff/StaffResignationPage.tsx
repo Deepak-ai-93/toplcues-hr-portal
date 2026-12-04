@@ -6,6 +6,7 @@
 import { ArrowRight, CheckCircle, Clock, FileWarning, LogOut, RefreshCw, XCircle } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { ResignationRequest, ResignationStatus } from '../../types';
+import { DocumentUpload } from '../../components/staff/DocumentUpload';
 import {
   listResignationRequests,
   submitResignation,
@@ -58,6 +59,8 @@ export const StaffResignationPage: React.FC = () => {
   const [isSubmitOpen, setIsSubmitOpen] = useState<boolean>(false);
   const [lastWorkingDate, setLastWorkingDate] = useState<string>(today());
   const [reason, setReason] = useState<string>('');
+  const [letterDocId, setLetterDocId] = useState<string | null>(null);
+  const [letterFileName, setLetterFileName] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState<boolean>(false);
   const [withdrawingId, setWithdrawingId] = useState<string | null>(null);
@@ -93,9 +96,15 @@ export const StaffResignationPage: React.FC = () => {
     setSaving(true);
     setError(null);
     try {
-      await submitResignation({ lastWorkingDate, reason: reason.trim() });
+      await submitResignation({
+        lastWorkingDate,
+        reason: reason.trim(),
+        letterDocumentId: letterDocId ?? undefined,
+      });
       setIsSubmitOpen(false);
       setReason('');
+      setLetterDocId(null);
+      setLetterFileName(null);
       await loadResignations();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to submit resignation.');
@@ -350,6 +359,27 @@ export const StaffResignationPage: React.FC = () => {
                   className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                 />
               </div>
+              {staffProfile && (
+                <div>
+                  <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Resignation Letter (Optional)
+                  </label>
+                  <DocumentUpload
+                    staffId={staffProfile.id}
+                    documentType="RESIGNATION_LETTER"
+                    uploadedBy={staffProfile.googleEmail}
+                    label={
+                      letterFileName
+                        ? `Uploaded: ${letterFileName}`
+                        : 'Attach Resignation Letter (PDF/DOC/IMG, max 5MB)'
+                    }
+                    onUploaded={(doc) => {
+                      setLetterDocId(doc.id);
+                      setLetterFileName(doc.fileName);
+                    }}
+                  />
+                </div>
+              )}
 
               <div className="flex justify-end gap-2 pt-2">
                 <button

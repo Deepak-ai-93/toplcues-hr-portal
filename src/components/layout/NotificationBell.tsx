@@ -1,0 +1,140 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import { Bell, CheckCheck } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  listNotifications,
+  markAllNotificationsRead,
+  markNotificationRead,
+} from '../../lib/api';
+import { useAuth } from '../../lib/authContext';
+import { subscribeToNotifications } from '../../lib/notificationService';
+import type { Notification } from '../../types';
+import { NotificationItem } from '../notifications/NotificationItem';
+
+interface NotificationBellProps {
+  onViewAll?: () => void;
+}
+
+export const NotificationBell: React.FC<NotificationBellProps> = ({ onViewAll }) => {
+  const { currentUser } = useAuth();
+  const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [isOpen, setIsOpen] = useState(false);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    let mounted = true;
+    listNotifications(20)
+      .then((rows) => {
+        if (mounted) setNotifications(rows);
+      })
+      .catch(() => undefined);
+
+    const unsubscribe = subscribeToNotifications(currentUser.id, (incoming) => {
+      setNotifications((prev) => [incoming, ...prev.filter((n) => n.id !== incoming.id)].slice(0, 20));
+    });
+
+    return () => {
+      mounted = false;
+      unsubscribe();
+    };
+  }, [currentUser?.id]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleClickOutside = (event: MouseEvent) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
+        setIsOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [isOpen]);
+
+  const unreadCount = notifications.filter((n) => !n.readAt).length;
+
+  const handleMarkRead = async (id: string) => {
+    setNotifications((prev) =>
+      prev.map((n) => (n.id === id ? { ...n, readAt: n.readAt ?? new Date().toISOString() } : n))
+    );
+    await markNotificationRead(id).catch(() => undefined);
+  };
+
+  const handleMarkAllRead = async () => {
+    const now = new Date().toISOString();
+    setNotifications((prev) => prev.map((n) => ({ ...n, readAt: n.readAt ?? now })));
+    await markAllNotificationsRead().catch(() => undefined);
+  };
+
+  return (
+    <div className="relative" ref={dropdownRef}>
+      <button
+        type="button"
+        onClick={() => setIsOpen((open) => !open)}
+        aria-label="Notifications"
+        className="relative p-2 rounded-lg text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 transition-colors"
+      >
+        <Bell className="w-4 h-4" />
+        {unreadCount > 0 && (
+          <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center">
+            {unreadCount > 9 ? '9+' : unreadCount}
+          </span>
+        )}
+      </button>
+
+      {isOpen && (
+        <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg z-50 overflow-hidden">
+          <div className="px-3.5 py-2.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+              Notifications {unreadCount > 0 ? `(${unreadCount})` : ''}
+            </span>
+            {unreadCount > 0 && (
+              <button
+                type="button"
+                onClick={handleMarkAllRead}
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-indigo-600 hover:text-indigo-700 dark:text-indigo-400"
+              >
+                <CheckCheck className="w-3.5 h-3.5" />
+                Mark all read
+              </button>
+            )}
+          </div>
+
+          <div className="max-h-80 overflow-y-auto divide-y divide-slate-200 dark:divide-slate-800">
+            {notifications.length === 0 ? (
+              <div className="p-6 text-center text-xs text-slate-500 dark:text-slate-400">
+                No notifications yet.
+              </div>
+            ) : (
+              notifications.slice(0, 8).map((item) => (
+                <NotificationItem
+                  key={item.id}
+                  notification={item}
+                  onMarkRead={handleMarkRead}
+                  compact
+                />
+              ))
+            )}
+          </div>
+
+          {onViewAll && (
+            <button
+              type="button"
+              onClick={() => {
+                setIsOpen(false);
+                onViewAll();
+              }}
+              className="w-full py-2 text-center text-xs font-medium text-indigo-600 hover:bg-slate-50 dark:text-indigo-400 dark:hover:bg-slate-800/60 border-t border-slate-200 dark:border-slate-800"
+            >
+              View all notifications
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};

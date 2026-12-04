@@ -1,9 +1,11 @@
 import { Save, X } from 'lucide-react';
-import React, { useState } from 'react';
-import { EmploymentType, StaffProfile } from '../../types';
-import { updateStaff } from '../../lib/api';
+import React, { useEffect, useState } from 'react';
+import { EmploymentType, StaffDocument, StaffProfile } from '../../types';
+import { listStaffDocuments, updateStaff } from '../../lib/api';
 import { logAuditEvent } from '../../lib/auditLogger';
 import { useAuth } from '../../lib/authContext';
+import { DocumentList } from './DocumentList';
+import { DocumentUpload } from './DocumentUpload';
 
 interface StaffEditModalProps {
   staff: StaffProfile;
@@ -33,6 +35,13 @@ export const StaffEditModal: React.FC<StaffEditModalProps> = ({ staff, allStaff,
   });
   const [errors, setErrors] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
+  const [documents, setDocuments] = useState<StaffDocument[]>([]);
+
+  useEffect(() => {
+    listStaffDocuments(staff.id)
+      .then(setDocuments)
+      .catch(() => setDocuments([]));
+  }, [staff.id]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -275,6 +284,24 @@ export const StaffEditModal: React.FC<StaffEditModalProps> = ({ staff, allStaff,
                 className={inputClass}
               />
             </div>
+          </div>
+
+          <div className="border-t border-slate-200 dark:border-slate-800 pt-4 space-y-3">
+            <h4 className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+              Offer Letter & Staff Documents
+            </h4>
+            <DocumentUpload
+              staffId={staff.id}
+              documentType="OFFER_LETTER"
+              uploadedBy={userProfile?.email || 'HR'}
+              label="Upload Offer Letter (PDF, DOC, PNG/JPG, max 5MB)"
+              onUploaded={(doc) => setDocuments((prev) => [doc, ...prev])}
+            />
+            <DocumentList
+              documents={documents}
+              canDelete
+              onDeleted={(id) => setDocuments((prev) => prev.filter((d) => d.id !== id))}
+            />
           </div>
 
           <div className="text-[11px] text-slate-500">

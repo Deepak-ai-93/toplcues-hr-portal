@@ -5,13 +5,15 @@
 
 import { ArrowRight, CheckCircle, FileWarning, RefreshCw, Search, UserPlus, XCircle } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
-import { ResignationRequest, ResignationStatus, StaffProfile } from '../../types';
+import { ResignationRequest, ResignationStatus, StaffDocument, StaffProfile } from '../../types';
 import {
+  getStaffDocumentById,
   listResignationRequests,
   listStaff,
   reviewResignation,
   submitResignation,
 } from '../../lib/api';
+import { DocumentList } from '../../components/staff/DocumentList';
 import { useAuth } from '../../lib/authContext';
 import { formatKolkataDate } from '../../lib/payrollCalculator';
 
@@ -39,6 +41,7 @@ export const ResignationRequestsPage: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState<'ALL' | ResignationStatus>('ALL');
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [reviewing, setReviewing] = useState<ResignationRequest | null>(null);
+  const [reviewLetterDoc, setReviewLetterDoc] = useState<StaffDocument | null>(null);
   const [reviewNote, setReviewNote] = useState<string>('');
   const [reviewError, setReviewError] = useState<string | null>(null);
   const [reviewSaving, setReviewSaving] = useState<boolean>(false);
@@ -52,6 +55,16 @@ export const ResignationRequestsPage: React.FC = () => {
   useEffect(() => {
     loadRequests();
   }, []);
+
+  useEffect(() => {
+    if (!reviewing?.letterDocumentId) {
+      setReviewLetterDoc(null);
+      return;
+    }
+    getStaffDocumentById(reviewing.letterDocumentId)
+      .then(setReviewLetterDoc)
+      .catch(() => setReviewLetterDoc(null));
+  }, [reviewing?.id, reviewing?.letterDocumentId]);
 
   async function loadRequests() {
     setLoading(true);
@@ -349,6 +362,15 @@ export const ResignationRequestsPage: React.FC = () => {
                 </div>
               )}
             </div>
+
+            {reviewLetterDoc && (
+              <div className="space-y-1.5">
+                <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Attached Resignation Letter
+                </span>
+                <DocumentList documents={[reviewLetterDoc]} />
+              </div>
+            )}
 
             {reviewError && (
               <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-xs text-red-700 dark:text-red-300">

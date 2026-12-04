@@ -23,6 +23,7 @@ import {
 import React, { useEffect, useState } from 'react';
 import { CompanySettings, PayrollCalculationBreakdown, PayrollPeriod, PayrollRecord, PayrollRuleConfig, StaffProfile, TermsVersion } from '../../types';
 import {
+  calculateStaffPointsForPeriod,
   getCompanySettings,
   getPayrollPeriod,
   getPayrollRules,
@@ -416,6 +417,8 @@ export const PayrollEntryPage: React.FC = () => {
         finalizedBy: userProfile?.email,
         finalizedAt: new Date().toISOString(),
       });
+
+      await calculateStaffPointsForPeriod(period.id, true).catch(() => undefined);
 
       await logAuditEvent({
         actorUid: userProfile?.uid || 'HR',

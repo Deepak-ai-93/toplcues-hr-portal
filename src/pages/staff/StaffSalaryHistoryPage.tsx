@@ -5,13 +5,14 @@
 
 import { Calendar, Download, FileText, RefreshCw } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { CompanySettings, PayrollPeriod, PayrollRecord, PayrollRuleConfig, TermsVersion } from '../../types';
+import { CompanySettings, PayrollPeriod, PayrollRecord, PayrollRuleConfig, SalaryRevision, TermsVersion } from '../../types';
 import {
   getCompanySettings,
   getPayrollRecord,
   getPayrollRules,
   getTerm,
   listPayrollPeriods,
+  listSalaryRevisions,
 } from '../../lib/api';
 import { generateSalarySlipPDF, getSalarySlipFileName } from '../../lib/pdfGenerator';
 import {
@@ -29,6 +30,7 @@ export const StaffSalaryHistoryPage: React.FC = () => {
   const [company, setCompanySettings] = useState<CompanySettings | null>(null);
   const [terms, setTerms] = useState<TermsVersion | null>(null);
   const [rules, setRules] = useState<PayrollRuleConfig>(DEFAULT_PAYROLL_RULES);
+  const [revisions, setRevisions] = useState<SalaryRevision[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const isFetchingRef = useRef<boolean>(false);
 
@@ -37,12 +39,14 @@ export const StaffSalaryHistoryPage: React.FC = () => {
     isFetchingRef.current = true;
     setLoading(true);
     try {
-      const [loadedCompany, termsVersion, loadedRules, loadedPeriods] = await Promise.all([
+      const [loadedCompany, termsVersion, loadedRules, loadedPeriods, loadedRevisions] = await Promise.all([
         getCompanySettings(),
         getTerm('terms-v1.0'),
         getPayrollRules(DEFAULT_PAYROLL_RULES.id),
         listPayrollPeriods(),
+        listSalaryRevisions(staffProfile.id),
       ]);
+      setRevisions(loadedRevisions);
 
       if (loadedCompany) setCompanySettings(loadedCompany);
       if (termsVersion) setTerms(termsVersion);
@@ -213,6 +217,44 @@ export const StaffSalaryHistoryPage: React.FC = () => {
           </table>
         </div>
       </div>
+
+      {revisions.length > 0 && (
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-xs">
+          <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800">
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              Salary Revision History
+            </h2>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-slate-500 uppercase tracking-wider text-[11px]">
+                <tr>
+                  <th className="py-2.5 px-4 font-semibold">Effective From</th>
+                  <th className="py-2.5 px-4 font-semibold text-right">Previous</th>
+                  <th className="py-2.5 px-4 font-semibold text-right">Revised</th>
+                  <th className="py-2.5 px-4 font-semibold">Reason</th>
+                  <th className="py-2.5 px-4 font-semibold">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {revisions.map((rev) => (
+                  <tr key={rev.id}>
+                    <td className="py-2.5 px-4 font-mono">{rev.effectiveFrom}</td>
+                    <td className="py-2.5 px-4 text-right font-mono">
+                      {formatIndianCurrency(rev.currentSalary)}
+                    </td>
+                    <td className="py-2.5 px-4 text-right font-mono font-semibold text-indigo-600 dark:text-indigo-400">
+                      {formatIndianCurrency(rev.proposedSalary)}
+                    </td>
+                    <td className="py-2.5 px-4">{rev.reason}</td>
+                    <td className="py-2.5 px-4 font-semibold">{rev.status.replace('_', ' ')}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

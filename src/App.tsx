@@ -13,18 +13,26 @@ import { CompanySettingsPage } from './pages/admin/CompanySettingsPage';
 import { DashboardPage } from './pages/admin/DashboardPage';
 import { EmailHistoryPage } from './pages/admin/EmailHistoryPage';
 import { ExcelImportPage } from './pages/admin/ExcelImportPage';
+import { LeaveCalendarPage } from './pages/admin/LeaveCalendarPage';
 import { LeaveRequestsPage } from './pages/admin/LeaveRequestsPage';
+import { NotificationsPage } from './pages/admin/NotificationsPage';
 import { PayrollEntryPage } from './pages/admin/PayrollEntryPage';
+import { PointsManagementPage } from './pages/admin/PointsManagementPage';
 import { ReportsPage } from './pages/admin/ReportsPage';
 import { ResignationRequestsPage } from './pages/admin/ResignationRequestsPage';
+import { RolesPermissionsPage } from './pages/admin/RolesPermissionsPage';
+import { SalaryRevisionsPage } from './pages/admin/SalaryRevisionsPage';
 import { SalarySlipsPage } from './pages/admin/SalarySlipsPage';
 import { StaffListPage } from './pages/admin/StaffListPage';
 import { TermsPage } from './pages/admin/TermsPage';
 import { LandingPage } from './pages/LandingPage';
+import { StaffNotificationsPage } from './pages/staff/NotificationsPage';
 import { StaffBankDetailsPage } from './pages/staff/StaffBankDetailsPage';
 import { StaffDashboardPage } from './pages/staff/StaffDashboardPage';
 import { StaffHelpPage } from './pages/staff/StaffHelpPage';
+import { StaffLeaveCalendarPage } from './pages/staff/StaffLeaveCalendarPage';
 import { StaffLeavePage } from './pages/staff/StaffLeavePage';
+import { StaffPointsPage } from './pages/staff/StaffPointsPage';
 import { StaffProfilePage } from './pages/staff/StaffProfilePage';
 import { StaffResignationPage } from './pages/staff/StaffResignationPage';
 import { StaffSalaryHistoryPage } from './pages/staff/StaffSalaryHistoryPage';
@@ -94,8 +102,16 @@ const AppContent: React.FC = () => {
         return <PayrollEntryPage />;
       case 'leave-requests':
         return <LeaveRequestsPage />;
+      case 'leave-calendar':
+        return <LeaveCalendarPage />;
       case 'resignation-requests':
         return <ResignationRequestsPage />;
+      case 'salary-revisions':
+        return <SalaryRevisionsPage />;
+      case 'points-management':
+        return <PointsManagementPage />;
+      case 'notifications':
+        return <NotificationsPage />;
       case 'salary-slips':
         return <SalarySlipsPage />;
       case 'email-history':
@@ -110,12 +126,20 @@ const AppContent: React.FC = () => {
         return <AuditLogsPage />;
       case 'settings':
         return <CompanySettingsPage />;
+      case 'roles-permissions':
+        return <RolesPermissionsPage />;
 
       // Staff Portal
       case 'staff-dashboard':
         return <StaffDashboardPage />;
       case 'staff-leave':
         return <StaffLeavePage />;
+      case 'staff-leave-calendar':
+        return <StaffLeaveCalendarPage />;
+      case 'staff-points':
+        return <StaffPointsPage />;
+      case 'staff-notifications':
+        return <StaffNotificationsPage />;
       case 'staff-resignation':
         return <StaffResignationPage />;
       case 'staff-salary-history':
@@ -139,6 +163,7 @@ const AppContent: React.FC = () => {
       <Navbar
         activePeriod={activePeriodLabel}
         onToggleSidebar={() => setIsSidebarOpen((open) => !open)}
+        onOpenNotifications={() => setCurrentTab(isManagement ? 'notifications' : 'staff-notifications')}
       />
       <div className="flex-1 flex overflow-hidden">
         <Sidebar

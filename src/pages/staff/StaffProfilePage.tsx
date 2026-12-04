@@ -4,12 +4,23 @@
  */
 
 import { Building2, Calendar, Mail, MapPin, Phone, ShieldCheck, UserCheck } from 'lucide-react';
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import { DocumentList } from '../../components/staff/DocumentList';
+import { listStaffDocuments } from '../../lib/api';
 import { formatIndianCurrency, formatKolkataDate } from '../../lib/payrollCalculator';
 import { useAuth } from '../../lib/authContext';
+import type { StaffDocument } from '../../types';
 
 export const StaffProfilePage: React.FC = () => {
   const { staffProfile, userProfile } = useAuth();
+  const [documents, setDocuments] = useState<StaffDocument[]>([]);
+
+  useEffect(() => {
+    if (!staffProfile?.id) return;
+    listStaffDocuments(staffProfile.id)
+      .then(setDocuments)
+      .catch(() => setDocuments([]));
+  }, [staffProfile?.id]);
 
   return (
     <div className="space-y-6">
@@ -124,6 +135,13 @@ export const StaffProfilePage: React.FC = () => {
               {formatIndianCurrency(staffProfile?.monthlySalary || 0)}
             </div>
           </div>
+        </div>
+
+        <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
+          <h3 className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+            My Employment Documents (Offer Letters & Letters)
+          </h3>
+          <DocumentList documents={documents} />
         </div>
 
         <div className="p-4 rounded-lg bg-slate-50 dark:bg-slate-800/30 border border-slate-200 dark:border-slate-800 text-xs text-slate-500">

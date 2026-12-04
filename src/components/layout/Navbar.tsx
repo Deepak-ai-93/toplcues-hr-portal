@@ -6,13 +6,15 @@
 import { Building2, LogOut, Menu, Shield, UserCheck, Users } from 'lucide-react';
 import React from 'react';
 import { IS_DEMO_LOGIN_ENABLED, IS_DEV_PERSONA_ENABLED, useAuth } from '../../lib/authContext';
+import { NotificationBell } from './NotificationBell';
 
 interface NavbarProps {
   onToggleSidebar?: () => void;
   activePeriod?: string;
+  onOpenNotifications?: () => void;
 }
 
-export const Navbar: React.FC<NavbarProps> = ({ activePeriod, onToggleSidebar }) => {
+export const Navbar: React.FC<NavbarProps> = ({ activePeriod, onToggleSidebar, onOpenNotifications }) => {
   const { userProfile, role, signOutUser, simulatePersona } = useAuth();
 
   return (
@@ -115,6 +117,8 @@ export const Navbar: React.FC<NavbarProps> = ({ activePeriod, onToggleSidebar })
           </button>
         </div>
         )}
+
+        <NotificationBell onViewAll={onOpenNotifications} />
 
         <button
           onClick={signOutUser}
