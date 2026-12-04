@@ -6,7 +6,7 @@
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { buildMonthGrid, groupLeavesByDate } from '../../lib/leaveCalendarUtils';
-import type { LeaveCalendarEntry } from '../../types';
+import type { LeaveCalendarEntry, LeaveType } from '../../types';
 import { CalendarDay } from './CalendarDay';
 import { LeaveLegend } from './LeaveLegend';
 
@@ -15,9 +15,11 @@ interface LeaveCalendarProps {
   monthIndex0: number;
   entries: LeaveCalendarEntry[];
   showStaffNames?: boolean;
+  canApply?: boolean;
   isLoading?: boolean;
   onPrevMonth: () => void;
   onNextMonth: () => void;
+  onToday?: () => void;
   onDayClick?: (isoDate: string, entries: LeaveCalendarEntry[]) => void;
 }
 
@@ -28,12 +30,20 @@ export const LeaveCalendar: React.FC<LeaveCalendarProps> = ({
   monthIndex0,
   entries,
   showStaffNames = false,
+  canApply = false,
   isLoading = false,
   onPrevMonth,
   onNextMonth,
+  onToday,
   onDayClick,
 }) => {
   const [selectedDay, setSelectedDay] = useState<{ isoDate: string; entries: LeaveCalendarEntry[] } | null>(null);
+  const [typeFilter, setTypeFilter] = useState<LeaveType | 'ALL'>('ALL');
+
+  const filteredEntries = useMemo(
+    () => (typeFilter === 'ALL' ? entries : entries.filter((e) => e.leaveType === typeFilter)),
+    [entries, typeFilter]
+  );
 
   const monthLabel = useMemo(
     () =>
@@ -46,7 +56,7 @@ export const LeaveCalendar: React.FC<LeaveCalendarProps> = ({
   );
 
   const gridDays = useMemo(() => buildMonthGrid(year, monthIndex0), [year, monthIndex0]);
-  const grouped = useMemo(() => groupLeavesByDate(entries, gridDays), [entries, gridDays]);
+  const grouped = useMemo(() => groupLeavesByDate(filteredEntries, gridDays), [filteredEntries, gridDays]);
 
   return (
     <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
@@ -71,8 +81,17 @@ export const LeaveCalendar: React.FC<LeaveCalendarProps> = ({
           >
             <ChevronRight className="w-4 h-4" />
           </button>
+          {onToday && (
+            <button
+              type="button"
+              onClick={onToday}
+              className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800"
+            >
+              Today
+            </button>
+          )}
         </div>
-        <LeaveLegend />
+        <LeaveLegend activeFilter={typeFilter} onFilterChange={setTypeFilter} />
       </div>
 
       {isLoading ? (
@@ -98,6 +117,7 @@ export const LeaveCalendar: React.FC<LeaveCalendarProps> = ({
                 day={day}
                 entries={grouped[day.isoDate] ?? []}
                 showStaffNames={showStaffNames}
+                canApply={canApply}
                 onSelect={(isoDate, dayEntries) => {
                   if (onDayClick) {
                     onDayClick(isoDate, dayEntries);

@@ -106,9 +106,15 @@ export const StaffLeaveCalendarPage: React.FC = () => {
         monthIndex0={monthIndex0}
         entries={entries}
         showStaffNames={false}
+        canApply
         isLoading={isLoading}
         onPrevMonth={handlePrev}
         onNextMonth={handleNext}
+        onToday={() => {
+          const today = new Date();
+          setYear(today.getFullYear());
+          setMonthIndex0(today.getMonth());
+        }}
         onDayClick={(isoDate, dayEntries) => setSelectedDay({ isoDate, entries: dayEntries })}
       />
 

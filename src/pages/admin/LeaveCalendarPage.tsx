@@ -70,6 +70,11 @@ export const LeaveCalendarPage: React.FC = () => {
         isLoading={isLoading}
         onPrevMonth={handlePrev}
         onNextMonth={handleNext}
+        onToday={() => {
+          const today = new Date();
+          setYear(today.getFullYear());
+          setMonthIndex0(today.getMonth());
+        }}
       />
     </div>
   );
