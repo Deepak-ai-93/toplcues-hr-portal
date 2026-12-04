@@ -184,3 +184,51 @@ export function validateLeaveDraft(
 
   return errors;
 }
+
+export interface AutoLeaveClassification {
+  leaveType: LeaveType;
+  label: string;
+  explanation: string;
+}
+
+export function determineAutoLeaveType(
+  startDate: string,
+  endDate: string,
+  rules: PayrollRuleConfig,
+  requests: LeaveRequest[],
+  cutoffConfig?: LeaveCutoffConfig
+): AutoLeaveClassification {
+  const month = monthOf(startDate);
+  const days = Math.max(1, countInclusiveDays(startDate, endDate));
+  const balance = summarizeLeaveBalance(requests, rules, month);
+
+  if (cutoffConfig && isNextDayAfterCutoff(startDate, cutoffConfig)) {
+    return {
+      leaveType: 'EL',
+      label: 'Emergency Leave (EL)',
+      explanation: 'Next-day leave after cutoff is classified as Emergency Leave.',
+    };
+  }
+
+  if (days <= balance.clRemaining) {
+    return {
+      leaveType: 'CL',
+      label: 'Casual Leave (CL)',
+      explanation: `Covered by your Casual Leave balance (${balance.clRemaining} day(s) remaining this month).`,
+    };
+  }
+
+  if (days <= balance.elRemaining) {
+    return {
+      leaveType: 'EL',
+      label: 'Emergency Leave (EL)',
+      explanation: `Casual Leave allowance reached; covered by Emergency Leave (${balance.elRemaining} day(s) remaining).`,
+    };
+  }
+
+  return {
+    leaveType: 'LWP',
+    label: 'Leave Without Pay (LWP)',
+    explanation: 'Paid CL/EL allowance for this month is exhausted; classified as Leave Without Pay.',
+  };
+}

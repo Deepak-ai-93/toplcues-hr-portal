@@ -18,6 +18,7 @@ interface LeaveCalendarProps {
   isLoading?: boolean;
   onPrevMonth: () => void;
   onNextMonth: () => void;
+  onDayClick?: (isoDate: string, entries: LeaveCalendarEntry[]) => void;
 }
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -30,6 +31,7 @@ export const LeaveCalendar: React.FC<LeaveCalendarProps> = ({
   isLoading = false,
   onPrevMonth,
   onNextMonth,
+  onDayClick,
 }) => {
   const [selectedDay, setSelectedDay] = useState<{ isoDate: string; entries: LeaveCalendarEntry[] } | null>(null);
 
@@ -96,7 +98,13 @@ export const LeaveCalendar: React.FC<LeaveCalendarProps> = ({
                 day={day}
                 entries={grouped[day.isoDate] ?? []}
                 showStaffNames={showStaffNames}
-                onSelect={(isoDate, dayEntries) => setSelectedDay({ isoDate, entries: dayEntries })}
+                onSelect={(isoDate, dayEntries) => {
+                  if (onDayClick) {
+                    onDayClick(isoDate, dayEntries);
+                  } else {
+                    setSelectedDay({ isoDate, entries: dayEntries });
+                  }
+                }}
               />
             ))}
           </div>

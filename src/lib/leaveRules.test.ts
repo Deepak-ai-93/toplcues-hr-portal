@@ -3,6 +3,7 @@ import test from 'node:test';
 import { LeaveRequest, PayrollRuleConfig } from '../types';
 import {
   countInclusiveDays,
+  determineAutoLeaveType,
   isNextDayAfterCutoff,
   monthOf,
   NEXT_DAY_CUTOFF_BANNER,
@@ -178,4 +179,33 @@ test('7 PM next-day rule handles UTC vs Asia/Kolkata midnight rollover', () => {
     isNextDayAfterCutoff('2026-11-12', { timeZone: 'Asia/Kolkata', cutoffTime: '19:00', enabled: true, now: istPastMidnight }),
     false
   );
+});
+
+test('determineAutoLeaveType classifies CL -> EL -> LWP and EL after cutoff', () => {
+  const afterCutoff = new Date('2026-11-10T16:00:00Z'); // 21:30 IST
+  const cutoffCfg = { timeZone: 'Asia/Kolkata', cutoffTime: '19:00', enabled: true, now: afterCutoff };
+
+  // Next-day after cutoff -> EL
+  const nextDayRes = determineAutoLeaveType('2026-11-11', '2026-11-11', rules, [], cutoffCfg);
+  assert.equal(nextDayRes.leaveType, 'EL');
+
+  // First leave with CL balance -> CL
+  const firstLeave = determineAutoLeaveType('2026-11-15', '2026-11-15', rules, [], cutoffCfg);
+  assert.equal(firstLeave.leaveType, 'CL');
+
+  // When CL is exhausted (7 CL used) -> LWP (since elWithinCl already hit 7)
+  // With 6 CL used and 0 EL used: clRemaining = 1, elRemaining = 1; requesting 2 days -> LWP
+  // With 6 CL used on a 2-CL-allowance rule:
+  const smallRules: PayrollRuleConfig = { ...rules, clAllowedPerMonth: 2, elAllowedWithinCL: 1 };
+  const usedCl = [leave({ id: 'c1', leaveType: 'CL', days: 2 })];
+  const afterClExhausted = determineAutoLeaveType('2026-11-15', '2026-11-15', smallRules, usedCl, cutoffCfg);
+  assert.equal(afterClExhausted.leaveType, 'EL');
+
+  // When both CL (1) + EL (1) = 2 are used -> LWP
+  const usedAllPaid = [
+    leave({ id: 'c1', leaveType: 'CL', days: 1 }),
+    leave({ id: 'e1', leaveType: 'EL', days: 1 }),
+  ];
+  const lwpRes = determineAutoLeaveType('2026-11-15', '2026-11-15', smallRules, usedAllPaid, cutoffCfg);
+  assert.equal(lwpRes.leaveType, 'LWP');
 });
