@@ -6,6 +6,7 @@ import { logAuditEvent } from '../../lib/auditLogger';
 import { useAuth } from '../../lib/authContext';
 import { DocumentList } from './DocumentList';
 import { DocumentUpload } from './DocumentUpload';
+import { ShiftTimePicker } from './ShiftTimePicker';
 
 interface StaffEditModalProps {
   staff: StaffProfile;
@@ -279,26 +280,16 @@ export const StaffEditModal: React.FC<StaffEditModalProps> = ({ staff, allStaff,
                 className={inputClass}
               />
             </div>
-            <div>
-              <label className="block text-slate-700 dark:text-slate-300 font-medium mb-1">Shift Start Time *</label>
-              <input
-                type="time"
-                required
-                value={form.shiftStartTime}
-                onChange={(e) => setForm({ ...form, shiftStartTime: e.target.value })}
-                className={inputClass}
-              />
-            </div>
-            <div>
-              <label className="block text-slate-700 dark:text-slate-300 font-medium mb-1">Shift End Time *</label>
-              <input
-                type="time"
-                required
-                value={form.shiftEndTime}
-                onChange={(e) => setForm({ ...form, shiftEndTime: e.target.value })}
-                className={inputClass}
-              />
-            </div>
+            <ShiftTimePicker
+              label="Shift Start Time *"
+              value={form.shiftStartTime}
+              onChange={(val) => setForm({ ...form, shiftStartTime: val })}
+            />
+            <ShiftTimePicker
+              label="Shift End Time *"
+              value={form.shiftEndTime}
+              onChange={(val) => setForm({ ...form, shiftEndTime: val })}
+            />
             <div className="sm:col-span-2">
               <label className="block text-slate-700 dark:text-slate-300 font-medium mb-1">Notes</label>
               <textarea

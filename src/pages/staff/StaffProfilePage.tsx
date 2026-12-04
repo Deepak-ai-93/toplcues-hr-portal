@@ -6,6 +6,7 @@
 import { Building2, Calendar, Mail, MapPin, Phone, ShieldCheck, UserCheck } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { DocumentList } from '../../components/staff/DocumentList';
+import { formatTime12h } from '../../components/staff/ShiftTimePicker';
 import { listStaffDocuments } from '../../lib/api';
 import { formatIndianCurrency, formatKolkataDate } from '../../lib/payrollCalculator';
 import { useAuth } from '../../lib/authContext';
@@ -111,7 +112,7 @@ export const StaffProfilePage: React.FC = () => {
           <div className="p-4 rounded-lg bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 space-y-1">
             <span className="text-slate-400">Assigned Shift Timing</span>
             <div className="font-mono text-slate-900 dark:text-slate-100">
-              {staffProfile?.shiftStartTime || '09:00'} – {staffProfile?.shiftEndTime || '17:00'}
+              {formatTime12h(staffProfile?.shiftStartTime)} – {formatTime12h(staffProfile?.shiftEndTime)}
             </div>
           </div>
 
