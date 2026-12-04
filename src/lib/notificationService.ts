@@ -6,12 +6,15 @@
 import type { Notification } from '../types';
 import { supabase } from './supabase';
 
+let channelSeq = 0;
+
 export function subscribeToNotifications(
   recipientUid: string,
   onInsert: (notification: Notification) => void
 ): () => void {
+  const channelName = `notifications:${recipientUid}:${++channelSeq}`;
   const channel = supabase
-    .channel(`notifications:${recipientUid}`)
+    .channel(channelName)
     .on(
       'postgres_changes',
       {
