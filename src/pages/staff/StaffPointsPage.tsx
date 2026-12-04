@@ -6,23 +6,41 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { PointsBreakdownTable } from '../../components/points/PointsBreakdownTable';
 import { PointsSummaryCard } from '../../components/points/PointsSummaryCard';
-import { listPayrollPeriods, listStaffPoints } from '../../lib/api';
+import {
+  getCompanySettings,
+  listLeaveRequests,
+  listPayrollPeriods,
+  listStaffPoints,
+} from '../../lib/api';
 import { useAuth } from '../../lib/authContext';
-import { summarizeStaffPoints } from '../../lib/pointsCalculator';
-import type { PayrollPeriod, StaffPoint } from '../../types';
+import { DEFAULT_COMPANY_TIMEZONE, getLocalDateAndTime } from '../../lib/leaveRules';
+import { extractPointConfig, roundPoints, summarizeStaffPoints } from '../../lib/pointsCalculator';
+import type { LeaveRequest, PayrollPeriod, StaffPoint } from '../../types';
+
+const currentMonthKey = () =>
+  getLocalDateAndTime(new Date(), DEFAULT_COMPANY_TIMEZONE).date.slice(0, 7);
 
 export const StaffPointsPage: React.FC = () => {
   const { staffProfile } = useAuth();
   const [periods, setPeriods] = useState<PayrollPeriod[]>([]);
   const [selectedPeriod, setSelectedPeriod] = useState<string>('');
   const [points, setPoints] = useState<StaffPoint[]>([]);
+  const [pendingLeaves, setPendingLeaves] = useState<LeaveRequest[]>([]);
+  const [deductionPerLeaveDay, setDeductionPerLeaveDay] = useState<number>(1.0);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    listPayrollPeriods()
-      .then((rows) => {
+    Promise.all([listPayrollPeriods(), getCompanySettings()])
+      .then(([rows, settings]) => {
         setPeriods(rows);
-        if (rows.length > 0) setSelectedPeriod(rows[0].id);
+        const cur = currentMonthKey();
+        if (rows.some((p) => p.id === cur)) {
+          setSelectedPeriod(cur);
+        } else {
+          setSelectedPeriod('');
+        }
+        const cfg = extractPointConfig(settings);
+        setDeductionPerLeaveDay(cfg.pointSystemEnabled ? cfg.pointDeductionPerLeaveDay : 0);
       })
       .catch(() => undefined);
   }, []);
@@ -30,12 +48,43 @@ export const StaffPointsPage: React.FC = () => {
   useEffect(() => {
     if (!staffProfile?.id) return;
     setIsLoading(true);
-    listStaffPoints(staffProfile.id, selectedPeriod || undefined)
-      .then(setPoints)
+    Promise.all([
+      listStaffPoints(staffProfile.id, selectedPeriod || undefined),
+      listLeaveRequests(staffProfile.id),
+    ])
+      .then(([ptRows, leaveRows]) => {
+        setPoints(ptRows);
+        setPendingLeaves(
+          leaveRows.filter(
+            (l) =>
+              l.status === 'PENDING' &&
+              (!selectedPeriod || l.leaveMonth === selectedPeriod)
+          )
+        );
+      })
       .finally(() => setIsLoading(false));
   }, [staffProfile?.id, selectedPeriod]);
 
-  const summary = useMemo(() => summarizeStaffPoints(points), [points]);
+  // Combine recorded staff_points with live pending leave point previews
+  const combinedPoints = useMemo<StaffPoint[]>(() => {
+    if (deductionPerLeaveDay <= 0 || pendingLeaves.length === 0) return points;
+    const pendingEntries: StaffPoint[] = pendingLeaves.map((l) => ({
+      id: `pending-${l.id}`,
+      staffId: l.staffId,
+      periodId: l.leaveMonth,
+      pointType: 'NEGATIVE',
+      category:
+        l.leaveType === 'CL' ? 'LEAVE_CL' : l.leaveType === 'EL' ? 'LEAVE_EL' : 'LEAVE_LWP',
+      points: roundPoints(l.days * deductionPerLeaveDay),
+      referenceId: l.id,
+      reason: `Pending ${l.leaveType} leave (${l.startDate} to ${l.endDate})`,
+      createdBy: 'PENDING_PREVIEW',
+      createdAt: l.createdAt,
+    }));
+    return [...pendingEntries, ...points];
+  }, [points, pendingLeaves, deductionPerLeaveDay]);
+
+  const summary = useMemo(() => summarizeStaffPoints(combinedPoints), [combinedPoints]);
 
   return (
     <div className="space-y-5">
@@ -43,7 +92,7 @@ export const StaffPointsPage: React.FC = () => {
         <div>
           <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">My Performance Points</h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Points earned from overtime, holiday & outdoor work, and deductions from leaves or lates.
+            Points earned from overtime, holiday &amp; outdoor work, and deductions from leaves or lates.
           </p>
         </div>
 
@@ -66,7 +115,7 @@ export const StaffPointsPage: React.FC = () => {
       {isLoading ? (
         <div className="p-8 text-center text-xs text-slate-500">Loading points...</div>
       ) : (
-        <PointsBreakdownTable points={points} />
+        <PointsBreakdownTable points={combinedPoints} />
       )}
     </div>
   );

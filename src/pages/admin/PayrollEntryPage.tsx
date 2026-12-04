@@ -371,6 +371,8 @@ export const PayrollEntryPage: React.FC = () => {
     try {
       const { recordsToSave, sumNet } = await persistPayrollDraft();
 
+      await calculateStaffPointsForPeriod(period.id, true).catch(() => undefined);
+
       await logAuditEvent({
         actorUid: userProfile?.uid || 'HR',
         actorEmail: userProfile?.email || 'hr@topclues.in',

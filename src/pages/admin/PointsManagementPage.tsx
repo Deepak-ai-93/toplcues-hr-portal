@@ -14,6 +14,7 @@ import {
   listStaff,
   listStaffPoints,
 } from '../../lib/api';
+import { DEFAULT_COMPANY_TIMEZONE, getLocalDateAndTime } from '../../lib/leaveRules';
 import { summarizeStaffPoints } from '../../lib/pointsCalculator';
 import type { PayrollPeriod, PointType, StaffPoint, StaffProfile } from '../../types';
 
@@ -36,7 +37,12 @@ export const PointsManagementPage: React.FC = () => {
     Promise.all([listPayrollPeriods(), listStaff()])
       .then(([periodRows, staffRows]) => {
         setPeriods(periodRows);
-        if (periodRows.length > 0) setSelectedPeriod(periodRows[0].id);
+        const cur = getLocalDateAndTime(new Date(), DEFAULT_COMPANY_TIMEZONE).date.slice(0, 7);
+        if (periodRows.some((p) => p.id === cur)) {
+          setSelectedPeriod(cur);
+        } else if (periodRows.length > 0) {
+          setSelectedPeriod(periodRows[0].id);
+        }
         setStaffList(staffRows);
         const firstActive = staffRows.find((s) => s.status === 'Active');
         if (firstActive) setAdjStaffId(firstActive.id);
