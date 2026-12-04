@@ -51,6 +51,7 @@ export type ActiveTab =
   | 'expense-claims'
   | 'notifications'
   | 'staff-dashboard'
+  | 'staff-live-salary'
   | 'staff-salary-history'
   | 'staff-profile'
   | 'staff-bank-details'
@@ -97,6 +98,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, isOpe
 
   const staffNavItems: { tab: ActiveTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
     { tab: 'staff-dashboard', label: 'My Dashboard', icon: LayoutDashboard },
+    { tab: 'staff-live-salary', label: 'Live Salary Tracker', icon: Calculator },
     { tab: 'staff-leave', label: 'Apply for Leave', icon: CalendarDays },
     { tab: 'staff-leave-calendar', label: 'Leave Calendar', icon: Calendar },
     { tab: 'staff-points', label: 'My Points', icon: Award },

@@ -17,15 +17,19 @@ import {
   TrendingUp,
   UserCheck
 } from 'lucide-react';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { CompanySettings, PayrollPeriod, PayrollRecord, PayrollRuleConfig, TermsVersion } from '../../types';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { LiveSalaryCard } from '../../components/staff/LiveSalaryCard';
+import { CompanySettings, ExpenseClaim, LeaveRequest, PayrollPeriod, PayrollRecord, PayrollRuleConfig, SalaryHistoryEntry, TermsVersion } from '../../types';
 import {
   getCompanySettings,
+  getMyLiveSalaryData,
   getPayrollRecord,
   getPayrollRules,
   getTerm,
   listPayrollPeriods,
 } from '../../lib/api';
+import { computeLiveSalaryEstimate } from '../../lib/liveSalaryCalculator';
+import { DEFAULT_COMPANY_TIMEZONE, getLocalDateAndTime } from '../../lib/leaveRules';
 import { generateSalarySlipPDF, getSalarySlipFileName } from '../../lib/pdfGenerator';
 import {
   calculatePayroll,
@@ -37,7 +41,11 @@ import {
 } from '../../lib/payrollCalculator';
 import { useAuth } from '../../lib/authContext';
 
-export const StaffDashboardPage: React.FC = () => {
+interface StaffDashboardPageProps {
+  onOpenLiveSalary?: () => void;
+}
+
+export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({ onOpenLiveSalary }) => {
   const { staffProfile, userProfile, refreshStaffProfile } = useAuth();
   const [periods, setPeriods] = useState<PayrollPeriod[]>([]);
   const [selectedPeriodId, setSelectedPeriodId] = useState<string>('');
@@ -46,6 +54,10 @@ export const StaffDashboardPage: React.FC = () => {
   const [terms, setTerms] = useState<TermsVersion | null>(null);
   const [rules, setRules] = useState<PayrollRuleConfig>(DEFAULT_PAYROLL_RULES);
   const [loading, setLoading] = useState<boolean>(true);
+  const [includePendingLeaves, setIncludePendingLeaves] = useState<boolean>(true);
+  const [liveLeaves, setLiveLeaves] = useState<LeaveRequest[]>([]);
+  const [liveExpenses, setLiveExpenses] = useState<ExpenseClaim[]>([]);
+  const [liveSalaryHistory, setLiveSalaryHistory] = useState<SalaryHistoryEntry[]>([]);
   const isFetchingRef = useRef<boolean>(false);
 
   const loadStaffPortalData = useCallback(async () => {
@@ -62,6 +74,17 @@ export const StaffDashboardPage: React.FC = () => {
       ]);
 
       const activeStaff = freshStaff ?? staffProfile;
+      const currentMonthKey = getLocalDateAndTime(new Date(), DEFAULT_COMPANY_TIMEZONE).date.slice(0, 7);
+      if (activeStaff?.id) {
+        getMyLiveSalaryData(activeStaff.id, currentMonthKey)
+          .then((live) => {
+            setLiveLeaves(live.leaveRequests);
+            setLiveExpenses(live.expenseClaims);
+            setLiveSalaryHistory(live.salaryHistory);
+          })
+          .catch(() => undefined);
+      }
+
       if (loadedCompany) setCompanySettings(loadedCompany);
       if (termsVersion) setTerms(termsVersion);
       const effectiveRules = loadedRules ?? DEFAULT_PAYROLL_RULES;
@@ -151,6 +174,33 @@ export const StaffDashboardPage: React.FC = () => {
     doc.save(fileName);
   }
 
+  const currentMonthKey = getLocalDateAndTime(new Date(), DEFAULT_COMPANY_TIMEZONE).date.slice(0, 7);
+  const liveEstimate = useMemo(() => {
+    if (!staffProfile) return null;
+    const currentPeriod = periods.find((p) => p.id === currentMonthKey) ?? null;
+    return computeLiveSalaryEstimate({
+      staffProfile,
+      month: currentMonthKey,
+      rules,
+      salaryHistory: liveSalaryHistory,
+      payrollPeriod: currentPeriod,
+      payrollRecord: latestRecord?.periodId === currentMonthKey ? latestRecord : null,
+      leaveRequests: liveLeaves,
+      expenseClaims: liveExpenses,
+      includePendingLeaves,
+    });
+  }, [
+    staffProfile,
+    periods,
+    currentMonthKey,
+    rules,
+    liveSalaryHistory,
+    latestRecord,
+    liveLeaves,
+    liveExpenses,
+    includePendingLeaves,
+  ]);
+
   return (
     <div className="space-y-6">
       {/* Welcome Banner */}
@@ -215,6 +265,15 @@ export const StaffDashboardPage: React.FC = () => {
       </div>
 
       {/* Latest Salary Overview Cards */}
+      {liveEstimate && (
+        <LiveSalaryCard
+          estimate={liveEstimate}
+          includePendingLeaves={includePendingLeaves}
+          onTogglePendingLeaves={setIncludePendingLeaves}
+          onOpenBreakdown={onOpenLiveSalary}
+        />
+      )}
+
       {latestRecord ? (
         <div className="space-y-6">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

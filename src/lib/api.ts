@@ -1199,3 +1199,35 @@ export async function reviewExpenseClaim(
   });
   return { ...row, amount: num(row.amount, 0) };
 }
+
+// ---------------------------------------------------------------------------
+// Live Salary Tracker Data Loader
+// ---------------------------------------------------------------------------
+
+export async function getMyLiveSalaryData(staffId: string, periodId: string): Promise<{
+  period: PayrollPeriod | null;
+  record: PayrollRecord | null;
+  leaveRequests: LeaveRequest[];
+  expenseClaims: ExpenseClaim[];
+  salaryHistory: SalaryHistoryEntry[];
+  rules: PayrollRuleConfig;
+}> {
+  const [periods, record, leaveRequests, expenseClaims, salaryHistory, loadedRules] =
+    await Promise.all([
+      listPayrollPeriods().catch(() => [] as PayrollPeriod[]),
+      getPayrollRecord(periodId, staffId).catch(() => null),
+      listLeaveRequests(staffId).catch(() => [] as LeaveRequest[]),
+      listExpenseClaims(staffId).catch(() => [] as ExpenseClaim[]),
+      listSalaryHistory(staffId).catch(() => [] as SalaryHistoryEntry[]),
+      getPayrollRules(DEFAULT_PAYROLL_RULES.id).catch(() => null),
+    ]);
+
+  return {
+    period: periods.find((p: PayrollPeriod) => p.id === periodId) ?? null,
+    record,
+    leaveRequests,
+    expenseClaims,
+    salaryHistory,
+    rules: loadedRules ?? DEFAULT_PAYROLL_RULES,
+  };
+}

@@ -1,0 +1,154 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import type {
+  ExpenseClaim,
+  LeaveBalance,
+  LeaveRequest,
+  PayrollCalculationBreakdown,
+  PayrollInputFields,
+  PayrollPeriod,
+  PayrollRecord,
+  PayrollRuleConfig,
+  SalaryHistoryEntry,
+  StaffProfile,
+} from '../types';
+import { summarizeLeaveBalance } from './leaveRules';
+import {
+  buildPeriodSalarySegments,
+  calculatePayroll,
+  DEFAULT_PAYROLL_RULES,
+  getDaysInPeriod,
+  roundToPaise,
+} from './payrollCalculator';
+
+export type LiveSalaryStatus = 'LIVE_ESTIMATE' | 'DRAFT_PAYROLL' | 'FINALIZED';
+
+export interface LiveSalarySimulation {
+  extraLeaveDays?: number;
+  extraHours?: number;
+  outdoorWorkingDays?: number;
+  outstationNightStayDays?: number;
+  lateCount?: number;
+}
+
+export interface LiveSalaryEstimate {
+  month: string;
+  payrollDays: number;
+  status: LiveSalaryStatus;
+  inputs: PayrollInputFields;
+  breakdown: PayrollCalculationBreakdown;
+  approvedExpensesTotal: number;
+  estimatedTotalPayout: number;
+  leaveSummary: LeaveBalance;
+  pendingLeavesIncludedCount: number;
+}
+
+export interface ComputeLiveSalaryParams {
+  staffProfile: Pick<StaffProfile, 'id' | 'monthlySalary'>;
+  month: string; // YYYY-MM
+  rules?: PayrollRuleConfig | null;
+  salaryHistory?: SalaryHistoryEntry[];
+  payrollPeriod?: PayrollPeriod | null;
+  payrollRecord?: PayrollRecord | null;
+  leaveRequests?: LeaveRequest[];
+  expenseClaims?: ExpenseClaim[];
+  includePendingLeaves?: boolean;
+  simulation?: LiveSalarySimulation;
+}
+
+export function computeLiveSalaryEstimate(params: ComputeLiveSalaryParams): LiveSalaryEstimate {
+  const {
+    staffProfile,
+    month,
+    rules: rawRules,
+    salaryHistory = [],
+    payrollPeriod,
+    payrollRecord,
+    leaveRequests = [],
+    expenseClaims = [],
+    includePendingLeaves = false,
+    simulation,
+  } = params;
+
+  const rules = rawRules ?? DEFAULT_PAYROLL_RULES;
+  const payrollDays = payrollPeriod?.daysInMonth || payrollRecord?.payrollDays || getDaysInPeriod(month);
+
+  const isFinalized =
+    Boolean(payrollRecord) &&
+    (payrollPeriod?.status === 'Finalized' ||
+      payrollPeriod?.status === 'Published' ||
+      payrollPeriod?.status === 'Closed');
+
+  const status: LiveSalaryStatus = isFinalized
+    ? 'FINALIZED'
+    : payrollRecord
+    ? 'DRAFT_PAYROLL'
+    : 'LIVE_ESTIMATE';
+
+  const monthLeaves = leaveRequests.filter((req) => req.leaveMonth === month);
+  const effectiveLeaves = monthLeaves.filter(
+    (req) => req.status === 'APPROVED' || (includePendingLeaves && req.status === 'PENDING')
+  );
+  const pendingLeavesIncludedCount = includePendingLeaves
+    ? monthLeaves.filter((req) => req.status === 'PENDING').length
+    : 0;
+
+  const leaveSummary = summarizeLeaveBalance(effectiveLeaves, rules, month);
+
+  const salarySegments =
+    payrollRecord?.salarySegments && payrollRecord.salarySegments.length > 0
+      ? payrollRecord.salarySegments
+      : buildPeriodSalarySegments(salaryHistory, month, payrollDays, staffProfile.monthlySalary);
+
+  const simExtraLeaves = Math.max(0, Number(simulation?.extraLeaveDays ?? 0) || 0);
+  const simExtraHours = Math.max(0, Number(simulation?.extraHours ?? 0) || 0);
+  const simOutdoorDays = Math.max(0, Number(simulation?.outdoorWorkingDays ?? 0) || 0);
+  const simNightStayDays = Math.max(0, Number(simulation?.outstationNightStayDays ?? 0) || 0);
+  const simLateCount = Math.max(0, Number(simulation?.lateCount ?? 0) || 0);
+
+  const clDays = isFinalized ? payrollRecord!.clDays : leaveSummary.clDays;
+  const elCount = isFinalized ? payrollRecord!.elCount : leaveSummary.elDays;
+  const lwpDays = (isFinalized ? payrollRecord!.lwpDays : leaveSummary.lwpDays) + simExtraLeaves;
+
+  const inputs: PayrollInputFields = {
+    monthlySalary: payrollRecord?.monthlySalary ?? staffProfile.monthlySalary,
+    salarySegments,
+    lwpDays,
+    clDays,
+    elCount,
+    lateCount: (payrollRecord?.lateCount ?? 0) + simLateCount,
+    extraBreakHours: payrollRecord?.extraBreakHours ?? 0,
+    earlyLeaveHours: payrollRecord?.earlyLeaveHours ?? 0,
+    extraPayment: payrollRecord?.extraPayment ?? 0,
+    extraHours: (payrollRecord?.extraHours ?? 0) + simExtraHours,
+    holidayWorkingDays: payrollRecord?.holidayWorkingDays ?? 0,
+    outdoorWorkingDays: (payrollRecord?.outdoorWorkingDays ?? 0) + simOutdoorDays,
+    outstationNightStayDays: (payrollRecord?.outstationNightStayDays ?? 0) + simNightStayDays,
+    holidayWorkingHours: payrollRecord?.holidayWorkingHours ?? 0,
+  };
+
+  const breakdown = calculatePayroll(inputs, payrollDays, rules);
+
+  const approvedExpensesTotal = roundToPaise(
+    expenseClaims
+      .filter((c) => c.status === 'APPROVED' && c.expenseDate.slice(0, 7) === month)
+      .reduce((sum, c) => sum + (Number(c.amount) || 0), 0)
+  );
+
+  const estimatedTotalPayout = roundToPaise(breakdown.netSalary + approvedExpensesTotal);
+
+  return {
+    month,
+    payrollDays,
+    status,
+    inputs,
+    breakdown,
+    approvedExpensesTotal,
+    estimatedTotalPayout,
+    leaveSummary,
+    pendingLeavesIncludedCount,
+  };
+}

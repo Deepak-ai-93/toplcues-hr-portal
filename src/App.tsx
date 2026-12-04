@@ -33,6 +33,7 @@ import { StaffExpenseClaimsPage } from './pages/staff/StaffExpenseClaimsPage';
 import { StaffHelpPage } from './pages/staff/StaffHelpPage';
 import { StaffLeaveCalendarPage } from './pages/staff/StaffLeaveCalendarPage';
 import { StaffLeavePage } from './pages/staff/StaffLeavePage';
+import { StaffLiveSalaryPage } from './pages/staff/StaffLiveSalaryPage';
 import { StaffPointsPage } from './pages/staff/StaffPointsPage';
 import { StaffProfilePage } from './pages/staff/StaffProfilePage';
 import { StaffResignationPage } from './pages/staff/StaffResignationPage';
@@ -123,7 +124,9 @@ const AppContent: React.FC = () => {
 
       // Staff Portal
       case 'staff-dashboard':
-        return <StaffDashboardPage />;
+        return <StaffDashboardPage onOpenLiveSalary={() => setCurrentTab('staff-live-salary')} />;
+      case 'staff-live-salary':
+        return <StaffLiveSalaryPage />;
       case 'staff-leave':
         return <StaffLeavePage />;
       case 'staff-leave-calendar':
