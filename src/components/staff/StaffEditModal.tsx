@@ -1,9 +1,10 @@
 import { Save, X } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { EmploymentType, StaffDocument, StaffProfile } from '../../types';
-import { listStaffDocuments, updateStaff } from '../../lib/api';
+import { addSalaryHistory, listStaffDocuments, updateStaff } from '../../lib/api';
 import { logAuditEvent } from '../../lib/auditLogger';
 import { useAuth } from '../../lib/authContext';
+import { DecimalInput } from '../DecimalInput';
 import { DocumentList } from './DocumentList';
 import { DocumentUpload } from './DocumentUpload';
 import { ShiftTimePicker } from './ShiftTimePicker';
@@ -20,6 +21,7 @@ const inputClass =
 
 export const StaffEditModal: React.FC<StaffEditModalProps> = ({ staff, allStaff, onClose, onSaved }) => {
   const { userProfile, role } = useAuth();
+  const canEditSalary = role === 'SUPER_ADMIN' || role === 'HR';
   const [form, setForm] = useState({
     employeeCode: staff.employeeCode,
     fullName: staff.fullName,
@@ -34,6 +36,8 @@ export const StaffEditModal: React.FC<StaffEditModalProps> = ({ staff, allStaff,
     workLocation: staff.workLocation,
     shiftStartTime: staff.shiftStartTime || '09:00',
     shiftEndTime: staff.shiftEndTime || '17:00',
+    monthlySalary: staff.monthlySalary ?? 0,
+    salaryEffectiveDate: new Date().toISOString().slice(0, 10),
     notes: staff.notes || '',
   });
   const [errors, setErrors] = useState<string[]>([]);
@@ -57,6 +61,14 @@ export const StaffEditModal: React.FC<StaffEditModalProps> = ({ staff, allStaff,
     }
     if (!form.dateOfJoining) nextErrors.push('Date of Joining is required.');
     if (!form.workLocation.trim()) nextErrors.push('Work Location is required.');
+
+    const salaryChanged = canEditSalary && form.monthlySalary !== staff.monthlySalary;
+    if (canEditSalary && (!Number.isFinite(form.monthlySalary) || form.monthlySalary <= 0)) {
+      nextErrors.push('Monthly salary must be greater than zero.');
+    }
+    if (salaryChanged && !form.salaryEffectiveDate) {
+      nextErrors.push('Salary effective date is required when changing salary.');
+    }
 
     const otherStaff = allStaff.filter((member) => member.id !== staff.id);
     if (
@@ -98,9 +110,27 @@ export const StaffEditModal: React.FC<StaffEditModalProps> = ({ staff, allStaff,
         workLocation: form.workLocation.trim(),
         shiftStartTime: form.shiftStartTime || '09:00',
         shiftEndTime: form.shiftEndTime || '17:00',
+        ...(salaryChanged
+          ? {
+              monthlySalary: form.monthlySalary,
+              salaryEffectiveDate: form.salaryEffectiveDate,
+            }
+          : {}),
         notes: form.notes.trim(),
         updatedAt: new Date().toISOString(),
       });
+
+      if (salaryChanged) {
+        await addSalaryHistory({
+          id: `sal_${Date.now()}`,
+          staffId: staff.id,
+          monthlySalary: form.monthlySalary,
+          effectiveFrom: form.salaryEffectiveDate,
+          changedBy: userProfile?.email || 'hr@topclues.in',
+          changedAt: new Date().toISOString(),
+          reason: 'Updated via Edit Staff form',
+        });
+      }
 
       await logAuditEvent({
         actorUid: userProfile?.uid || 'HR',
@@ -115,6 +145,13 @@ export const StaffEditModal: React.FC<StaffEditModalProps> = ({ staff, allStaff,
           googleEmail: form.googleEmail.trim().toLowerCase(),
           department: form.department,
           designation: form.designation.trim(),
+          ...(salaryChanged
+            ? {
+                oldSalary: staff.monthlySalary,
+                newSalary: form.monthlySalary,
+                salaryEffectiveDate: form.salaryEffectiveDate,
+              }
+            : {}),
         },
       });
 
@@ -290,6 +327,34 @@ export const StaffEditModal: React.FC<StaffEditModalProps> = ({ staff, allStaff,
               value={form.shiftEndTime}
               onChange={(val) => setForm({ ...form, shiftEndTime: val })}
             />
+            {canEditSalary && (
+              <div>
+                <label className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
+                  Monthly Salary (INR / ₹) *
+                </label>
+                <DecimalInput
+                  required
+                  value={form.monthlySalary}
+                  onChange={(monthlySalary) => setForm({ ...form, monthlySalary })}
+                  placeholder="e.g. 40000"
+                  className={`${inputClass} font-semibold`}
+                />
+              </div>
+            )}
+            {canEditSalary && form.monthlySalary !== staff.monthlySalary && (
+              <div>
+                <label className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
+                  Salary Effective Date *
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={form.salaryEffectiveDate}
+                  onChange={(e) => setForm({ ...form, salaryEffectiveDate: e.target.value })}
+                  className={inputClass}
+                />
+              </div>
+            )}
             <div className="sm:col-span-2">
               <label className="block text-slate-700 dark:text-slate-300 font-medium mb-1">Notes</label>
               <textarea
@@ -320,7 +385,9 @@ export const StaffEditModal: React.FC<StaffEditModalProps> = ({ staff, allStaff,
           </div>
 
           <div className="text-[11px] text-slate-500">
-            Salary changes use the audited Salary Revision flow. Bank details use the employee bank-change request flow.
+            {canEditSalary
+              ? 'Direct salary edits are audited in salary history. Bank details use the employee bank-change request flow.'
+              : 'Salary changes use the audited Salary Revision flow. Bank details use the employee bank-change request flow.'}
           </div>
 
           <div className="flex justify-end gap-2 pt-2">
