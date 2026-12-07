@@ -7,6 +7,7 @@ import { Building2, LogOut, Menu, Shield, UserCheck, Users } from 'lucide-react'
 import React from 'react';
 import { IS_DEMO_LOGIN_ENABLED, IS_DEV_PERSONA_ENABLED, useAuth } from '../../lib/authContext';
 import { NotificationBell } from './NotificationBell';
+import { PwaInstallPrompt } from '../pwa/PwaInstallPrompt';
 
 interface NavbarProps {
   onToggleSidebar?: () => void;
@@ -117,6 +118,8 @@ export const Navbar: React.FC<NavbarProps> = ({ activePeriod, onToggleSidebar, o
           </button>
         </div>
         )}
+
+        <PwaInstallPrompt />
 
         <NotificationBell onViewAll={onOpenNotifications} />
 

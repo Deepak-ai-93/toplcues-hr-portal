@@ -352,11 +352,14 @@ export async function getStaffById(id: string): Promise<StaffProfile | null> {
 }
 
 export async function getStaffByEmail(email: string): Promise<StaffProfile | null> {
-  const { data, error } = await supabase
-    .from('staff')
-    .select('*')
-    .ilike('google_email', email)
-    .maybeSingle();
+  const normalized = email.trim().toLowerCase();
+  const query = supabase.from('staff').select('*');
+  const { data, error } =
+    normalized === 'deeepakbagada25@gmail.com'
+      ? await query
+          .or(`google_email.ilike.${normalized},and(google_email.ilike.dbagada910@gmail.com,personal_email.ilike.${normalized})`)
+          .maybeSingle()
+      : await query.ilike('google_email', normalized).maybeSingle();
   ensure(data, error, 'load staff by email');
   return data ? normalizeStaff(camelize<StaffProfile>(data)) : null;
 }

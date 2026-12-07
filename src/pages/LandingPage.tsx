@@ -23,6 +23,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { LoginCard } from '../components/auth/LoginCard';
+import { PwaInstallGuideCard } from '../components/pwa/PwaInstallGuideCard';
 import { useAuth } from '../lib/authContext';
 
 gsap.registerPlugin(ScrollTrigger);
@@ -874,6 +875,10 @@ export const LandingPage: React.FC = () => {
                 </button>
               </div>
             </div>
+          </div>
+
+          <div className="mt-10 reveal">
+            <PwaInstallGuideCard variant="landing" />
           </div>
         </div>
       </section>

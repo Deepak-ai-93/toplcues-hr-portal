@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LiveSalaryCard } from '../../components/staff/LiveSalaryCard';
+import { PwaInstallGuideCard } from '../../components/pwa/PwaInstallGuideCard';
 import { CompanySettings, ExpenseClaim, LeaveRequest, PayrollPeriod, PayrollRecord, PayrollRuleConfig, SalaryHistoryEntry, TermsVersion } from '../../types';
 import {
   getCompanySettings,
@@ -527,6 +528,8 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({ onOpenLi
           No published salary record found for the current active cycle.
         </div>
       )}
+
+      <PwaInstallGuideCard variant="dashboard" />
     </div>
   );
 };

@@ -6,6 +6,7 @@
 import React, { useEffect, useState } from 'react';
 import { Navbar } from './components/layout/Navbar';
 import { ActiveTab, Sidebar } from './components/layout/Sidebar';
+import { PwaStatusBanners } from './components/pwa/PwaStatusBanners';
 import { AuthProvider, useAuth } from './lib/authContext';
 import { AuditLogsPage } from './pages/admin/AuditLogsPage';
 import { CompanySettingsPage } from './pages/admin/CompanySettingsPage';
@@ -157,6 +158,7 @@ const AppContent: React.FC = () => {
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+      <PwaStatusBanners />
       <Navbar
         activePeriod={activePeriodLabel}
         onToggleSidebar={() => setIsSidebarOpen((open) => !open)}

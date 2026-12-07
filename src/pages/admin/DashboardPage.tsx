@@ -22,6 +22,7 @@ import {
   Users
 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
+import { PwaInstallGuideCard } from '../../components/pwa/PwaInstallGuideCard';
 import { EmailJob, PayrollPeriod, PayrollRecord, StaffProfile } from '../../types';
 import { listEmailJobs, listPayrollPeriods, listPayrollRecords, listStaff } from '../../lib/api';
 import { formatIndianCurrency } from '../../lib/payrollCalculator';
@@ -343,6 +344,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
           </div>
         </div>
       </div>
+
+      <PwaInstallGuideCard variant="dashboard" />
     </div>
   );
 };
