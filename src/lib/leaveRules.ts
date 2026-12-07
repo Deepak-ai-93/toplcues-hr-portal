@@ -118,6 +118,7 @@ export function summarizeLeaveBalance(
   const clDays = sum('CL');
   const elDays = sum('EL');
   const elWithinCl = Math.min(elDays, elAllowed);
+  const clRemaining = Math.max(0, clAllowed - clDays - elWithinCl);
 
   return {
     month,
@@ -127,8 +128,8 @@ export function summarizeLeaveBalance(
     elDays,
     elWithinCl,
     lwpDays: sum('LWP'),
-    clRemaining: Math.max(0, clAllowed - clDays - elWithinCl),
-    elRemaining: Math.max(0, elAllowed - elDays),
+    clRemaining,
+    elRemaining: Math.max(0, Math.min(elAllowed - elDays, clRemaining)),
   };
 }
 
@@ -190,14 +191,17 @@ export function validateLeaveDraft(
   const clDays = existingCl + (draft.leaveType === 'CL' ? days : 0);
   const elDays = existingEl + (draft.leaveType === 'EL' ? days : 0);
   const { clAllowed, elAllowed } = getLeaveAllowance(rules);
+  const allowShortNoticeEl = isShortNotice && draft.leaveType === 'EL';
 
-  if (elDays > elAllowed) {
-    errors.push(`EL limit exceeded: ${elDays} of ${elAllowed} day(s) for ${month}.`);
-  }
-  if (clDays + Math.min(elDays, elAllowed) > clAllowed) {
-    errors.push(
-      `CL limit exceeded: ${clDays} CL + ${Math.min(elDays, elAllowed)} EL (within CL allowance) exceeds ${clAllowed} days for ${month}.`
-    );
+  if (!allowShortNoticeEl) {
+    if (elDays > elAllowed) {
+      errors.push(`EL limit exceeded: ${elDays} of ${elAllowed} day(s) for ${month}.`);
+    }
+    if (clDays + Math.min(elDays, elAllowed) > clAllowed) {
+      errors.push(
+        `CL limit exceeded: ${clDays} CL + ${Math.min(elDays, elAllowed)} EL (within CL allowance) exceeds ${clAllowed} days for ${month}.`
+      );
+    }
   }
 
   return errors;
@@ -256,21 +260,11 @@ export function determineAutoLeaveType(
     };
   }
 
-  if (effectiveDays <= balance.elRemaining) {
-    return {
-      leaveType: 'EL',
-      leaveDuration,
-      effectiveDays,
-      label: `Emergency Leave (EL${leaveDuration !== 'FULL_DAY' ? ' — Half Day' : ''})`,
-      explanation: `Casual Leave allowance reached; covered by Emergency Leave (${balance.elRemaining} day(s) remaining).`,
-    };
-  }
-
   return {
     leaveType: 'LWP',
     leaveDuration,
     effectiveDays,
     label: `Leave Without Pay (LWP${leaveDuration !== 'FULL_DAY' ? ' — Half Day' : ''})`,
-    explanation: 'Paid CL/EL allowance for this month is exhausted; classified as Leave Without Pay.',
+    explanation: 'Casual Leave allowance for this month is exhausted; classified as Leave Without Pay.',
   };
 }

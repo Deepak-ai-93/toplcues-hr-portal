@@ -206,15 +206,26 @@ test('determineAutoLeaveType classifies CL -> EL -> LWP and EL after cutoff', ()
   const firstLeave = determineAutoLeaveType('2026-11-15', '2026-11-15', rules, [], cutoffCfg);
   assert.equal(firstLeave.leaveType, 'CL');
 
-  // When CL is exhausted (7 CL used) -> LWP (since elWithinCl already hit 7)
-  // With 6 CL used and 0 EL used: clRemaining = 1, elRemaining = 1; requesting 2 days -> LWP
-  // With 6 CL used on a 2-CL-allowance rule:
+  // When CL is exhausted on a normal future date -> LWP (EL is only for short-notice)
   const smallRules: PayrollRuleConfig = { ...rules, clAllowedPerMonth: 2, elAllowedWithinCL: 1 };
   const usedCl = [leave({ id: 'c1', leaveType: 'CL', days: 2 })];
   const afterClExhausted = determineAutoLeaveType('2026-11-15', '2026-11-15', smallRules, usedCl, cutoffCfg);
-  assert.equal(afterClExhausted.leaveType, 'EL');
+  assert.equal(afterClExhausted.leaveType, 'LWP');
 
-  // When both CL (1) + EL (1) = 2 are used -> LWP
+  // When CL is exhausted on a post-7 PM next-day request -> still EL and allowed by validation
+  const shortNoticeAfterCl = determineAutoLeaveType('2026-11-11', '2026-11-11', smallRules, usedCl, cutoffCfg);
+  assert.equal(shortNoticeAfterCl.leaveType, 'EL');
+  assert.deepEqual(
+    validateLeaveDraft(
+      { leaveType: 'EL', startDate: '2026-11-11', endDate: '2026-11-11', reason: 'Urgent' },
+      smallRules,
+      usedCl,
+      cutoffCfg
+    ),
+    []
+  );
+
+  // When both CL (1) + EL (1) = 2 are used -> LWP for future dates
   const usedAllPaid = [
     leave({ id: 'c1', leaveType: 'CL', days: 1 }),
     leave({ id: 'e1', leaveType: 'EL', days: 1 }),
