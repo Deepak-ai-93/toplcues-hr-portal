@@ -5,7 +5,7 @@ import { deleteUserRole, listUserRoles, upsertUserRole } from '../../lib/api';
 import { logAuditEvent } from '../../lib/auditLogger';
 import { useAuth } from '../../lib/authContext';
 
-const PROTECTED_SUPER_ADMIN_EMAILS = ['ceo@topclues.in', 'dbagada910@gmail.com'];
+const PROTECTED_SUPER_ADMIN_EMAILS = ['ceo@topclues.in'];
 
 export const RoleManagementPanel: React.FC = () => {
   const { userProfile, role } = useAuth();

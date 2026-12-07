@@ -71,7 +71,7 @@ export const DEMO_ACCOUNTS: Record<
 };
 
 // Dev persona simulator only. Real roles are resolved by public.my_role() in the database.
-const SIMULATED_SUPER_ADMIN_EMAILS = ['ceo@topclues.in', 'dbagada910@gmail.com'];
+const SIMULATED_SUPER_ADMIN_EMAILS = ['ceo@topclues.in'];
 const SIMULATED_HR_EMAILS = ['unicorn@topclues.in', 'marketing@topclues.in'];
 
 let seedAttempted = false;
