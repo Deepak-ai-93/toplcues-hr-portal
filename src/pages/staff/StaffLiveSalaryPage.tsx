@@ -3,15 +3,12 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Info, RotateCcw, SlidersHorizontal } from 'lucide-react';
+import { Info } from 'lucide-react';
 import React, { useEffect, useMemo, useState } from 'react';
 import { LiveSalaryCard } from '../../components/staff/LiveSalaryCard';
 import { getMyLiveSalaryData } from '../../lib/api';
 import { useAuth } from '../../lib/authContext';
-import {
-  computeLiveSalaryEstimate,
-  type LiveSalarySimulation,
-} from '../../lib/liveSalaryCalculator';
+import { computeLiveSalaryEstimate } from '../../lib/liveSalaryCalculator';
 import { DEFAULT_COMPANY_TIMEZONE, getLocalDateAndTime } from '../../lib/leaveRules';
 import { DEFAULT_PAYROLL_RULES, formatIndianCurrency } from '../../lib/payrollCalculator';
 import type {
@@ -37,14 +34,6 @@ export const StaffLiveSalaryPage: React.FC = () => {
   const [expenseClaims, setExpenseClaims] = useState<ExpenseClaim[]>([]);
   const [salaryHistory, setSalaryHistory] = useState<SalaryHistoryEntry[]>([]);
   const [rules, setRules] = useState<PayrollRuleConfig>(DEFAULT_PAYROLL_RULES);
-
-  const [simulation, setSimulation] = useState<LiveSalarySimulation>({
-    extraLeaveDays: 0,
-    extraHours: 0,
-    outdoorWorkingDays: 0,
-    outstationNightStayDays: 0,
-    lateCount: 0,
-  });
 
   useEffect(() => {
     if (!staffProfile?.id) return;
@@ -73,7 +62,6 @@ export const StaffLiveSalaryPage: React.FC = () => {
       leaveRequests,
       expenseClaims,
       includePendingLeaves,
-      simulation,
     });
   }, [
     staffProfile,
@@ -85,15 +73,7 @@ export const StaffLiveSalaryPage: React.FC = () => {
     leaveRequests,
     expenseClaims,
     includePendingLeaves,
-    simulation,
   ]);
-
-  const hasSimulation =
-    (simulation.extraLeaveDays ?? 0) > 0 ||
-    (simulation.extraHours ?? 0) > 0 ||
-    (simulation.outdoorWorkingDays ?? 0) > 0 ||
-    (simulation.outstationNightStayDays ?? 0) > 0 ||
-    (simulation.lateCount ?? 0) > 0;
 
   return (
     <div className="space-y-5">
@@ -132,9 +112,8 @@ export const StaffLiveSalaryPage: React.FC = () => {
             onTogglePendingLeaves={setIncludePendingLeaves}
           />
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-            {/* Breakdown */}
-            <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 space-y-3 text-xs">
+          {/* Breakdown */}
+          <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 space-y-3 text-xs">
               <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                 Salary Breakdown ({estimate.payrollDays} Days)
               </h2>
@@ -212,108 +191,6 @@ export const StaffLiveSalaryPage: React.FC = () => {
                 </div>
               </div>
             </div>
-
-            {/* What-If Simulator */}
-            <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 space-y-4 text-xs">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <SlidersHorizontal className="w-4 h-4 text-indigo-600" />
-                  <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                    What-If Salary Simulator
-                  </h2>
-                </div>
-                {hasSimulation && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setSimulation({
-                        extraLeaveDays: 0,
-                        extraHours: 0,
-                        outdoorWorkingDays: 0,
-                        outstationNightStayDays: 0,
-                        lateCount: 0,
-                      })
-                    }
-                    className="inline-flex items-center gap-1 text-indigo-600 hover:text-indigo-700 font-medium"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    Reset
-                  </button>
-                )}
-              </div>
-              <p className="text-slate-500 dark:text-slate-400">
-                Preview how additional leaves, overtime hours, outstation trips, or late arrivals impact your take-home pay (simulation only, not saved).
-              </p>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-medium mb-1">Additional Unpaid Leave Days</label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.5"
-                    value={simulation.extraLeaveDays ?? 0}
-                    onChange={(e) =>
-                      setSimulation((s) => ({ ...s, extraLeaveDays: Math.max(0, Number(e.target.value) || 0) }))
-                    }
-                    className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
-                  />
-                </div>
-                <div>
-                  <label className="block font-medium mb-1">Extra Overtime Hours (₹{rules.extraHoursRatePerHour}/hr)</label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.5"
-                    value={simulation.extraHours ?? 0}
-                    onChange={(e) =>
-                      setSimulation((s) => ({ ...s, extraHours: Math.max(0, Number(e.target.value) || 0) }))
-                    }
-                    className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
-                  />
-                </div>
-                <div>
-                  <label className="block font-medium mb-1">Outstation Full Days (₹{rules.outdoorWorkRatePerDay}/day)</label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="1"
-                    value={simulation.outdoorWorkingDays ?? 0}
-                    onChange={(e) =>
-                      setSimulation((s) => ({ ...s, outdoorWorkingDays: Math.max(0, Number(e.target.value) || 0) }))
-                    }
-                    className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
-                  />
-                </div>
-                <div>
-                  <label className="block font-medium mb-1">Outstation Night Stay (₹{rules.outstationNightStayRate ?? 500}/day)</label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="1"
-                    value={simulation.outstationNightStayDays ?? 0}
-                    onChange={(e) =>
-                      setSimulation((s) => ({ ...s, outstationNightStayDays: Math.max(0, Number(e.target.value) || 0) }))
-                    }
-                    className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
-                  />
-                </div>
-                <div>
-                  <label className="block font-medium mb-1">Additional Late Arrivals</label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="1"
-                    value={simulation.lateCount ?? 0}
-                    onChange={(e) =>
-                      setSimulation((s) => ({ ...s, lateCount: Math.max(0, Number(e.target.value) || 0) }))
-                    }
-                    className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
         </>
       )}
     </div>
