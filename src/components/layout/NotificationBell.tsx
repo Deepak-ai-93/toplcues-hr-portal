@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Bell, CheckCheck } from 'lucide-react';
+import { Bell, CheckCheck, X } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   listNotifications,
@@ -22,8 +22,10 @@ interface NotificationBellProps {
 export const NotificationBell: React.FC<NotificationBellProps> = ({ onViewAll }) => {
   const { currentUser } = useAuth();
   const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [liveToast, setLiveToast] = useState<Notification | null>(null);
   const [isOpen, setIsOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const toastTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (!currentUser?.id) return;
@@ -36,10 +38,20 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ onViewAll })
 
     const unsubscribe = subscribeToNotifications(currentUser.id, (incoming) => {
       setNotifications((prev) => [incoming, ...prev.filter((n) => n.id !== incoming.id)].slice(0, 20));
+      setLiveToast(incoming);
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+      toastTimerRef.current = window.setTimeout(() => {
+        setLiveToast((current) => (current?.id === incoming.id ? null : current));
+      }, 6000);
     });
 
     return () => {
       mounted = false;
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
       unsubscribe();
     };
   }, [currentUser?.id]);
@@ -133,6 +145,48 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ onViewAll })
               View all notifications
             </button>
           )}
+        </div>
+      )}
+
+      {liveToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-4 right-4 z-50 w-80 sm:w-96 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 shadow-xl p-3.5 flex items-start gap-3"
+        >
+          <div className="mt-0.5 p-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 shrink-0">
+            <Bell className="w-4 h-4" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+              {liveToast.title}
+            </div>
+            <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300 line-clamp-3">
+              {liveToast.message}
+            </p>
+            {onViewAll && (
+              <button
+                type="button"
+                onClick={() => {
+                  const id = liveToast.id;
+                  setLiveToast(null);
+                  void handleMarkRead(id);
+                  onViewAll();
+                }}
+                className="mt-1.5 text-[11px] font-medium text-indigo-600 hover:text-indigo-700 dark:text-indigo-400"
+              >
+                View notifications
+              </button>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setLiveToast(null)}
+            aria-label="Dismiss notification"
+            className="p-1 rounded text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
     </div>
