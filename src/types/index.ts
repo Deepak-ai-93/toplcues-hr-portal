@@ -103,7 +103,7 @@ export interface ResignationRequest {
 
 export type LeaveType = 'CL' | 'EL' | 'LWP';
 export type LeaveDuration = 'FULL_DAY' | 'FIRST_HALF' | 'SECOND_HALF';
-export type LeaveStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+export type LeaveStatus = 'PENDING' | 'HR_APPROVED' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
 
 export interface LeaveRequest {
   id: string;
@@ -122,6 +122,12 @@ export interface LeaveRequest {
   reviewedBy?: string;
   reviewedAt?: string;
   reviewNote?: string;
+  hrReviewedBy?: string;
+  hrReviewedAt?: string;
+  hrReviewNote?: string;
+  ceoReviewedBy?: string;
+  ceoReviewedAt?: string;
+  ceoReviewNote?: string;
   cancelledAt?: string;
   submittedAtUtc?: string;
   companyTimezone?: string;
@@ -390,6 +396,8 @@ export interface AuditLogEntry {
 
 export type NotificationType =
   | 'LEAVE_APPLIED'
+  | 'LEAVE_HR_APPROVED'
+  | 'LEAVE_CEO_APPROVED'
   | 'LEAVE_APPROVED'
   | 'LEAVE_REJECTED'
   | 'LEAVE_CANCELLED'
@@ -540,6 +548,12 @@ export interface ExpenseClaim {
   reviewedBy?: string;
   reviewedAt?: string;
   reviewNote?: string;
+  hrReviewedBy?: string;
+  hrReviewedAt?: string;
+  hrReviewNote?: string;
+  ceoReviewedBy?: string;
+  ceoReviewedAt?: string;
+  ceoReviewNote?: string;
   createdBy: string;
   createdAt: string;
   updatedAt: string;

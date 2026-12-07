@@ -9,6 +9,7 @@ import { StaffApplyLeaveModal } from '../../components/leave/StaffApplyLeaveModa
 import { CompanySettings, LeaveRequest, PayrollRuleConfig } from '../../types';
 import { cancelLeave, getCompanySettings, getPayrollRules, listLeaveRequests } from '../../lib/api';
 import { useAuth } from '../../lib/authContext';
+import { subscribeToLeaveRequests } from '../../lib/notificationService';
 import { DEFAULT_PAYROLL_RULES, formatKolkataDate } from '../../lib/payrollCalculator';
 import {
   DEFAULT_COMPANY_TIMEZONE,
@@ -23,9 +24,18 @@ const currentMonth = () => localToday().slice(0, 7);
 
 const statusStyles: Record<string, string> = {
   PENDING: 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300',
+  HR_APPROVED: 'bg-sky-50 text-sky-700 dark:bg-sky-950/40 dark:text-sky-300',
   APPROVED: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300',
   REJECTED: 'bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300',
   CANCELLED: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400',
+};
+
+const statusLabels: Record<string, string> = {
+  PENDING: 'Pending HR',
+  HR_APPROVED: 'HR Approved (Awaiting CEO)',
+  APPROVED: 'Final Approved',
+  REJECTED: 'Rejected',
+  CANCELLED: 'Cancelled',
 };
 
 export const StaffLeavePage: React.FC = () => {
@@ -39,7 +49,12 @@ export const StaffLeavePage: React.FC = () => {
   const [cancellingId, setCancellingId] = useState<string | null>(null);
 
   useEffect(() => {
-    if (staffProfile) loadLeave();
+    if (!staffProfile) return;
+    loadLeave();
+    const unsubscribe = subscribeToLeaveRequests(() => {
+      void loadLeave();
+    }, staffProfile.id);
+    return () => unsubscribe();
   }, [staffProfile]);
 
   async function loadLeave() {
@@ -197,7 +212,7 @@ export const StaffLeavePage: React.FC = () => {
                     <td className="py-3 px-4 text-right tabular-nums">{request.days}</td>
                     <td className="py-3 px-4">
                       <span className={`inline-block px-2 py-0.5 rounded text-[11px] font-medium ${statusStyles[request.status] || statusStyles.PENDING}`}>
-                        {request.status}
+                        {statusLabels[request.status] || request.status}
                       </span>
                     </td>
                     <td className="py-3 px-4 text-[11px] text-slate-500 max-w-[220px] whitespace-normal">

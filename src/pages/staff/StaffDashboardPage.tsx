@@ -30,6 +30,7 @@ import {
 } from '../../lib/api';
 import { computeLiveSalaryEstimate } from '../../lib/liveSalaryCalculator';
 import { DEFAULT_COMPANY_TIMEZONE, getLocalDateAndTime } from '../../lib/leaveRules';
+import { subscribeToLeaveRequests } from '../../lib/notificationService';
 import { generateSalarySlipPDF, getSalarySlipFileName } from '../../lib/pdfGenerator';
 import {
   calculatePayroll,
@@ -130,6 +131,14 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({ onOpenLi
   useEffect(() => {
     void loadStaffPortalData();
   }, [loadStaffPortalData]);
+
+  useEffect(() => {
+    if (!staffProfile?.id) return;
+    const unsubscribe = subscribeToLeaveRequests(() => {
+      void loadStaffPortalData();
+    }, staffProfile.id);
+    return () => unsubscribe();
+  }, [staffProfile?.id, loadStaffPortalData]);
 
   useEffect(() => {
     const handleFocusOrVisible = () => {
@@ -272,6 +281,47 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({ onOpenLi
           onTogglePendingLeaves={setIncludePendingLeaves}
           onOpenBreakdown={onOpenLiveSalary}
         />
+      )}
+
+      {/* Live Leave Approval Status */}
+      {liveLeaves.length > 0 && (
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 shadow-xs space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
+              <Calendar className="w-3.5 h-3.5 text-indigo-500" />
+              <span>Recent Leave Status (Live)</span>
+            </h2>
+            <span className="text-[11px] text-slate-400">HR → CEO two-step approval</span>
+          </div>
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            {liveLeaves.slice(0, 5).map((req) => {
+              const badge =
+                req.status === 'PENDING'
+                  ? { label: 'Pending HR', cls: 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300' }
+                  : req.status === 'HR_APPROVED'
+                  ? { label: 'HR Approved (Awaiting CEO)', cls: 'bg-sky-50 text-sky-700 dark:bg-sky-950/40 dark:text-sky-300' }
+                  : req.status === 'APPROVED'
+                  ? { label: 'Final Approved', cls: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300' }
+                  : req.status === 'REJECTED'
+                  ? { label: 'Rejected', cls: 'bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300' }
+                  : { label: 'Cancelled', cls: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400' };
+              return (
+                <div key={req.id} className="py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">{req.leaveType}</span>
+                    <span className="text-slate-500 dark:text-slate-400 truncate">
+                      {formatKolkataDate(req.startDate)}
+                      {req.endDate !== req.startDate ? ` → ${formatKolkataDate(req.endDate)}` : ''} ({req.days}d)
+                    </span>
+                  </div>
+                  <span className={`px-2 py-0.5 rounded text-[11px] font-medium ${badge.cls}`}>
+                    {badge.label}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
       )}
 
       {latestRecord ? (

@@ -50,3 +50,27 @@ export function subscribeToNotifications(
     void supabase.removeChannel(channel);
   };
 }
+
+/**
+ * Subscribe to real-time changes on public.leave_requests (optionally scoped to one staffId).
+ */
+export function subscribeToLeaveRequests(
+  onChange: () => void,
+  staffId?: string
+): () => void {
+  const channelName = `leave_requests:${staffId || 'all'}:${++channelSeq}`;
+  const filterConfig = staffId
+    ? { event: '*' as const, schema: 'public', table: 'leave_requests', filter: `staff_id=eq.${staffId}` }
+    : { event: '*' as const, schema: 'public', table: 'leave_requests' };
+
+  const channel = supabase
+    .channel(channelName)
+    .on('postgres_changes', filterConfig, () => {
+      onChange();
+    })
+    .subscribe();
+
+  return () => {
+    void supabase.removeChannel(channel);
+  };
+}

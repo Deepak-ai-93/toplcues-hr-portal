@@ -8,23 +8,35 @@ import React, { useEffect, useState } from 'react';
 import { LeaveRequest, PayrollRuleConfig, StaffProfile } from '../../types';
 import { getPayrollRules, listLeaveRequests, listStaff, reviewLeave } from '../../lib/api';
 import { useAuth } from '../../lib/authContext';
+import { subscribeToLeaveRequests } from '../../lib/notificationService';
 import { DEFAULT_PAYROLL_RULES, formatKolkataDate } from '../../lib/payrollCalculator';
 import { summarizeLeaveBalance } from '../../lib/leaveRules';
 
 const statusStyles: Record<string, string> = {
   PENDING: 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300',
+  HR_APPROVED: 'bg-sky-50 text-sky-700 dark:bg-sky-950/40 dark:text-sky-300',
   APPROVED: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300',
   REJECTED: 'bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300',
   CANCELLED: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400',
 };
 
+const statusLabels: Record<string, string> = {
+  PENDING: 'Pending HR',
+  HR_APPROVED: 'HR Approved (Pending CEO)',
+  APPROVED: 'Final Approved',
+  REJECTED: 'Rejected',
+  CANCELLED: 'Cancelled',
+};
+
 export const LeaveRequestsPage: React.FC = () => {
-  const { staffProfile } = useAuth();
+  const { staffProfile, role } = useAuth();
+  const isHr = role === 'HR';
+  const isCeo = role === 'SUPER_ADMIN';
   const [requests, setRequests] = useState<LeaveRequest[]>([]);
   const [staffList, setStaffList] = useState<StaffProfile[]>([]);
   const [rules, setRules] = useState<PayrollRuleConfig>(DEFAULT_PAYROLL_RULES);
   const [loading, setLoading] = useState<boolean>(true);
-  const [statusFilter, setStatusFilter] = useState<string>('PENDING');
+  const [statusFilter, setStatusFilter] = useState<string>(isCeo ? 'HR_APPROVED' : 'PENDING');
   const [typeFilter, setTypeFilter] = useState<string>('ALL');
   const [monthFilter, setMonthFilter] = useState<string>('ALL');
   const [searchTerm, setSearchTerm] = useState<string>('');
@@ -35,6 +47,10 @@ export const LeaveRequestsPage: React.FC = () => {
 
   useEffect(() => {
     loadRequests();
+    const unsubscribe = subscribeToLeaveRequests(() => {
+      void loadRequests();
+    });
+    return () => unsubscribe();
   }, []);
 
   async function loadRequests() {
@@ -70,6 +86,7 @@ export const LeaveRequestsPage: React.FC = () => {
   });
 
   const pendingCount = requests.filter((request) => request.status === 'PENDING').length;
+  const hrApprovedCount = requests.filter((request) => request.status === 'HR_APPROVED').length;
   const approvedThisMonth = requests.filter(
     (request) => request.status === 'APPROVED' && request.leaveMonth === currentMonth
   ).length;
@@ -109,6 +126,11 @@ export const LeaveRequestsPage: React.FC = () => {
       )
     : null;
   const reviewIsSelf = !!reviewing && !!staffProfile && reviewing.staffId === staffProfile.id;
+  const canActorReview =
+    !!reviewing &&
+    !reviewIsSelf &&
+    ((reviewing.status === 'PENDING' && isHr) ||
+      (reviewing.status === 'HR_APPROVED' && isCeo));
 
   return (
     <div className="space-y-6">
@@ -130,16 +152,22 @@ export const LeaveRequestsPage: React.FC = () => {
         </button>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
         <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
           <div className="text-[11px] text-slate-500 flex items-center gap-1.5">
-            <Clock className="w-3.5 h-3.5 text-amber-500" /> Pending
+            <Clock className="w-3.5 h-3.5 text-amber-500" /> Pending HR
           </div>
           <div className="mt-1 text-2xl font-bold tabular-nums">{pendingCount}</div>
         </div>
         <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
           <div className="text-[11px] text-slate-500 flex items-center gap-1.5">
-            <CheckCircle className="w-3.5 h-3.5 text-emerald-500" /> Approved this month
+            <Clock className="w-3.5 h-3.5 text-sky-500" /> HR Approved (Pending CEO)
+          </div>
+          <div className="mt-1 text-2xl font-bold tabular-nums">{hrApprovedCount}</div>
+        </div>
+        <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
+          <div className="text-[11px] text-slate-500 flex items-center gap-1.5">
+            <CheckCircle className="w-3.5 h-3.5 text-emerald-500" /> Final Approved this month
           </div>
           <div className="mt-1 text-2xl font-bold tabular-nums">{approvedThisMonth}</div>
         </div>
@@ -169,8 +197,9 @@ export const LeaveRequestsPage: React.FC = () => {
             className="text-xs px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300"
           >
             <option value="ALL">All Statuses</option>
-            <option value="PENDING">Pending</option>
-            <option value="APPROVED">Approved</option>
+            <option value="PENDING">Pending HR</option>
+            <option value="HR_APPROVED">HR Approved (Pending CEO)</option>
+            <option value="APPROVED">Final Approved</option>
             <option value="REJECTED">Rejected</option>
             <option value="CANCELLED">Cancelled</option>
           </select>
@@ -245,7 +274,7 @@ export const LeaveRequestsPage: React.FC = () => {
                       </td>
                       <td className="py-3 px-4">
                         <span className={`inline-block px-2 py-0.5 rounded text-[11px] font-medium ${statusStyles[request.status] || statusStyles.PENDING}`}>
-                          {request.status}
+                          {statusLabels[request.status] || request.status}
                         </span>
                       </td>
                       <td className="py-3 px-4 text-right">
@@ -253,7 +282,9 @@ export const LeaveRequestsPage: React.FC = () => {
                           onClick={() => openReview(request)}
                           className="px-2.5 py-1 text-xs font-medium text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 rounded transition-colors"
                         >
-                          {request.status === 'PENDING' ? 'Review' : 'View'}
+                          {(request.status === 'PENDING' && isHr) || (request.status === 'HR_APPROVED' && isCeo)
+                            ? 'Review'
+                            : 'View'}
                         </button>
                       </td>
                     </tr>
@@ -270,7 +301,11 @@ export const LeaveRequestsPage: React.FC = () => {
           <div className="bg-white dark:bg-slate-900 w-full max-w-lg rounded-xl border border-slate-200 dark:border-slate-800 shadow-xl p-6 space-y-4 max-h-[90vh] overflow-y-auto">
             <div>
               <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                {reviewing.status === 'PENDING' ? 'Review Leave Request' : 'Leave Request'}
+                {canActorReview
+                  ? isCeo
+                    ? 'Final CEO Leave Approval'
+                    : 'HR Leave Review (Step 1)'
+                  : 'Leave Request'}
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
                 {staffById.get(reviewing.staffId)?.fullName || reviewing.staffId} · {reviewing.leaveType} ·{' '}
@@ -321,18 +356,31 @@ export const LeaveRequestsPage: React.FC = () => {
               </div>
             ) : (
               <div className="space-y-2 text-xs">
+                {reviewing.hrReviewedBy && (
+                  <div className="p-2.5 rounded-lg bg-sky-50 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-900 text-[11px] text-sky-800 dark:text-sky-300">
+                    HR approved by {reviewing.hrReviewedBy}
+                    {reviewing.hrReviewNote ? ` — "${reviewing.hrReviewNote}"` : ''}
+                  </div>
+                )}
+                {!canActorReview && (reviewing.status === 'PENDING' || reviewing.status === 'HR_APPROVED') && (
+                  <div className="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 text-[11px] text-amber-800 dark:text-amber-300">
+                    {reviewing.status === 'PENDING'
+                      ? 'Waiting for HR approval (Step 1) before CEO final approval.'
+                      : 'Approved by HR. Waiting for CEO final approval (Step 2).'}
+                  </div>
+                )}
                 <label className="block font-medium text-slate-700 dark:text-slate-300">
-                  Review Note {reviewing.status === 'PENDING' ? '' : '(read-only)'}
+                  Review Note {canActorReview ? '' : '(read-only)'}
                 </label>
                 <textarea
                   rows={2}
                   value={reviewNote}
-                  disabled={reviewing.status !== 'PENDING'}
+                  disabled={!canActorReview}
                   onChange={(e) => setReviewNote(e.target.value)}
                   placeholder="Required when rejecting"
                   className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 disabled:opacity-75"
                 />
-                {reviewing.reviewNote && reviewing.status !== 'PENDING' && (
+                {reviewing.reviewNote && !canActorReview && (
                   <div className="text-[11px] text-slate-500">Recorded note: {reviewing.reviewNote}</div>
                 )}
               </div>
@@ -345,7 +393,7 @@ export const LeaveRequestsPage: React.FC = () => {
               >
                 Close
               </button>
-              {reviewing.status === 'PENDING' && !reviewIsSelf && (
+              {canActorReview && (
                 <>
                   <button
                     onClick={() => handleDecision('REJECT')}
@@ -361,7 +409,13 @@ export const LeaveRequestsPage: React.FC = () => {
                     className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 disabled:opacity-50"
                   >
                     <CheckCircle className="w-3.5 h-3.5" />
-                    <span>{reviewingSaving ? 'Saving...' : 'Approve'}</span>
+                    <span>
+                      {reviewingSaving
+                        ? 'Saving...'
+                        : isCeo
+                        ? 'Final Approve (CEO)'
+                        : 'Approve (HR Step 1)'}
+                    </span>
                   </button>
                 </>
               )}

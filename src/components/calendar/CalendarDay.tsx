@@ -92,12 +92,20 @@ export const CalendarDay: React.FC<CalendarDayProps> = ({
           <div
             key={`${day.isoDate}-${entry.id}`}
             className={`px-1.5 py-0.5 rounded text-[10px] font-medium truncate ${BADGE_COLORS[entry.leaveType]} ${
-              entry.status === 'PENDING' ? 'opacity-80 border border-dashed border-current' : ''
+              entry.status === 'PENDING' || entry.status === 'HR_APPROVED'
+                ? 'opacity-80 border border-dashed border-current'
+                : ''
             }`}
           >
             {showStaffNames
               ? `${entry.fullName.split(' ')[0]} (${entry.leaveType})`
-              : `${entry.leaveType}${entry.status === 'PENDING' ? ' • Pending' : ''}`}
+              : `${entry.leaveType}${
+                  entry.status === 'PENDING'
+                    ? ' • Pending'
+                    : entry.status === 'HR_APPROVED'
+                    ? ' • HR Approved'
+                    : ''
+                }`}
           </div>
         ))}
         {entries.length > 2 && (

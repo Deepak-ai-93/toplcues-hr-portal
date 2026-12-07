@@ -90,10 +90,12 @@ export function computeLiveSalaryEstimate(params: ComputeLiveSalaryParams): Live
 
   const monthLeaves = leaveRequests.filter((req) => req.leaveMonth === month);
   const effectiveLeaves = monthLeaves.filter(
-    (req) => req.status === 'APPROVED' || (includePendingLeaves && req.status === 'PENDING')
+    (req) =>
+      req.status === 'APPROVED' ||
+      (includePendingLeaves && (req.status === 'PENDING' || req.status === 'HR_APPROVED'))
   );
   const pendingLeavesIncludedCount = includePendingLeaves
-    ? monthLeaves.filter((req) => req.status === 'PENDING').length
+    ? monthLeaves.filter((req) => req.status === 'PENDING' || req.status === 'HR_APPROVED').length
     : 0;
 
   const leaveSummary = summarizeLeaveBalance(effectiveLeaves, rules, month);

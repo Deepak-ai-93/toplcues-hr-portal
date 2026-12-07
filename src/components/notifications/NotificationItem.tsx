@@ -19,6 +19,8 @@ function getNotificationIcon(type: Notification['type']) {
     case 'LEAVE_CANCELLED':
       return <CalendarDays className="w-4 h-4 text-blue-600 dark:text-blue-400" />;
     case 'LEAVE_APPROVED':
+    case 'LEAVE_HR_APPROVED':
+    case 'LEAVE_CEO_APPROVED':
     case 'RESIGNATION_HR_APPROVED':
     case 'RESIGNATION_CEO_APPROVED':
     case 'SALARY_REVISION_APPROVED':

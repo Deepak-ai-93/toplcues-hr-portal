@@ -101,7 +101,8 @@ export function monthOf(date: string): string {
 function countedRequests(requests: LeaveRequest[], month: string): LeaveRequest[] {
   return requests.filter(
     (request) =>
-      request.leaveMonth === month && (request.status === 'PENDING' || request.status === 'APPROVED')
+      request.leaveMonth === month &&
+      (request.status === 'PENDING' || request.status === 'HR_APPROVED' || request.status === 'APPROVED')
   );
 }
 
