@@ -235,6 +235,20 @@ export function calculatePayroll(
   };
 }
 
+export function computeDailyExtraBreakMinutes(
+  breakTakenMinutes: number,
+  allowedBreakMinutes: number
+): number {
+  const taken = Math.max(0, finiteOr(breakTakenMinutes, 0));
+  const allowed = Math.max(0, finiteOr(allowedBreakMinutes, 0));
+  return Math.max(0, roundToPaise(taken - allowed));
+}
+
+export function minutesToDecimalHours(minutes: number): number {
+  const mins = Math.max(0, finiteOr(minutes, 0));
+  return roundToPaise(mins / 60);
+}
+
 /**
  * Format Indian currency with ₹ symbol: e.g. ₹1,25,000.00
  */

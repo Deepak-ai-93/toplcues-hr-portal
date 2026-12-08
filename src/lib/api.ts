@@ -137,6 +137,7 @@ function normalizeStaff(raw: StaffProfile): StaffProfile {
   return {
     ...raw,
     monthlySalary: num(raw.monthlySalary, 0),
+    breakMinutes: raw.breakMinutes !== undefined && raw.breakMinutes !== null ? num(raw.breakMinutes, 45) : 45,
   };
 }
 

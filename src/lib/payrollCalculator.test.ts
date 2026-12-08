@@ -8,8 +8,10 @@ import { test } from 'node:test';
 import {
   amountToIndianWords,
   calculatePayroll,
+  computeDailyExtraBreakMinutes,
   formatIndianCurrency,
   getDaysInPeriod,
+  minutesToDecimalHours,
   roundToPaise
 } from './payrollCalculator.ts';
 
@@ -353,5 +355,57 @@ test('Mid-month salary proration across two salary segments', () => {
 
   assert.equal(res.grossEarnings, 25677.42);
   assert.equal(res.netSalary, 25677.42);
+});
+
+test('Break timing minute-to-decimal-hour conversion and ₹50/hr deduction', () => {
+  // Deepak allowed 45 min, takes 55 min -> 10 min extra -> 0.17 hrs
+  const extraMin = computeDailyExtraBreakMinutes(55, 45);
+  assert.equal(extraMin, 10);
+  assert.equal(minutesToDecimalHours(extraMin), 0.17);
+
+  // Within allowed break -> 0 extra
+  assert.equal(computeDailyExtraBreakMinutes(40, 45), 0);
+
+  // 30 extra min -> 0.5 hrs (₹25 deduction), 40 extra min -> 0.67 hrs (₹33.50 deduction)
+  assert.equal(minutesToDecimalHours(30), 0.5);
+  assert.equal(minutesToDecimalHours(40), 0.67);
+
+  const halfHr = calculatePayroll(
+    {
+      monthlySalary: 30000,
+      lwpDays: 0,
+      clDays: 0,
+      elCount: 0,
+      lateCount: 0,
+      extraBreakHours: 0.5,
+      earlyLeaveHours: 0,
+      extraPayment: 0,
+      extraHours: 0,
+      holidayWorkingDays: 0,
+      outdoorWorkingDays: 0,
+      holidayWorkingHours: 0,
+    },
+    30
+  );
+  assert.equal(halfHr.extraBreakDeduction, 25);
+
+  const fortyMin = calculatePayroll(
+    {
+      monthlySalary: 30000,
+      lwpDays: 0,
+      clDays: 0,
+      elCount: 0,
+      lateCount: 0,
+      extraBreakHours: 0.67,
+      earlyLeaveHours: 0,
+      extraPayment: 0,
+      extraHours: 0,
+      holidayWorkingDays: 0,
+      outdoorWorkingDays: 0,
+      holidayWorkingHours: 0,
+    },
+    30
+  );
+  assert.equal(fortyMin.extraBreakDeduction, 33.5);
 });
 

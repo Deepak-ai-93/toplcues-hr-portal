@@ -47,6 +47,7 @@ export interface StaffProfile {
   workLocation: string;
   shiftStartTime?: string;
   shiftEndTime?: string;
+  breakMinutes?: number;
   monthlySalary: number;
   salaryEffectiveDate: string;
   status: StaffStatus;

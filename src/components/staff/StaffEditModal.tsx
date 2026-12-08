@@ -54,6 +54,7 @@ export const StaffEditModal: React.FC<StaffEditModalProps> = ({
     workLocation: staff.workLocation,
     shiftStartTime: staff.shiftStartTime || '09:00',
     shiftEndTime: staff.shiftEndTime || '17:00',
+    breakMinutes: staff.breakMinutes ?? 45,
     monthlySalary: staff.monthlySalary ?? 0,
     salaryEffectiveDate: (staff.salaryEffectiveDate || '').slice(0, 10) || new Date().toISOString().slice(0, 10),
     notes: staff.notes || '',
@@ -133,6 +134,7 @@ export const StaffEditModal: React.FC<StaffEditModalProps> = ({
         workLocation: form.workLocation.trim(),
         shiftStartTime: form.shiftStartTime || '09:00',
         shiftEndTime: form.shiftEndTime || '17:00',
+        breakMinutes: Number(form.breakMinutes) || 45,
         ...(canEditSalary
           ? {
               ...(salaryChanged ? { monthlySalary: form.monthlySalary } : {}),
@@ -168,6 +170,7 @@ export const StaffEditModal: React.FC<StaffEditModalProps> = ({
           googleEmail: form.googleEmail.trim().toLowerCase(),
           department: form.department,
           designation: form.designation.trim(),
+          breakMinutes: Number(form.breakMinutes) || 45,
           ...(salaryChanged
             ? {
                 oldSalary: staff.monthlySalary,
@@ -346,6 +349,27 @@ export const StaffEditModal: React.FC<StaffEditModalProps> = ({
               value={form.shiftEndTime}
               onChange={(val) => setForm({ ...form, shiftEndTime: val })}
             />
+            <div>
+              <label className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
+                Daily Break Timing
+              </label>
+              <select
+                value={form.breakMinutes}
+                onChange={(e) => setForm({ ...form, breakMinutes: Number(e.target.value) })}
+                className={inputClass}
+              >
+                <option value={15}>15 min</option>
+                <option value={30}>30 min</option>
+                <option value={45}>45 min</option>
+                <option value={60}>1 hour (60 min)</option>
+                {![15, 30, 45, 60].includes(Number(form.breakMinutes)) && (
+                  <option value={form.breakMinutes}>{form.breakMinutes} min</option>
+                )}
+              </select>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                Extra break beyond this is deducted at ₹50/hr.
+              </p>
+            </div>
             {canEditSalary && (
               <div>
                 <label className="block text-slate-700 dark:text-slate-300 font-medium mb-1">

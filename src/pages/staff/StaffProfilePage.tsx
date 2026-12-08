@@ -116,6 +116,18 @@ export const StaffProfilePage: React.FC = () => {
             </div>
           </div>
 
+          <div className="p-4 rounded-lg bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 space-y-1">
+            <span className="text-slate-400">Daily Break Timing</span>
+            <div className="font-mono text-slate-900 dark:text-slate-100">
+              {(staffProfile?.breakMinutes ?? 45) === 60
+                ? '1 hour (60 min)'
+                : `${staffProfile?.breakMinutes ?? 45} min`}
+            </div>
+            <div className="text-[11px] text-slate-400">
+              Extra break deducted at ₹50/hr
+            </div>
+          </div>
+
           {staffProfile?.rejoinedDate && (
             <div className="p-4 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 space-y-1">
               <span className="text-emerald-700 dark:text-emerald-300">Rejoined On</span>

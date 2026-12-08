@@ -101,6 +101,7 @@ export const StaffListPage: React.FC = () => {
     workLocation: 'Bengaluru HQ',
     shiftStartTime: '09:00',
     shiftEndTime: '17:00',
+    breakMinutes: 45,
     monthlySalary: 40000,
     salaryEffectiveDate: new Date().toISOString().split('T')[0],
     notes: '',
@@ -246,6 +247,7 @@ export const StaffListPage: React.FC = () => {
       workLocation: formData.workLocation,
       shiftStartTime: formData.shiftStartTime || '09:00',
       shiftEndTime: formData.shiftEndTime || '17:00',
+      breakMinutes: Number(formData.breakMinutes) || 45,
       monthlySalary: Number(formData.monthlySalary),
       salaryEffectiveDate: formData.salaryEffectiveDate,
       status: 'Active',
@@ -776,7 +778,12 @@ export const StaffListPage: React.FC = () => {
 
                     <td className="py-3 px-4">
                       <div className="text-slate-800 dark:text-slate-200">{staff.department}</div>
-                      <div className="text-[11px] text-slate-400">{staff.designation}</div>
+                      <div className="text-[11px] text-slate-400">
+                        {staff.designation} · Break:{' '}
+                        {(staff.breakMinutes ?? 45) === 60
+                          ? '1 hour'
+                          : `${staff.breakMinutes ?? 45} min`}
+                      </div>
                     </td>
 
                     <td className="py-3 px-4 font-mono text-[11px] text-slate-600 dark:text-slate-400">
@@ -1071,6 +1078,27 @@ export const StaffListPage: React.FC = () => {
                     value={formData.shiftEndTime}
                     onChange={(val) => setFormData({ ...formData, shiftEndTime: val })}
                   />
+
+                  <div>
+                    <label className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
+                      Daily Break Timing
+                    </label>
+                    <select
+                      value={formData.breakMinutes}
+                      onChange={(e) =>
+                        setFormData({ ...formData, breakMinutes: Number(e.target.value) })
+                      }
+                      className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100"
+                    >
+                      <option value={15}>15 min</option>
+                      <option value={30}>30 min</option>
+                      <option value={45}>45 min</option>
+                      <option value={60}>1 hour (60 min)</option>
+                    </select>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      Extra break beyond this is deducted at ₹50/hr.
+                    </p>
+                  </div>
                 </div>
               </div>
 
@@ -1226,6 +1254,17 @@ export const StaffListPage: React.FC = () => {
                   <span className="text-slate-400">Shift Timing:</span>
                   <div className="font-mono text-slate-800 dark:text-slate-200">
                     {formatTime12h(selectedStaff.shiftStartTime)} – {formatTime12h(selectedStaff.shiftEndTime)}
+                  </div>
+                </div>
+                <div>
+                  <span className="text-slate-400">Daily Break Timing:</span>
+                  <div className="font-mono text-slate-800 dark:text-slate-200">
+                    {(selectedStaff.breakMinutes ?? 45) === 60
+                      ? '1 hour (60 min)'
+                      : `${selectedStaff.breakMinutes ?? 45} min`}{' '}
+                    <span className="text-[11px] font-sans text-slate-400">
+                      (₹50/hr if exceeded)
+                    </span>
                   </div>
                 </div>
                 {selectedStaff.leavingDate && (

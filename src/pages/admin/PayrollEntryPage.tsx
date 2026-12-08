@@ -10,6 +10,7 @@ import {
   Check,
   CheckCircle,
   ChevronDown,
+  Clock,
   Download,
   Eye,
   FileCheck,
@@ -42,9 +43,11 @@ import { queueOrSendSalarySlipEmail } from '../../lib/emailService';
 import { generateSalarySlipPDF, getSalarySlipFileName } from '../../lib/pdfGenerator';
 import {
   calculatePayroll,
+  computeDailyExtraBreakMinutes,
   DEFAULT_PAYROLL_RULES,
   formatIndianCurrency,
   getDaysInPeriod,
+  minutesToDecimalHours,
   roundToPaise
 } from '../../lib/payrollCalculator';
 import { useAuth } from '../../lib/authContext';
@@ -73,6 +76,16 @@ export const PayrollEntryPage: React.FC = () => {
   // Batch Email Confirmation Modal
   const [isBatchEmailModalOpen, setIsBatchEmailModalOpen] = useState<boolean>(false);
   const [emailProgress, setEmailProgress] = useState<{ sent: number; total: number; isSending: boolean } | null>(null);
+
+  // Break Minutes -> Decimal Hours Calculator Modal
+  const [breakCalcTarget, setBreakCalcTarget] = useState<{
+    staffId: string;
+    fullName: string;
+    allowedMinutes: number;
+    currentExtraHours: number;
+  } | null>(null);
+  const [breakTakenMinutesInput, setBreakTakenMinutesInput] = useState<number>(55);
+  const [totalExtraMinutesInput, setTotalExtraMinutesInput] = useState<number>(30);
 
   useEffect(() => {
     loadPayrollData(periodId);
@@ -876,6 +889,33 @@ export const PayrollEntryPage: React.FC = () => {
                         disabled={isLocked}
                         onChange={(value) => handleInputChange(r.staffId, 'extraBreakHours', value)}
                       />
+                      <div className="flex items-center justify-center gap-1 mt-0.5 whitespace-nowrap">
+                        <span className="text-[9px] text-slate-400 font-mono">
+                          {staffList.find((s) => s.id === r.staffId)?.breakMinutes ?? 45}m · ₹{rules.extraBreakRatePerHour}/hr
+                        </span>
+                        {!isLocked && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const allowed =
+                                staffList.find((s) => s.id === r.staffId)?.breakMinutes ?? 45;
+                              const current = r.extraBreakHours || 0;
+                              setBreakCalcTarget({
+                                staffId: r.staffId,
+                                fullName: r.fullName,
+                                allowedMinutes: allowed,
+                                currentExtraHours: current,
+                              });
+                              setBreakTakenMinutesInput(allowed + 10);
+                              setTotalExtraMinutesInput(Math.round(current * 60) || 30);
+                            }}
+                            title="Convert break minutes to decimal hours"
+                            className="text-[9px] font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
+                          >
+                            min→hr
+                          </button>
+                        )}
+                      </div>
                     </td>
 
                     {/* Early Leave Hours */}
@@ -1186,6 +1226,141 @@ export const PayrollEntryPage: React.FC = () => {
                 className="px-3.5 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg"
               >
                 Confirm Batch Dispatch
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* BREAK MINUTES TO DECIMAL HOURS CALCULATOR MODAL */}
+      {breakCalcTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-800 shadow-xl p-6 space-y-4 text-xs">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+              <div className="flex items-center gap-2">
+                <Clock className="w-4 h-4 text-indigo-600" />
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                    Break Time Calculator (min → hr)
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    {breakCalcTarget.fullName} · Allowed: {breakCalcTarget.allowedMinutes} min/day · ₹
+                    {rules.extraBreakRatePerHour}/hr extra
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBreakCalcTarget(null)}
+                className="text-slate-400 hover:text-slate-600 text-base leading-none"
+              >
+                &times;
+              </button>
+            </div>
+
+            <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
+              <span className="text-slate-500">Current Extra Break Hrs:</span>
+              <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                {breakCalcTarget.currentExtraHours} hrs (
+                {formatIndianCurrency(
+                  roundToPaise(breakCalcTarget.currentExtraHours * rules.extraBreakRatePerHour)
+                )}
+                )
+              </span>
+            </div>
+
+            {/* Option 1: Daily Break Taken (min) */}
+            <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 space-y-2">
+              <div className="font-semibold text-slate-800 dark:text-slate-200">
+                1. Add a Day&apos;s Break Taken (vs {breakCalcTarget.allowedMinutes} min allowed)
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min={0}
+                  step={1}
+                  value={breakTakenMinutesInput}
+                  onChange={(e) => setBreakTakenMinutesInput(Math.max(0, Number(e.target.value)))}
+                  className="w-24 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono"
+                />
+                <span className="text-slate-500">min taken</span>
+              </div>
+              {(() => {
+                const extraMin = computeDailyExtraBreakMinutes(
+                  breakTakenMinutesInput,
+                  breakCalcTarget.allowedMinutes
+                );
+                const addHours = minutesToDecimalHours(extraMin);
+                const nextTotal = roundToPaise(breakCalcTarget.currentExtraHours + addHours);
+                return (
+                  <div className="flex items-center justify-between pt-1">
+                    <span className="text-[11px] text-slate-500 font-mono">
+                      Extra: {extraMin} min = {addHours} hrs (New total: {nextTotal} hrs)
+                    </span>
+                    <button
+                      type="button"
+                      disabled={extraMin <= 0}
+                      onClick={() => {
+                        handleInputChange(breakCalcTarget.staffId, 'extraBreakHours', nextTotal);
+                        setBreakCalcTarget((prev) =>
+                          prev ? { ...prev, currentExtraHours: nextTotal } : null
+                        );
+                      }}
+                      className="px-2.5 py-1 text-[11px] font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded disabled:opacity-40"
+                    >
+                      + Add {addHours} hr
+                    </button>
+                  </div>
+                );
+              })()}
+            </div>
+
+            {/* Option 2: Set Total Extra Break Minutes */}
+            <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 space-y-2">
+              <div className="font-semibold text-slate-800 dark:text-slate-200">
+                2. Or Set Total Extra Break Minutes (e.g. 30 → 0.50, 40 → 0.67)
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min={0}
+                  step={1}
+                  value={totalExtraMinutesInput}
+                  onChange={(e) => setTotalExtraMinutesInput(Math.max(0, Number(e.target.value)))}
+                  className="w-24 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono"
+                />
+                <span className="text-slate-500">total extra min</span>
+              </div>
+              {(() => {
+                const decimalHrs = minutesToDecimalHours(totalExtraMinutesInput);
+                const deduction = roundToPaise(decimalHrs * rules.extraBreakRatePerHour);
+                return (
+                  <div className="flex items-center justify-between pt-1">
+                    <span className="text-[11px] text-slate-500 font-mono">
+                      = {decimalHrs} hrs ({formatIndianCurrency(deduction)})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleInputChange(breakCalcTarget.staffId, 'extraBreakHours', decimalHrs);
+                        setBreakCalcTarget(null);
+                      }}
+                      className="px-2.5 py-1 text-[11px] font-semibold text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-900 rounded hover:bg-slate-800"
+                    >
+                      Set {decimalHrs} hr
+                    </button>
+                  </div>
+                );
+              })()}
+            </div>
+
+            <div className="flex justify-end pt-1">
+              <button
+                type="button"
+                onClick={() => setBreakCalcTarget(null)}
+                className="px-3.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg"
+              >
+                Done
               </button>
             </div>
           </div>
