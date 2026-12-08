@@ -308,13 +308,13 @@ export const StaffListPage: React.FC = () => {
 
   // Soft Deactivate Staff
   async function handleSoftDeactivate() {
-    if (!selectedStaff || !deactivateReason.trim()) return;
+    if (!selectedStaff) return;
 
     try {
       await updateStaff(selectedStaff.id, {
         status: 'Inactive',
         leavingDate,
-        leavingReason: deactivateReason.trim(),
+        leavingReason: deactivateReason.trim() || undefined,
         updatedAt: new Date().toISOString(),
       });
 
@@ -329,7 +329,7 @@ export const StaffListPage: React.FC = () => {
           employeeCode: selectedStaff.employeeCode,
           fullName: selectedStaff.fullName,
           leavingDate,
-          reason: deactivateReason.trim(),
+          reason: deactivateReason.trim() || 'Not specified',
         },
       });
 
@@ -1629,7 +1629,7 @@ export const StaffListPage: React.FC = () => {
 
               <div>
                 <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  Reason for Separation *
+                  Reason for Separation (Optional)
                 </label>
                 <textarea
                   rows={2}
@@ -1650,8 +1650,7 @@ export const StaffListPage: React.FC = () => {
               </button>
               <button
                 onClick={handleSoftDeactivate}
-                disabled={!deactivateReason.trim()}
-                className="px-3 py-1.5 text-xs font-semibold text-white bg-red-600 rounded-lg hover:bg-red-700 disabled:opacity-50"
+                className="px-3 py-1.5 text-xs font-semibold text-white bg-red-600 rounded-lg hover:bg-red-700"
               >
                 Confirm Soft Deactivation
               </button>
