@@ -1,6 +1,6 @@
 import { Save, X } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
-import { EmploymentType, StaffDocument, StaffProfile } from '../../types';
+import { EmploymentType, STAFF_DEPARTMENTS, StaffDocument, StaffProfile } from '../../types';
 import { addSalaryHistory, listStaffDocuments, updateStaff } from '../../lib/api';
 import { logAuditEvent } from '../../lib/auditLogger';
 import { useAuth } from '../../lib/authContext';
@@ -246,14 +246,7 @@ export const StaffEditModal: React.FC<StaffEditModalProps> = ({ staff, allStaff,
               >
                 {Array.from(
                   new Set([
-                    'Engineering',
-                    'Product',
-                    'Design',
-                    'Quality Assurance',
-                    'Executive Leadership',
-                    'Human Resources',
-                    'Finance',
-                    'Operations',
+                    ...STAFF_DEPARTMENTS,
                     form.department,
                   ])
                 )

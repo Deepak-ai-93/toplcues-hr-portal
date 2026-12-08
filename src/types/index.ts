@@ -10,6 +10,16 @@ export type StaffStatus = 'Active' | 'Inactive' | 'Left';
 export type BankAccountType = 'Savings' | 'Current';
 export type BankVerificationStatus = 'Pending' | 'Verified' | 'Rejected';
 
+export const STAFF_DEPARTMENTS = [
+  'Design',
+  'Development',
+  'Cinematic',
+  'Content',
+  'Social Media',
+  'Marketing',
+  'Management',
+] as const;
+
 export interface UserProfile {
   uid: string;
   email: string;

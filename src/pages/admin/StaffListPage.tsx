@@ -23,7 +23,7 @@ import {
   Users
 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
-import { BankAccountType, EmploymentType, SalaryHistoryEntry, StaffProfile, StaffStatus } from '../../types';
+import { BankAccountType, EmploymentType, STAFF_DEPARTMENTS, SalaryHistoryEntry, StaffProfile, StaffStatus } from '../../types';
 import {
   addSalaryHistory,
   listSalaryHistory,
@@ -81,7 +81,7 @@ export const StaffListPage: React.FC = () => {
     googleEmail: '',
     personalEmail: '',
     mobile: '',
-    department: 'Engineering',
+    department: STAFF_DEPARTMENTS[0] as string,
     designation: '',
     reportingManager: '',
     dateOfJoining: new Date().toISOString().split('T')[0],
@@ -790,13 +790,17 @@ export const StaffListPage: React.FC = () => {
                     <label className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
                       Department
                     </label>
-                    <input
-                      type="text"
-                      placeholder="Engineering, Design, Operations..."
+                    <select
                       value={formData.department}
                       onChange={(e) => setFormData({ ...formData, department: e.target.value })}
                       className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100"
-                    />
+                    >
+                      {STAFF_DEPARTMENTS.map((department) => (
+                        <option key={department} value={department}>
+                          {department}
+                        </option>
+                      ))}
+                    </select>
                   </div>
 
                   <div>
