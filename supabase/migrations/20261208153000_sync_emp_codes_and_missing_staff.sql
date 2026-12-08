@@ -15,82 +15,82 @@ begin
   -- 1. Yogesh Chandegra -> EMP-001
   update public.staff
   set employee_code = 'EMP-001', full_name = 'Yogesh Chandegra', updated_at = now()
-  where lower(google_email) = 'emp003@topclues.in';
+  where id = 'staff_emp_003';
 
   -- 2. Jayesh Thapaliya -> EMP-002
   update public.staff
   set employee_code = 'EMP-002', full_name = 'Jayesh Thapaliya', updated_at = now()
-  where lower(google_email) = 'emp004@topclues.in';
+  where id = 'staff_emp_004';
 
   -- 3. Keval Muliya -> EMP-003
   update public.staff
   set employee_code = 'EMP-003', full_name = 'Keval Muliya', updated_at = now()
-  where lower(google_email) = 'emp005@topclues.in';
+  where id = 'staff_emp_005';
 
   -- 4. Deepak Bagada -> EMP-004
   update public.staff
   set employee_code = 'EMP-004', full_name = 'Deepak Bagada', updated_at = now()
-  where lower(google_email) = 'dbagada910@gmail.com';
+  where id = 'staff_dbagada910';
 
   -- 5. Raj Tank -> EMP-005
   update public.staff
   set employee_code = 'EMP-005', full_name = 'Raj Tank', updated_at = now()
-  where lower(google_email) = 'emp007@topclues.in';
+  where id = 'staff_emp_007';
 
   -- 6. Kishan Gohel -> EMP-006
   update public.staff
   set employee_code = 'EMP-006', full_name = 'Kishan Gohel', updated_at = now()
-  where lower(google_email) = 'emp008@topclues.in';
+  where id = 'staff_emp_008';
 
   -- 7. Riddhi Ambasana -> EMP-007
   update public.staff
   set employee_code = 'EMP-007', full_name = 'Riddhi Ambasana', updated_at = now()
-  where lower(google_email) = 'emp009@topclues.in';
+  where id = 'staff_emp_009';
 
   -- 8. Ram Ajay -> EMP-008
   update public.staff
   set employee_code = 'EMP-008', full_name = 'Ram Ajay', updated_at = now()
-  where lower(google_email) = 'emp010@topclues.in';
+  where id = 'staff_emp_010';
 
   -- 9. Viral Patoliya -> EMP-009
   update public.staff
   set employee_code = 'EMP-009', full_name = 'Viral Patoliya', updated_at = now()
-  where lower(google_email) = 'emp011@topclues.in';
+  where id = 'staff_emp_011';
 
   -- 10. Vashu Dhaduk -> EMP-010
   update public.staff
   set employee_code = 'EMP-010', full_name = 'Vashu Dhaduk', updated_at = now()
-  where lower(google_email) = 'emp012@topclues.in';
+  where id = 'staff_emp_012';
 
   -- 11. Riddhi Joshi -> EMP-011
   update public.staff
   set employee_code = 'EMP-011', full_name = 'Riddhi Joshi', updated_at = now()
-  where lower(google_email) = 'topcluesriddhi@gmail.com';
+  where id = 'staff_topcluesriddhi';
 
   -- 12. Dixita Meghani -> EMP-012
   update public.staff
   set employee_code = 'EMP-012', full_name = 'Dixita Meghani', updated_at = now()
-  where lower(google_email) = 'emp013@topclues.in';
+  where id = 'staff_emp_013';
 
   -- 13. Sunny Lalwani -> EMP-013
   update public.staff
   set employee_code = 'EMP-013', full_name = 'Sunny Lalwani', updated_at = now()
-  where lower(google_email) = 'emp014@topclues.in';
+  where id = 'staff_emp_014';
 
   -- 14. Nensi Bajaniya -> EMP-014
   update public.staff
   set employee_code = 'EMP-014', full_name = 'Nensi Bajaniya', updated_at = now()
-  where lower(google_email) = 'emp015@topclues.in';
+  where id = 'staff_emp_015';
 
   -- 15. Prakash Zinzuvadiya -> EMP-015
   update public.staff
   set employee_code = 'EMP-015', full_name = 'Prakash Zinzuvadiya', updated_at = now()
-  where lower(google_email) = 'zinzuvadiyap50@gmail.com';
+  where id = 'staff_zinzuvadiyap50';
 
   -- 16. Nikunj Sidpara -> EMP-016
   update public.staff
   set employee_code = 'EMP-016', full_name = 'Nikunj Sidpara', updated_at = now()
-  where lower(google_email) = 'emp017@topclues.in';
+  where id = 'staff_emp_017';
 
   -- 17. Bariya Hiren -> EMP-017
   insert into public.staff (
@@ -112,7 +112,7 @@ begin
   -- 18. Rajan Chhaiya -> EMP-018
   update public.staff
   set employee_code = 'EMP-018', full_name = 'Rajan Chhaiya', updated_at = now()
-  where lower(google_email) = 'rajanahir609@gmail.com';
+  where id = 'staff_emp_001';
 
   -- 19. Simaranjeet Kaur -> EMP-019
   insert into public.staff (
@@ -151,7 +151,7 @@ begin
   -- 21. Kunjan Mandaliya -> EMP-021
   update public.staff
   set employee_code = 'EMP-021', full_name = 'Kunjan Mandaliya', updated_at = now()
-  where lower(google_email) = 'emp019@topclues.in';
+  where id = 'staff_emp_019';
 
   -- 22. Harsh Lagdhir -> EMP-022
   insert into public.staff (
@@ -173,17 +173,17 @@ begin
   -- 23. Anmol Parmar -> EMP-023
   update public.staff
   set employee_code = 'EMP-023', full_name = 'Anmol Parmar', updated_at = now()
-  where lower(google_email) = 'emp023@topclues.in';
+  where id = 'staff_emp_023';
 
   -- 24. Darshna Vaghela -> EMP-024
   update public.staff
   set employee_code = 'EMP-024', full_name = 'Darshna Vaghela', updated_at = now()
-  where lower(google_email) = 'emp021@topclues.in';
+  where id = 'staff_emp_021';
 
   -- 25. Vandana Rathod -> EMP-025
   update public.staff
   set employee_code = 'EMP-025', full_name = 'Vandana Rathod', updated_at = now()
-  where lower(google_email) = 'emp020@topclues.in';
+  where id = 'staff_emp_020';
 
   -- 26. Dhwani Jain -> EMP-026
   insert into public.staff (
