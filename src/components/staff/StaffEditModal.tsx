@@ -37,7 +37,7 @@ export const StaffEditModal: React.FC<StaffEditModalProps> = ({ staff, allStaff,
     shiftStartTime: staff.shiftStartTime || '09:00',
     shiftEndTime: staff.shiftEndTime || '17:00',
     monthlySalary: staff.monthlySalary ?? 0,
-    salaryEffectiveDate: new Date().toISOString().slice(0, 10),
+    salaryEffectiveDate: (staff.salaryEffectiveDate || '').slice(0, 10) || new Date().toISOString().slice(0, 10),
     notes: staff.notes || '',
   });
   const [errors, setErrors] = useState<string[]>([]);
@@ -66,11 +66,13 @@ export const StaffEditModal: React.FC<StaffEditModalProps> = ({ staff, allStaff,
     if (!form.workLocation.trim()) nextErrors.push('Work Location is required.');
 
     const salaryChanged = canEditSalary && form.monthlySalary !== staff.monthlySalary;
+    const effectiveDateChanged =
+      canEditSalary && form.salaryEffectiveDate !== (staff.salaryEffectiveDate || '').slice(0, 10);
     if (canEditSalary && (!Number.isFinite(form.monthlySalary) || form.monthlySalary <= 0)) {
       nextErrors.push('Monthly salary must be greater than zero.');
     }
-    if (salaryChanged && !form.salaryEffectiveDate) {
-      nextErrors.push('Salary effective date is required when changing salary.');
+    if (canEditSalary && !form.salaryEffectiveDate) {
+      nextErrors.push('Salary effective date is required.');
     }
 
     const otherStaff = allStaff.filter((member) => member.id !== staff.id);
@@ -113,9 +115,9 @@ export const StaffEditModal: React.FC<StaffEditModalProps> = ({ staff, allStaff,
         workLocation: form.workLocation.trim(),
         shiftStartTime: form.shiftStartTime || '09:00',
         shiftEndTime: form.shiftEndTime || '17:00',
-        ...(salaryChanged
+        ...(canEditSalary
           ? {
-              monthlySalary: form.monthlySalary,
+              ...(salaryChanged ? { monthlySalary: form.monthlySalary } : {}),
               salaryEffectiveDate: form.salaryEffectiveDate,
             }
           : {}),
@@ -152,6 +154,10 @@ export const StaffEditModal: React.FC<StaffEditModalProps> = ({ staff, allStaff,
             ? {
                 oldSalary: staff.monthlySalary,
                 newSalary: form.monthlySalary,
+                salaryEffectiveDate: form.salaryEffectiveDate,
+              }
+            : effectiveDateChanged
+            ? {
                 salaryEffectiveDate: form.salaryEffectiveDate,
               }
             : {}),
@@ -340,7 +346,7 @@ export const StaffEditModal: React.FC<StaffEditModalProps> = ({ staff, allStaff,
                 />
               </div>
             )}
-            {canEditSalary && form.monthlySalary !== staff.monthlySalary && (
+            {canEditSalary && (
               <div>
                 <label className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
                   Salary Effective Date *

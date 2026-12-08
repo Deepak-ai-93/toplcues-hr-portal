@@ -841,6 +841,19 @@ export const StaffListPage: React.FC = () => {
 
                   <div>
                     <label className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
+                      Salary Effective Date *
+                    </label>
+                    <input
+                      type="date"
+                      required
+                      value={formData.salaryEffectiveDate}
+                      onChange={(e) => setFormData({ ...formData, salaryEffectiveDate: e.target.value })}
+                      className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
                       Work Location
                     </label>
                     <input
