@@ -16,7 +16,7 @@ interface NavbarProps {
 }
 
 export const Navbar: React.FC<NavbarProps> = ({ activePeriod, onToggleSidebar, onOpenNotifications }) => {
-  const { userProfile, role, signOutUser, simulatePersona } = useAuth();
+  const { userProfile, staffProfile, role, signOutUser, simulatePersona } = useAuth();
 
   return (
     <header className="h-16 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-3 sm:px-6 flex items-center justify-between gap-3 sm:gap-6 sticky top-0 z-30">
@@ -66,6 +66,11 @@ export const Navbar: React.FC<NavbarProps> = ({ activePeriod, onToggleSidebar, o
           <span className="font-semibold text-slate-800 dark:text-slate-200">
             {role === 'SUPER_ADMIN' ? 'Super Admin' : role === 'HR' ? 'HR Manager' : 'Staff Employee'}
           </span>
+          {staffProfile?.employeeCode && (
+            <span className="px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-mono text-[10px] font-semibold">
+              {staffProfile.employeeCode}
+            </span>
+          )}
           <span className="hidden xl:inline text-slate-400">({userProfile?.email})</span>
         </div>
       </div>

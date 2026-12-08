@@ -33,7 +33,7 @@ interface DashboardPageProps {
 }
 
 export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
-  const { role } = useAuth();
+  const { role, staffProfile } = useAuth();
   const [periods, setPeriods] = useState<PayrollPeriod[]>([]);
   const [selectedPeriodId, setSelectedPeriodId] = useState<string>('');
   const [period, setPeriod] = useState<PayrollPeriod | null>(null);
@@ -105,9 +105,16 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-slate-200 dark:border-slate-800">
         <div>
-          <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-            {role === 'SUPER_ADMIN' ? 'Super Admin Dashboard' : 'HR Dashboard'}
-          </h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+              {role === 'SUPER_ADMIN' ? 'Super Admin Dashboard' : 'HR Dashboard'}
+            </h1>
+            {staffProfile?.employeeCode && (
+              <span className="px-2 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-mono text-xs font-semibold">
+                {staffProfile.employeeCode}
+              </span>
+            )}
+          </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             Real-time monthly compensation, attendance metrics, and salary distribution
             {period ? ` for ${period.month} ${period.year}` : ''}.

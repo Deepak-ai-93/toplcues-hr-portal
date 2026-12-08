@@ -733,6 +733,7 @@ export const StaffListPage: React.FC = () => {
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-slate-500 uppercase tracking-wider text-[11px]">
               <tr>
+                <th className="py-3 px-4 font-semibold">Emp Code</th>
                 <th className="py-3 px-4 font-semibold">Employee</th>
                 <th className="py-3 px-4 font-semibold">Department & Role</th>
                 <th className="py-3 px-4 font-semibold">Google Email</th>
@@ -752,19 +753,24 @@ export const StaffListPage: React.FC = () => {
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {filteredStaff.length === 0 ? (
                 <tr>
-                  <td colSpan={directoryView === 'old' ? 10 : 7} className="py-8 text-center text-slate-400">
+                  <td colSpan={directoryView === 'old' ? 11 : 8} className="py-8 text-center text-slate-400">
                     No staff records found matching criteria.
                   </td>
                 </tr>
               ) : (
                 filteredStaff.map((staff) => (
                   <tr key={staff.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors">
+                    <td className="py-3 px-4 whitespace-nowrap">
+                      <span className="inline-block px-2 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-mono text-[11px] font-semibold">
+                        {staff.employeeCode}
+                      </span>
+                    </td>
                     <td className="py-3 px-4">
                       <div className="font-semibold text-slate-900 dark:text-slate-100">
                         {staff.fullName}
                       </div>
                       <div className="text-[11px] font-mono text-slate-400">
-                        {staff.employeeCode} · Joined {formatKolkataDate(staff.dateOfJoining)}
+                        Joined {formatKolkataDate(staff.dateOfJoining)}
                       </div>
                     </td>
 
@@ -913,7 +919,7 @@ export const StaffListPage: React.FC = () => {
                     <input
                       type="text"
                       required
-                      placeholder="e.g. TCS-104"
+                      placeholder="e.g. EMP-028"
                       value={formData.employeeCode}
                       onChange={(e) => setFormData({ ...formData, employeeCode: e.target.value })}
                       className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100"
