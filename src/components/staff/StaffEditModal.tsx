@@ -1,7 +1,7 @@
 import { Save, X } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { EmploymentType, STAFF_DEPARTMENTS, StaffDocument, StaffProfile } from '../../types';
-import { addSalaryHistory, listStaffDocuments, updateStaff } from '../../lib/api';
+import { addSalaryHistory, getConfiguredDepartments, listStaffDocuments, updateStaff } from '../../lib/api';
 import { logAuditEvent } from '../../lib/auditLogger';
 import { useAuth } from '../../lib/authContext';
 import { DecimalInput } from '../DecimalInput';
@@ -12,6 +12,7 @@ import { ShiftTimePicker } from './ShiftTimePicker';
 interface StaffEditModalProps {
   staff: StaffProfile;
   allStaff: StaffProfile[];
+  departments?: string[];
   onClose: () => void;
   onSaved: () => void;
 }
@@ -19,9 +20,26 @@ interface StaffEditModalProps {
 const inputClass =
   'w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100';
 
-export const StaffEditModal: React.FC<StaffEditModalProps> = ({ staff, allStaff, onClose, onSaved }) => {
+export const StaffEditModal: React.FC<StaffEditModalProps> = ({
+  staff,
+  allStaff,
+  departments: propDepartments,
+  onClose,
+  onSaved,
+}) => {
   const { userProfile, role } = useAuth();
   const canEditSalary = role === 'SUPER_ADMIN' || role === 'HR';
+  const [departments, setDepartments] = useState<string[]>(
+    propDepartments && propDepartments.length > 0 ? propDepartments : [...STAFF_DEPARTMENTS]
+  );
+
+  useEffect(() => {
+    if (propDepartments && propDepartments.length > 0) {
+      setDepartments(propDepartments);
+      return;
+    }
+    getConfiguredDepartments().then(setDepartments).catch(() => {});
+  }, [propDepartments]);
   const [form, setForm] = useState({
     employeeCode: staff.employeeCode,
     fullName: staff.fullName,
@@ -60,7 +78,7 @@ export const StaffEditModal: React.FC<StaffEditModalProps> = ({ staff, allStaff,
       nextErrors.push('A valid Google Email is required.');
     }
     if (!form.dateOfJoining) nextErrors.push('Date of Joining is required.');
-    if (!form.department || !STAFF_DEPARTMENTS.includes(form.department as (typeof STAFF_DEPARTMENTS)[number])) {
+    if (!form.department || !departments.includes(form.department)) {
       nextErrors.push('Please select a valid Department.');
     }
     if (!form.workLocation.trim()) nextErrors.push('Work Location is required.');
@@ -250,20 +268,16 @@ export const StaffEditModal: React.FC<StaffEditModalProps> = ({ staff, allStaff,
               <label className="block text-slate-700 dark:text-slate-300 font-medium mb-1">Department *</label>
               <select
                 required
-                value={
-                  STAFF_DEPARTMENTS.includes(form.department as (typeof STAFF_DEPARTMENTS)[number])
-                    ? form.department
-                    : ''
-                }
+                value={departments.includes(form.department) ? form.department : ''}
                 onChange={(e) => setForm({ ...form, department: e.target.value })}
                 className={inputClass}
               >
-                {!STAFF_DEPARTMENTS.includes(form.department as (typeof STAFF_DEPARTMENTS)[number]) && (
+                {!departments.includes(form.department) && (
                   <option value="" disabled>
                     Select Department
                   </option>
                 )}
-                {STAFF_DEPARTMENTS.map((department) => (
+                {departments.map((department) => (
                   <option key={department} value={department}>
                     {department}
                   </option>

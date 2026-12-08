@@ -20,12 +20,23 @@ import {
   Trash2,
   UserCheck,
   UserPlus,
-  Users
+  Users,
+  X
 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
-import { BankAccountType, EmploymentType, STAFF_DEPARTMENTS, SalaryHistoryEntry, StaffProfile, StaffStatus } from '../../types';
+import {
+  BankAccountType,
+  BankVerificationStatus,
+  EmploymentType,
+  STAFF_DEPARTMENTS,
+  SalaryHistoryEntry,
+  StaffProfile,
+  StaffStatus
+} from '../../types';
 import {
   addSalaryHistory,
+  clearStaffBankDetails,
+  getConfiguredDepartments,
   listSalaryHistory,
   listStaff,
   saveStaff,
@@ -36,6 +47,7 @@ import { logAuditEvent } from '../../lib/auditLogger';
 import { formatIndianCurrency, formatKolkataDate } from '../../lib/payrollCalculator';
 import { useAuth } from '../../lib/authContext';
 import { DecimalInput } from '../../components/DecimalInput';
+import { DepartmentManagementPanel } from '../../components/admin/DepartmentManagementPanel';
 import { StaffEditModal } from '../../components/staff/StaffEditModal';
 import { RejoinStaffModal } from '../../components/staff/RejoinStaffModal';
 import { formatTime12h, ShiftTimePicker } from '../../components/staff/ShiftTimePicker';
@@ -114,8 +126,32 @@ export const StaffListPage: React.FC = () => {
   const [resignationError, setResignationError] = useState<string | null>(null);
   const [resignationSaving, setResignationSaving] = useState<boolean>(false);
 
+  const [departments, setDepartments] = useState<string[]>([...STAFF_DEPARTMENTS]);
+  const [isDeptModalOpen, setIsDeptModalOpen] = useState<boolean>(false);
+  const [isBankEditModalOpen, setIsBankEditModalOpen] = useState<boolean>(false);
+  const [bankEditSaving, setBankEditSaving] = useState<boolean>(false);
+  const [bankEditError, setBankEditError] = useState<string | null>(null);
+  const [bankEditForm, setBankEditForm] = useState<{
+    accountHolderName: string;
+    bankName: string;
+    accountNumber: string;
+    ifsc: string;
+    branchName: string;
+    accountType: BankAccountType;
+    bankVerificationStatus: BankVerificationStatus;
+  }>({
+    accountHolderName: '',
+    bankName: '',
+    accountNumber: '',
+    ifsc: '',
+    branchName: '',
+    accountType: 'Savings',
+    bankVerificationStatus: 'Verified',
+  });
+
   useEffect(() => {
     loadStaff();
+    getConfiguredDepartments().then(setDepartments).catch(() => {});
   }, []);
 
   async function loadStaff() {
@@ -355,6 +391,143 @@ export const StaffListPage: React.FC = () => {
     }
   }
 
+  function openBankEditModal(staff: StaffProfile) {
+    setBankEditError(null);
+    setBankEditForm({
+      accountHolderName: staff.accountHolderName || staff.fullName || '',
+      bankName: staff.bankName || '',
+      accountNumber: '',
+      ifsc: staff.ifsc || '',
+      branchName: staff.branchName || '',
+      accountType: staff.accountType || 'Savings',
+      bankVerificationStatus: staff.bankVerificationStatus || 'Verified',
+    });
+    setIsBankEditModalOpen(true);
+  }
+
+  async function handleSaveBankDetails(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedStaff || !isSuperAdmin) return;
+
+    const bankName = bankEditForm.bankName.trim();
+    const holderName = bankEditForm.accountHolderName.trim();
+    const ifsc = bankEditForm.ifsc.trim().toUpperCase();
+    const rawAccount = bankEditForm.accountNumber.trim();
+    const existingMasked = selectedStaff.accountNumberMasked || '';
+
+    if (!holderName) {
+      setBankEditError('Account Holder Name is required.');
+      return;
+    }
+    if (!bankName) {
+      setBankEditError('Bank Name is required.');
+      return;
+    }
+    if (!rawAccount && !existingMasked) {
+      setBankEditError('Account Number is required.');
+      return;
+    }
+    if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc)) {
+      setBankEditError('Invalid Indian IFSC code format (e.g. HDFC0001234).');
+      return;
+    }
+
+    const nextMasked = rawAccount ? `XXXXXX${rawAccount.slice(-4)}` : existingMasked;
+    const now = new Date().toISOString();
+    const patch: Partial<StaffProfile> = {
+      accountHolderName: holderName,
+      bankName,
+      accountNumberMasked: nextMasked,
+      ifsc,
+      branchName: bankEditForm.branchName.trim() || 'Main Branch',
+      accountType: bankEditForm.accountType,
+      bankVerificationStatus: bankEditForm.bankVerificationStatus,
+      verifiedBy:
+        bankEditForm.bankVerificationStatus === 'Verified'
+          ? userProfile?.email || 'ceo@topclues.in'
+          : undefined,
+      verifiedAt: bankEditForm.bankVerificationStatus === 'Verified' ? now : undefined,
+      updatedAt: now,
+    };
+
+    setBankEditError(null);
+    setBankEditSaving(true);
+    try {
+      await updateStaff(selectedStaff.id, patch);
+      await logAuditEvent({
+        actorUid: userProfile?.uid || 'SUPER_ADMIN',
+        actorEmail: userProfile?.email || 'ceo@topclues.in',
+        actorRole: role || 'SUPER_ADMIN',
+        action: 'UPDATE_BANK_DETAILS',
+        entityType: 'BANK',
+        entityId: selectedStaff.id,
+        details: {
+          staffCode: selectedStaff.employeeCode,
+          staffName: selectedStaff.fullName,
+          bankName,
+          accountNumberMasked: nextMasked,
+          ifsc,
+          bankVerificationStatus: bankEditForm.bankVerificationStatus,
+        },
+      });
+      setSelectedStaff((prev) => (prev ? { ...prev, ...patch } : prev));
+      setRevealedBankDetails(null);
+      setIsBankEditModalOpen(false);
+      await loadStaff();
+    } catch (err) {
+      setBankEditError(err instanceof Error ? err.message : 'Failed to update bank details.');
+    } finally {
+      setBankEditSaving(false);
+    }
+  }
+
+  async function handleDeleteBankDetails() {
+    if (!selectedStaff || !isSuperAdmin) return;
+    if (
+      !window.confirm(
+        `Delete all bank details for ${selectedStaff.fullName} (${selectedStaff.employeeCode})?`
+      )
+    ) {
+      return;
+    }
+
+    try {
+      await clearStaffBankDetails(selectedStaff.id);
+      await logAuditEvent({
+        actorUid: userProfile?.uid || 'SUPER_ADMIN',
+        actorEmail: userProfile?.email || 'ceo@topclues.in',
+        actorRole: role || 'SUPER_ADMIN',
+        action: 'DELETE_BANK_DETAILS',
+        entityType: 'BANK',
+        entityId: selectedStaff.id,
+        details: {
+          staffCode: selectedStaff.employeeCode,
+          staffName: selectedStaff.fullName,
+        },
+      });
+      setSelectedStaff((prev) =>
+        prev
+          ? {
+              ...prev,
+              bankName: undefined as unknown as string,
+              accountHolderName: undefined,
+              accountNumberMasked: undefined,
+              ifsc: undefined,
+              branchName: undefined,
+              accountType: undefined,
+              bankVerificationStatus: 'Pending',
+              verifiedBy: undefined,
+              verifiedAt: undefined,
+            }
+          : prev
+      );
+      setRevealedBankDetails(null);
+      await loadStaff();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Failed to delete bank details.');
+    }
+  }
+
   // Salary Revision
   async function handleSalaryRevision() {
     if (!selectedStaff) return;
@@ -462,16 +635,33 @@ export const StaffListPage: React.FC = () => {
           </p>
         </div>
 
-        <button
-          onClick={() => {
-            setFormErrors([]);
-            setIsAddModalOpen(true);
-          }}
-          className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap shadow-sm"
-        >
-          <UserPlus className="w-4 h-4" />
-          <span>Add New Staff</span>
-        </button>
+        <div className="flex items-center gap-2">
+          {isSuperAdmin && (
+            <button
+              onClick={() => setIsDeptModalOpen(true)}
+              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
+            >
+              <Building2 className="w-3.5 h-3.5" />
+              <span>Manage Departments</span>
+            </button>
+          )}
+          <button
+            onClick={() => {
+              setFormErrors([]);
+              setFormData((prev) => ({
+                ...prev,
+                department: departments.includes(prev.department)
+                  ? prev.department
+                  : departments[0] || STAFF_DEPARTMENTS[0],
+              }));
+              setIsAddModalOpen(true);
+            }}
+            className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap shadow-sm"
+          >
+            <UserPlus className="w-4 h-4" />
+            <span>Add New Staff</span>
+          </button>
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -517,7 +707,7 @@ export const StaffListPage: React.FC = () => {
             className="text-xs px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300"
           >
             <option value="ALL">All Departments</option>
-            {STAFF_DEPARTMENTS.map((dept) => (
+            {departments.map((dept) => (
               <option key={dept} value={dept}>
                 {dept}
               </option>
@@ -793,7 +983,7 @@ export const StaffListPage: React.FC = () => {
                       onChange={(e) => setFormData({ ...formData, department: e.target.value })}
                       className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                     >
-                      {STAFF_DEPARTMENTS.map((department) => (
+                      {departments.map((department) => (
                         <option key={department} value={department}>
                           {department}
                         </option>
@@ -1058,30 +1248,56 @@ export const StaffListPage: React.FC = () => {
 
               {/* Audited Bank Details Card */}
               <div className="p-4 rounded-lg border border-slate-200 dark:border-slate-800">
-                <div className="flex items-center justify-between mb-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                   <div className="font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
                     <Lock className="w-3.5 h-3.5 text-slate-400" />
                     <span>Protected Banking Information</span>
                   </div>
-                  {!revealedBankDetails ? (
-                    <button
-                      onClick={() => {
-                        setBankRevealReason('');
-                        setIsBankRevealModalOpen(true);
-                      }}
-                      className="text-xs text-indigo-600 dark:text-indigo-400 font-semibold hover:underline flex items-center gap-1"
-                    >
-                      <Eye className="w-3 h-3" />
-                      <span>Reveal Full Bank Details (Audited)</span>
-                    </button>
-                  ) : (
-                    <span className="text-[11px] text-amber-600 font-mono">
-                      Decrypted for Session (Logged)
-                    </span>
-                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {!revealedBankDetails ? (
+                      <button
+                        onClick={() => {
+                          setBankRevealReason('');
+                          setIsBankRevealModalOpen(true);
+                        }}
+                        className="text-xs text-indigo-600 dark:text-indigo-400 font-semibold hover:underline flex items-center gap-1"
+                      >
+                        <Eye className="w-3 h-3" />
+                        <span>Reveal Full Bank Details (Audited)</span>
+                      </button>
+                    ) : (
+                      <span className="text-[11px] text-amber-600 font-mono">
+                        Decrypted for Session (Logged)
+                      </span>
+                    )}
+                    {isSuperAdmin && (
+                      <>
+                        <button
+                          onClick={() => openBankEditModal(selectedStaff)}
+                          className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/40 rounded hover:bg-indigo-100"
+                        >
+                          <Pencil className="w-3 h-3" />
+                          <span>{selectedStaff.bankName ? 'Edit Bank' : 'Add Bank'}</span>
+                        </button>
+                        {(selectedStaff.bankName || selectedStaff.accountNumberMasked || selectedStaff.ifsc) && (
+                          <button
+                            onClick={handleDeleteBankDetails}
+                            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/40 rounded hover:bg-red-100"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            <span>Delete</span>
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-slate-700 dark:text-slate-300">
+                  <div>
+                    <span className="text-slate-400">Account Holder:</span>
+                    <div>{selectedStaff.accountHolderName || 'Not configured'}</div>
+                  </div>
                   <div>
                     <span className="text-slate-400">Bank Name:</span>
                     <div>{selectedStaff.bankName || 'Not configured'}</div>
@@ -1089,17 +1305,30 @@ export const StaffListPage: React.FC = () => {
                   <div>
                     <span className="text-slate-400">Account Number:</span>
                     <div className="font-mono">
-                      {revealedBankDetails ? revealedBankDetails.fullAccount : selectedStaff.accountNumberMasked || 'XXXXXX1234'}
+                      {revealedBankDetails
+                        ? revealedBankDetails.fullAccount
+                        : selectedStaff.accountNumberMasked || 'Not configured'}
                     </div>
                   </div>
                   <div>
                     <span className="text-slate-400">IFSC Code:</span>
-                    <div className="font-mono">{selectedStaff.ifsc || 'HDFC0001234'}</div>
+                    <div className="font-mono">{selectedStaff.ifsc || 'Not configured'}</div>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">Branch &amp; Type:</span>
+                    <div>
+                      {selectedStaff.branchName || 'Not configured'}
+                      {selectedStaff.accountType ? ` (${selectedStaff.accountType})` : ''}
+                    </div>
                   </div>
                   <div>
                     <span className="text-slate-400">Verification:</span>
                     <div>
-                      {selectedStaff.bankVerificationStatus} by {selectedStaff.verifiedBy || 'HR'}
+                      {selectedStaff.bankName
+                        ? `${selectedStaff.bankVerificationStatus || 'Pending'}${
+                            selectedStaff.verifiedBy ? ` by ${selectedStaff.verifiedBy}` : ''
+                          }`
+                        : 'Not configured'}
                     </div>
                   </div>
                 </div>
@@ -1390,6 +1619,7 @@ export const StaffListPage: React.FC = () => {
         <StaffEditModal
           staff={editingStaff}
           allStaff={staffList}
+          departments={departments}
           onClose={() => setEditingStaff(null)}
           onSaved={loadStaff}
         />
@@ -1466,6 +1696,193 @@ export const StaffListPage: React.FC = () => {
                 >
                   <FileWarning className="w-3.5 h-3.5" />
                   <span>{resignationSaving ? 'Submitting...' : 'Submit for HR Review'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MANAGE DEPARTMENTS MODAL (SUPER ADMIN) */}
+      {isDeptModalOpen && isSuperAdmin && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-lg space-y-2">
+            <div className="flex justify-end">
+              <button
+                onClick={() => setIsDeptModalOpen(false)}
+                className="p-1.5 rounded-lg bg-white dark:bg-slate-900 text-slate-500 hover:text-slate-800 border border-slate-200 dark:border-slate-700 shadow"
+                aria-label="Close department manager"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <DepartmentManagementPanel
+              onDepartmentsChanged={(next) => {
+                setDepartments(next);
+                loadStaff();
+              }}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* EDIT / MODIFY BANK DETAILS MODAL (SUPER ADMIN) */}
+      {isBankEditModalOpen && selectedStaff && isSuperAdmin && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-800 shadow-xl p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  {selectedStaff.bankName ? 'Edit Bank Details' : 'Add Bank Details'}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  {selectedStaff.fullName} · {selectedStaff.employeeCode}
+                </p>
+              </div>
+              <button
+                onClick={() => setIsBankEditModalOpen(false)}
+                className="text-slate-400 hover:text-slate-600"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {bankEditError && (
+              <div className="p-2.5 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-xs text-red-700 dark:text-red-300">
+                {bankEditError}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveBankDetails} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  Account Holder Name *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={bankEditForm.accountHolderName}
+                  onChange={(e) =>
+                    setBankEditForm({ ...bankEditForm, accountHolderName: e.target.value })
+                  }
+                  className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100"
+                />
+              </div>
+
+              <div>
+                <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  Bank Name *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={bankEditForm.bankName}
+                  onChange={(e) => setBankEditForm({ ...bankEditForm, bankName: e.target.value })}
+                  className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100"
+                />
+              </div>
+
+              <div>
+                <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  Account Number {selectedStaff.accountNumberMasked ? '(leave blank to keep existing)' : '*'}
+                </label>
+                <input
+                  type="text"
+                  required={!selectedStaff.accountNumberMasked}
+                  placeholder={selectedStaff.accountNumberMasked || 'Enter full account number'}
+                  value={bankEditForm.accountNumber}
+                  onChange={(e) =>
+                    setBankEditForm({ ...bankEditForm, accountNumber: e.target.value })
+                  }
+                  className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-mono"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    IFSC Code *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={bankEditForm.ifsc}
+                    onChange={(e) =>
+                      setBankEditForm({ ...bankEditForm, ifsc: e.target.value.toUpperCase() })
+                    }
+                    className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-mono uppercase"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Branch Name
+                  </label>
+                  <input
+                    type="text"
+                    value={bankEditForm.branchName}
+                    onChange={(e) =>
+                      setBankEditForm({ ...bankEditForm, branchName: e.target.value })
+                    }
+                    className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Account Type
+                  </label>
+                  <select
+                    value={bankEditForm.accountType}
+                    onChange={(e) =>
+                      setBankEditForm({
+                        ...bankEditForm,
+                        accountType: e.target.value as BankAccountType,
+                      })
+                    }
+                    className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100"
+                  >
+                    <option value="Savings">Savings</option>
+                    <option value="Current">Current</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Verification Status
+                  </label>
+                  <select
+                    value={bankEditForm.bankVerificationStatus}
+                    onChange={(e) =>
+                      setBankEditForm({
+                        ...bankEditForm,
+                        bankVerificationStatus: e.target.value as BankVerificationStatus,
+                      })
+                    }
+                    className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100"
+                  >
+                    <option value="Verified">Verified</option>
+                    <option value="Pending">Pending</option>
+                    <option value="Rejected">Rejected</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setIsBankEditModalOpen(false)}
+                  className="px-3.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={bankEditSaving}
+                  className="px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-50"
+                >
+                  {bankEditSaving ? 'Saving...' : 'Save Bank Details'}
                 </button>
               </div>
             </form>

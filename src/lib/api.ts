@@ -3,8 +3,10 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { STAFF_DEPARTMENTS } from '../types';
 import type {
   AuditLogEntry,
+  BankAccountType,
   BankChangeRequest,
   CompanySettings,
   DocumentType,
@@ -255,6 +257,46 @@ export async function getCompanySettings(): Promise<CompanySettings | null> {
 
 export async function saveCompanySettings(settings: CompanySettings): Promise<void> {
   await upsertRow('company_settings', { ...settings, id: 'main' }, 'id');
+}
+
+export async function getConfiguredDepartments(): Promise<string[]> {
+  try {
+    const settings = await getCompanySettings();
+    const list = settings?.departments;
+    if (Array.isArray(list) && list.length > 0) {
+      return list.map((d) => String(d).trim()).filter(Boolean);
+    }
+  } catch {
+    // Fall back to default departments if settings are unavailable
+  }
+  return [...STAFF_DEPARTMENTS];
+}
+
+export async function saveConfiguredDepartments(
+  departments: string[],
+  updatedBy: string
+): Promise<void> {
+  const clean = Array.from(new Set(departments.map((d) => d.trim()).filter(Boolean)));
+  const existing = await getCompanySettings();
+  if (!existing) {
+    throw new Error('Company settings record not found. Please initialize company settings first.');
+  }
+  await saveCompanySettings({
+    ...existing,
+    departments: clean,
+    updatedBy,
+    updatedAt: new Date().toISOString(),
+  });
+}
+
+export async function renameStaffDepartment(oldDepartment: string, newDepartment: string): Promise<number> {
+  const { data, error } = await supabase
+    .from('staff')
+    .update({ department: newDepartment, updated_at: new Date().toISOString() })
+    .eq('department', oldDepartment)
+    .select('id');
+  ensure(data, error, `rename department ${oldDepartment} -> ${newDepartment}`);
+  return Array.isArray(data) ? data.length : 0;
 }
 
 export async function getPayrollRules(id: string): Promise<PayrollRuleConfig | null> {
@@ -550,6 +592,43 @@ export async function saveBankChangeRequest(request: BankChangeRequest): Promise
 
 export async function updateBankChangeRequest(id: string, patch: Partial<BankChangeRequest>): Promise<void> {
   await updateRowById('bank_change_requests', id, patch);
+}
+
+export async function updateMyBankDetails(input: {
+  accountHolderName: string;
+  bankName: string;
+  accountNumberMasked: string;
+  ifsc: string;
+  branchName?: string;
+  accountType: BankAccountType;
+}): Promise<void> {
+  const { error } = await supabase.rpc('update_my_bank_details', {
+    p_account_holder_name: input.accountHolderName,
+    p_bank_name: input.bankName,
+    p_account_number_masked: input.accountNumberMasked,
+    p_ifsc: input.ifsc,
+    p_branch_name: input.branchName || 'Main Branch',
+    p_account_type: input.accountType,
+  });
+  if (error) {
+    throw new Error(error.message || 'Failed to update bank details.');
+  }
+}
+
+export async function clearStaffBankDetails(staffId: string): Promise<void> {
+  await updateRowById('staff', staffId, {
+    bankName: null,
+    accountHolderName: null,
+    accountNumberMasked: null,
+    ifsc: null,
+    branchName: null,
+    accountType: null,
+    bankVerificationStatus: 'Pending',
+    verifiedBy: null,
+    verifiedAt: null,
+    rejectionReason: null,
+    updatedAt: new Date().toISOString(),
+  });
 }
 
 // ---------------------------------------------------------------------------

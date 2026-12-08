@@ -33,6 +33,7 @@ import {
   saveCompanySettings,
   savePayrollRules,
 } from '../../lib/api';
+import { DepartmentManagementPanel } from '../../components/admin/DepartmentManagementPanel';
 import { RoleManagementPanel } from '../../components/admin/RoleManagementPanel';
 import { logAuditEvent } from '../../lib/auditLogger';
 import { DEFAULT_PAYROLL_RULES, formatKolkataDateTime } from '../../lib/payrollCalculator';
@@ -900,6 +901,9 @@ export const CompanySettingsPage: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Department Management */}
+      <DepartmentManagementPanel />
 
       {/* Role Management & Rate Change History */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

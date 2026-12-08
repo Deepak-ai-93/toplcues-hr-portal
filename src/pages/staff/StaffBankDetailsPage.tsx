@@ -16,13 +16,16 @@ import {
 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { BankAccountType, BankChangeRequest } from '../../types';
-import { listBankChangeRequests, saveBankChangeRequest } from '../../lib/api';
+import { listBankChangeRequests, saveBankChangeRequest, updateMyBankDetails } from '../../lib/api';
 import { logAuditEvent } from '../../lib/auditLogger';
 import { formatKolkataDateTime } from '../../lib/payrollCalculator';
 import { useAuth } from '../../lib/authContext';
 
 export const StaffBankDetailsPage: React.FC = () => {
-  const { staffProfile, userProfile, role } = useAuth();
+  const { staffProfile, userProfile, role, refreshStaffProfile } = useAuth();
+  const hasBankDetails = Boolean(
+    staffProfile?.bankName && staffProfile?.accountNumberMasked && staffProfile?.ifsc
+  );
   const [requests, setRequests] = useState<BankChangeRequest[]>([]);
   const [isRequestModalOpen, setIsRequestModalOpen] = useState<boolean>(false);
   const [submitting, setSubmitting] = useState<boolean>(false);
@@ -96,13 +99,29 @@ export const StaffBankDetailsPage: React.FC = () => {
         submittedAt: new Date().toISOString(),
       };
 
+      let savedDirectly = false;
+      try {
+        await updateMyBankDetails({
+          accountHolderName: requestPayload.accountHolderName,
+          bankName: requestPayload.bankName,
+          accountNumberMasked: masked,
+          ifsc: requestPayload.ifsc,
+          branchName: requestPayload.branchName,
+          accountType: requestPayload.accountType,
+        });
+        savedDirectly = true;
+        await refreshStaffProfile();
+      } catch (rpcErr) {
+        console.warn('Direct bank update RPC unavailable, falling back to change request:', rpcErr);
+      }
+
       await saveBankChangeRequest(requestPayload);
 
       await logAuditEvent({
         actorUid: userProfile.uid,
         actorEmail: userProfile.email,
         actorRole: role || 'STAFF',
-        action: 'SUBMIT_BANK_CHANGE_REQUEST',
+        action: savedDirectly ? 'UPDATE_OWN_BANK_DETAILS' : 'SUBMIT_BANK_CHANGE_REQUEST',
         entityType: 'BANK',
         entityId: reqId,
         details: {
@@ -110,12 +129,17 @@ export const StaffBankDetailsPage: React.FC = () => {
           bankName: requestPayload.bankName,
           accountNumberMasked: masked,
           ifsc: requestPayload.ifsc,
+          savedDirectly,
         },
       });
 
       setIsRequestModalOpen(false);
       await loadRequests();
-      alert('Bank detail change request submitted. Your existing verified details will remain in effect until HR reviews and approves this request.');
+      alert(
+        savedDirectly
+          ? 'Bank details saved successfully (status: Pending verification).'
+          : 'Bank detail request submitted. Your existing details remain in effect until HR/Admin reviews this request.'
+      );
     } catch (err) {
       console.error('Submit bank request error:', err);
       alert('Failed to submit request. Please try again.');
@@ -139,12 +163,22 @@ export const StaffBankDetailsPage: React.FC = () => {
         <button
           onClick={() => {
             setFormErrors([]);
+            setFormData({
+              accountHolderName: staffProfile?.accountHolderName || staffProfile?.fullName || '',
+              bankName: staffProfile?.bankName || '',
+              accountNumber: '',
+              confirmAccountNumber: '',
+              ifsc: staffProfile?.ifsc || '',
+              branchName: staffProfile?.branchName || '',
+              accountType: staffProfile?.accountType || 'Savings',
+              upiId: '',
+            });
             setIsRequestModalOpen(true);
           }}
           className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-900 rounded-lg hover:bg-slate-800 shadow-sm"
         >
           <Plus className="w-3.5 h-3.5" />
-          <span>Request Bank Detail Update</span>
+          <span>{hasBankDetails ? 'Update Bank Details' : 'Add Bank Details'}</span>
         </button>
       </div>
 
@@ -158,7 +192,7 @@ export const StaffBankDetailsPage: React.FC = () => {
             </h2>
           </div>
           <span className="px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-            {staffProfile?.bankVerificationStatus || 'Verified'}
+            {hasBankDetails ? staffProfile?.bankVerificationStatus || 'Pending' : 'Not Configured'}
           </span>
         </div>
 
@@ -166,28 +200,42 @@ export const StaffBankDetailsPage: React.FC = () => {
           <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800">
             <span className="text-slate-400">Account Holder</span>
             <div className="font-semibold text-slate-800 dark:text-slate-200 mt-0.5">
-              {staffProfile?.accountHolderName || staffProfile?.fullName}
+              {staffProfile?.accountHolderName || 'Not configured'}
             </div>
           </div>
 
           <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800">
             <span className="text-slate-400">Bank Name</span>
             <div className="font-semibold text-slate-800 dark:text-slate-200 mt-0.5">
-              {staffProfile?.bankName || 'HDFC Bank'}
+              {staffProfile?.bankName || 'Not configured'}
             </div>
           </div>
 
           <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800">
             <span className="text-slate-400">Account Number (Masked)</span>
             <div className="font-mono font-bold text-slate-900 dark:text-slate-100 mt-0.5">
-              {staffProfile?.accountNumberMasked || 'XXXXXX1234'}
+              {staffProfile?.accountNumberMasked || 'Not configured'}
             </div>
           </div>
 
           <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800">
             <span className="text-slate-400">IFSC Code</span>
             <div className="font-mono font-bold text-slate-900 dark:text-slate-100 mt-0.5">
-              {staffProfile?.ifsc || 'HDFC0001234'}
+              {staffProfile?.ifsc || 'Not configured'}
+            </div>
+          </div>
+
+          <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800">
+            <span className="text-slate-400">Branch Name</span>
+            <div className="font-semibold text-slate-800 dark:text-slate-200 mt-0.5">
+              {staffProfile?.branchName || 'Not configured'}
+            </div>
+          </div>
+
+          <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800">
+            <span className="text-slate-400">Account Type</span>
+            <div className="font-semibold text-slate-800 dark:text-slate-200 mt-0.5">
+              {staffProfile?.accountType || 'Not configured'}
             </div>
           </div>
         </div>
@@ -264,10 +312,10 @@ export const StaffBankDetailsPage: React.FC = () => {
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white dark:bg-slate-900 w-full max-w-lg rounded-xl border border-slate-200 dark:border-slate-800 shadow-xl p-6 space-y-4 max-h-[90vh] overflow-y-auto">
             <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-              Submit Bank Detail Change Request
+              {hasBankDetails ? 'Update Bank Details' : 'Add Bank Details'}
             </h3>
             <p className="text-xs text-slate-500">
-              Enter your updated banking details. Topclues HR will verify with your passbook / cancelled cheque before updating your active payroll disbursement.
+              Enter your banking details for salary disbursement. Your details will be saved with Pending status until verified by HR/Admin.
             </p>
 
             {formErrors.length > 0 && (
@@ -353,6 +401,19 @@ export const StaffBankDetailsPage: React.FC = () => {
 
                 <div>
                   <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Branch Name
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Indiranagar Branch"
+                    value={formData.branchName}
+                    onChange={(e) => setFormData({ ...formData, branchName: e.target.value })}
+                    className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
                     Account Type
                   </label>
                   <select
@@ -381,7 +442,7 @@ export const StaffBankDetailsPage: React.FC = () => {
                   disabled={submitting}
                   className="px-4 py-1.5 text-xs font-semibold text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-50"
                 >
-                  {submitting ? 'Submitting...' : 'Submit Proposal to HR'}
+                  {submitting ? 'Saving...' : hasBankDetails ? 'Save Bank Details' : 'Add Bank Details'}
                 </button>
               </div>
             </form>

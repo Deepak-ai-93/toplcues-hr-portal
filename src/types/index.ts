@@ -317,6 +317,7 @@ export interface CompanySettings {
   payrollEmailSenderName: string;
   payrollEmailSenderAddress: string;
   defaultEmailTemplate: string;
+  departments?: string[];
   companyTimezone?: string;
   nextDayLeaveCutoffTime?: string;
   nextDayElOnlyEnabled?: boolean;
