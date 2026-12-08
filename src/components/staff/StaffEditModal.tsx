@@ -60,6 +60,9 @@ export const StaffEditModal: React.FC<StaffEditModalProps> = ({ staff, allStaff,
       nextErrors.push('A valid Google Email is required.');
     }
     if (!form.dateOfJoining) nextErrors.push('Date of Joining is required.');
+    if (!form.department || !STAFF_DEPARTMENTS.includes(form.department as (typeof STAFF_DEPARTMENTS)[number])) {
+      nextErrors.push('Please select a valid Department.');
+    }
     if (!form.workLocation.trim()) nextErrors.push('Work Location is required.');
 
     const salaryChanged = canEditSalary && form.monthlySalary !== staff.monthlySalary;
@@ -240,22 +243,25 @@ export const StaffEditModal: React.FC<StaffEditModalProps> = ({ staff, allStaff,
             <div>
               <label className="block text-slate-700 dark:text-slate-300 font-medium mb-1">Department *</label>
               <select
-                value={form.department}
+                required
+                value={
+                  STAFF_DEPARTMENTS.includes(form.department as (typeof STAFF_DEPARTMENTS)[number])
+                    ? form.department
+                    : ''
+                }
                 onChange={(e) => setForm({ ...form, department: e.target.value })}
                 className={inputClass}
               >
-                {Array.from(
-                  new Set([
-                    ...STAFF_DEPARTMENTS,
-                    form.department,
-                  ])
-                )
-                  .filter(Boolean)
-                  .map((department) => (
-                    <option key={department} value={department}>
-                      {department}
-                    </option>
-                  ))}
+                {!STAFF_DEPARTMENTS.includes(form.department as (typeof STAFF_DEPARTMENTS)[number]) && (
+                  <option value="" disabled>
+                    Select Department
+                  </option>
+                )}
+                {STAFF_DEPARTMENTS.map((department) => (
+                  <option key={department} value={department}>
+                    {department}
+                  </option>
+                ))}
               </select>
             </div>
             <div>

@@ -147,8 +147,6 @@ export const StaffListPage: React.FC = () => {
     return matchesSearch && matchesDept && matchesStatus;
   });
 
-  const uniqueDepartments = Array.from(new Set(staffList.map((s) => s.department).filter(Boolean)));
-
   async function handleAddStaffSubmit(e: React.FormEvent) {
     e.preventDefault();
     const errors: string[] = [];
@@ -519,7 +517,7 @@ export const StaffListPage: React.FC = () => {
             className="text-xs px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300"
           >
             <option value="ALL">All Departments</option>
-            {uniqueDepartments.map((dept) => (
+            {STAFF_DEPARTMENTS.map((dept) => (
               <option key={dept} value={dept}>
                 {dept}
               </option>
