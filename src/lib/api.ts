@@ -33,6 +33,7 @@ import type {
   StaffDocument,
   StaffPoint,
   StaffProfile,
+  StaffTermsAcceptance,
   TermsVersion,
   UnavailableStaffEntry,
   UserProfile,
@@ -576,6 +577,58 @@ export async function saveTerm(term: TermsVersion): Promise<void> {
 
 export async function updateTerm(id: string, patch: Partial<TermsVersion>): Promise<void> {
   await updateRowById('terms_versions', id, patch);
+}
+
+export async function getLatestPublishedTerms(): Promise<TermsVersion | null> {
+  const { data, error } = await supabase
+    .from('terms_versions')
+    .select('*')
+    .eq('status', 'Published')
+    .order('published_at', { ascending: false, nullsFirst: false })
+    .order('version_number', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  return data ? camelize<TermsVersion>(data) : null;
+}
+
+export async function getMyTermsAcceptance(
+  staffId: string,
+  termsVersionId: string
+): Promise<StaffTermsAcceptance | null> {
+  const { data, error } = await supabase
+    .from('staff_terms_acceptances')
+    .select('*')
+    .eq('staff_id', staffId)
+    .eq('terms_version_id', termsVersionId)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  return data ? camelize<StaffTermsAcceptance>(data) : null;
+}
+
+export async function listStaffTermsAcceptances(
+  termsVersionId?: string
+): Promise<StaffTermsAcceptance[]> {
+  if (termsVersionId) {
+    return fetchWhere<StaffTermsAcceptance>('staff_terms_acceptances', 'terms_version_id', termsVersionId);
+  }
+  return fetchAll<StaffTermsAcceptance>('staff_terms_acceptances', {
+    column: 'accepted_at',
+    ascending: false,
+  });
+}
+
+export async function acceptTermsVersion(input: {
+  staffId: string;
+  termsVersionId: string;
+  versionNumber: string;
+}): Promise<StaffTermsAcceptance> {
+  const userAgent = typeof navigator !== 'undefined' ? navigator.userAgent.slice(0, 300) : null;
+  return callRpc<StaffTermsAcceptance>('accept_terms_version', {
+    p_terms_version_id: input.termsVersionId,
+    p_version_number: input.versionNumber,
+    p_user_agent: userAgent,
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -1286,6 +1339,31 @@ export async function reviewExpenseClaim(
 // ---------------------------------------------------------------------------
 // Live Salary Tracker Data Loader
 // ---------------------------------------------------------------------------
+
+export async function uploadStaffProfilePhoto(staffId: string, file: File): Promise<string> {
+  const ext = (file.name.split('.').pop() || 'jpg').replace(/[^a-zA-Z0-9]/g, '').toLowerCase() || 'jpg';
+  const filePath = `${staffId}/profile_${Date.now()}.${ext}`;
+  const bucket = 'staff-photos';
+
+  const { error: uploadError } = await supabase.storage
+    .from(bucket)
+    .upload(filePath, file, {
+      cacheControl: '3600',
+      upsert: true,
+      contentType: file.type || 'image/jpeg',
+    });
+  if (uploadError) throw new Error(uploadError.message);
+
+  const { data: urlData } = supabase.storage.from(bucket).getPublicUrl(filePath);
+  const publicUrl = urlData.publicUrl;
+
+  await callRpc<void>('update_staff_profile_photo', {
+    p_staff_id: staffId,
+    p_photo_url: publicUrl,
+  });
+
+  return publicUrl;
+}
 
 export async function getMyLiveSalaryData(staffId: string, periodId: string): Promise<{
   period: PayrollPeriod | null;

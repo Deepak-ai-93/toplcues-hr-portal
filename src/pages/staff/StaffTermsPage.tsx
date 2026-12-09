@@ -3,22 +3,31 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { BookOpen, CheckCircle, FileText, ScrollText } from 'lucide-react';
+import { CheckCircle2 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
-import { TermsVersion } from '../../types';
-import { getTerm } from '../../lib/api';
-import { formatKolkataDate } from '../../lib/payrollCalculator';
+import { getLatestPublishedTerms, getMyTermsAcceptance } from '../../lib/api';
+import { useAuth } from '../../lib/authContext';
+import { formatKolkataDate, formatKolkataDateTime } from '../../lib/payrollCalculator';
 import { INITIAL_TERMS_V1 } from '../../lib/seedData';
+import { StaffTermsAcceptance, TermsVersion } from '../../types';
 
 export const StaffTermsPage: React.FC = () => {
+  const { staffProfile } = useAuth();
   const [terms, setTerms] = useState<TermsVersion>(INITIAL_TERMS_V1);
+  const [acceptance, setAcceptance] = useState<StaffTermsAcceptance | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
 
   useEffect(() => {
     async function loadTerms() {
       try {
-        const loadedTerms = await getTerm('terms-v1.0');
-        if (loadedTerms) setTerms(loadedTerms);
+        const loadedTerms = await getLatestPublishedTerms();
+        const activeTerms = loadedTerms || INITIAL_TERMS_V1;
+        setTerms(activeTerms);
+
+        if (staffProfile?.id) {
+          const record = await getMyTermsAcceptance(staffProfile.id, activeTerms.id).catch(() => null);
+          setAcceptance(record);
+        }
       } catch (err) {
         console.warn('Error loading published terms:', err);
       } finally {
@@ -26,7 +35,7 @@ export const StaffTermsPage: React.FC = () => {
       }
     }
     loadTerms();
-  }, []);
+  }, [staffProfile?.id]);
 
   return (
     <div className="space-y-6">
@@ -43,15 +52,23 @@ export const StaffTermsPage: React.FC = () => {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800 gap-2">
           <div>
             <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-              {terms.title}
+              {loading ? 'Loading Terms & Conditions...' : terms.title}
             </h2>
             <div className="text-xs text-slate-400 mt-0.5">
               Version {terms.versionNumber} · Effective Date: {formatKolkataDate(terms.effectiveDate)}
             </div>
           </div>
-          <span className="px-2.5 py-1 rounded text-xs font-mono font-medium bg-emerald-50 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 self-start sm:self-center">
-            Currently Enforced
-          </span>
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-center">
+            {acceptance && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                Accepted on {formatKolkataDateTime(acceptance.acceptedAt)}
+              </span>
+            )}
+            <span className="px-2.5 py-1 rounded text-xs font-mono font-medium bg-emerald-50 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+              Currently Enforced
+            </span>
+          </div>
         </div>
 
         <div className="prose dark:prose-invert max-w-none text-xs text-slate-700 dark:text-slate-300 whitespace-pre-wrap font-sans leading-relaxed">

@@ -78,7 +78,7 @@ export async function queueOrSendSalarySlipEmail(options: EmailSendOptions): Pro
 
       <p style="font-size: 13px; color: #64748b;">
         If you have any questions or identify any discrepancy regarding your salary calculation, please reply to this email or reach out to Topclues Solutions HR at 
-        <a href="mailto:${company.companyEmail || 'hr@topclues.in'}" style="color: #2563eb;">${company.companyEmail || 'hr@topclues.in'}</a>.
+        <a href="mailto:${company.companyEmail || 'marketing@topclues.in'}" style="color: #2563eb;">${company.companyEmail || 'marketing@topclues.in'}</a> or <a href="mailto:ceo@topclues.in" style="color: #2563eb;">ceo@topclues.in</a>.
       </p>
 
       <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 24px 0;" />

@@ -4,10 +4,14 @@
  */
 
 import React, { useEffect, useState } from 'react';
+import { TermsAcceptanceGate } from './components/auth/TermsAcceptanceGate';
 import { Navbar } from './components/layout/Navbar';
 import { ActiveTab, Sidebar } from './components/layout/Sidebar';
 import { PwaStatusBanners } from './components/pwa/PwaStatusBanners';
+import { getLatestPublishedTerms, getMyTermsAcceptance } from './lib/api';
 import { AuthProvider, useAuth } from './lib/authContext';
+import { INITIAL_TERMS_V1 } from './lib/seedData';
+import type { TermsVersion } from './types';
 import { AuditLogsPage } from './pages/admin/AuditLogsPage';
 import { CompanySettingsPage } from './pages/admin/CompanySettingsPage';
 import { DashboardPage } from './pages/admin/DashboardPage';
@@ -42,12 +46,56 @@ import { StaffSalaryHistoryPage } from './pages/staff/StaffSalaryHistoryPage';
 import { StaffTermsPage } from './pages/staff/StaffTermsPage';
 
 const AppContent: React.FC = () => {
-  const { currentUser, role, isLoading } = useAuth();
+  const { currentUser, role, staffProfile, isLoading } = useAuth();
   const [currentTab, setCurrentTab] = useState<ActiveTab>('dashboard');
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [activePeriodLabel] = useState<string>(() =>
     new Date().toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' })
   );
+  const [termsCheckLoading, setTermsCheckLoading] = useState<boolean>(false);
+  const [pendingTerms, setPendingTerms] = useState<TermsVersion | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function checkStaffTermsAcceptance() {
+      if (role !== 'STAFF' || !staffProfile?.id) {
+        setPendingTerms(null);
+        setTermsCheckLoading(false);
+        return;
+      }
+
+      setTermsCheckLoading(true);
+      try {
+        const latestTerms = (await getLatestPublishedTerms()) || INITIAL_TERMS_V1;
+        if (cancelled) return;
+
+        if (staffProfile.acceptedTermsVersionId === latestTerms.id) {
+          setPendingTerms(null);
+          return;
+        }
+
+        const acceptance = await getMyTermsAcceptance(staffProfile.id, latestTerms.id).catch(() => null);
+        if (cancelled) return;
+
+        if (acceptance) {
+          setPendingTerms(null);
+        } else {
+          setPendingTerms(latestTerms);
+        }
+      } catch (err) {
+        console.warn('Unable to verify Terms & Conditions acceptance:', err);
+        if (!cancelled) setPendingTerms(null);
+      } finally {
+        if (!cancelled) setTermsCheckLoading(false);
+      }
+    }
+
+    checkStaffTermsAcceptance();
+    return () => {
+      cancelled = true;
+    };
+  }, [role, staffProfile?.id, staffProfile?.acceptedTermsVersionId]);
 
   useEffect(() => {
     if (!isSidebarOpen) return;
@@ -71,6 +119,27 @@ const AppContent: React.FC = () => {
 
   if (!currentUser || !role) {
     return <LandingPage />;
+  }
+
+  if (role === 'STAFF' && termsCheckLoading) {
+    return (
+      <div className="min-h-screen bg-slate-100 dark:bg-slate-950 flex flex-col items-center justify-center p-4">
+        <div className="w-10 h-10 border-2 border-slate-300 dark:border-slate-700 border-t-indigo-600 rounded-full animate-spin" />
+        <div className="mt-4 text-xs font-semibold text-slate-600 dark:text-slate-400">
+          Verifying Terms & Conditions...
+        </div>
+      </div>
+    );
+  }
+
+  if (role === 'STAFF' && pendingTerms) {
+    return (
+      <TermsAcceptanceGate
+        terms={pendingTerms}
+        isRevision={Boolean(staffProfile?.acceptedTermsVersionId)}
+        onAccepted={() => setPendingTerms(null)}
+      />
+    );
   }
 
   const isManagement = role === 'SUPER_ADMIN' || role === 'HR';
@@ -143,7 +212,7 @@ const AppContent: React.FC = () => {
       case 'staff-salary-history':
         return <StaffSalaryHistoryPage />;
       case 'staff-profile':
-        return <StaffProfilePage />;
+        return <StaffProfilePage onOpenBankDetails={() => setCurrentTab('staff-bank-details')} />;
       case 'staff-bank-details':
         return <StaffBankDetailsPage />;
       case 'staff-terms':

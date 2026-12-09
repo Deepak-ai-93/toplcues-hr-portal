@@ -84,7 +84,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, isOpe
     { tab: 'resignation-requests', label: 'Resignation Requests', icon: UserMinus },
     { tab: 'salary-revisions', label: 'Salary Revisions', icon: TrendingUp },
     { tab: 'points-management', label: 'Points Management', icon: Award },
-    { tab: 'expense-claims', label: 'Expense & Incentives', icon: Receipt },
+    { tab: 'expense-claims', label: 'Expenses & Incentives', icon: Receipt },
     { tab: 'notifications', label: 'Notifications', icon: Bell },
     { tab: 'salary-slips', label: 'Salary Slips', icon: FileText },
     { tab: 'email-history', label: 'Email Delivery Queue', icon: Mail },

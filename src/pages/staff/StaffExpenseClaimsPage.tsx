@@ -64,11 +64,8 @@ export const StaffExpenseClaimsPage: React.FC = () => {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">
-            Expenses & Telecaller Incentives
+            Expenses & Incentives
           </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Submit approved work-related reimbursements (petrol, food, other) and telecaller incentive claims.
-          </p>
         </div>
         <button
           type="button"
@@ -162,7 +159,7 @@ export const StaffExpenseClaimsPage: React.FC = () => {
                   />
                 </div>
                 <div>
-                  <label className="block font-medium mb-1">Amount (INR) *</label>
+                  <label className="block font-medium mb-1">Amount *</label>
                   <input
                     type="number"
                     min="1"

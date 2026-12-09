@@ -1,7 +1,7 @@
-import { Save, X } from 'lucide-react';
-import React, { useEffect, useState } from 'react';
+import { Camera, Save, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
 import { EmploymentType, STAFF_DEPARTMENTS, StaffDocument, StaffProfile } from '../../types';
-import { addSalaryHistory, getConfiguredDepartments, listStaffDocuments, updateStaff } from '../../lib/api';
+import { addSalaryHistory, getConfiguredDepartments, listStaffDocuments, updateStaff, uploadStaffProfilePhoto } from '../../lib/api';
 import { logAuditEvent } from '../../lib/auditLogger';
 import { useAuth } from '../../lib/authContext';
 import { DecimalInput } from '../DecimalInput';
@@ -32,6 +32,29 @@ export const StaffEditModal: React.FC<StaffEditModalProps> = ({
   const [departments, setDepartments] = useState<string[]>(
     propDepartments && propDepartments.length > 0 ? propDepartments : [...STAFF_DEPARTMENTS]
   );
+  const [photoUrl, setPhotoUrl] = useState<string>(staff.profilePhotoUrl || '');
+  const [uploadingPhoto, setUploadingPhoto] = useState<boolean>(false);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
+
+  async function handlePhotoUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setErrors(['Please select a valid image file (JPG, PNG, WebP).']);
+      return;
+    }
+    setUploadingPhoto(true);
+    try {
+      const url = await uploadStaffProfilePhoto(staff.id, file);
+      setPhotoUrl(url);
+      onSaved();
+    } catch (err) {
+      setErrors([err instanceof Error ? err.message : 'Failed to upload profile photo.']);
+    } finally {
+      setUploadingPhoto(false);
+      if (photoInputRef.current) photoInputRef.current.value = '';
+    }
+  }
 
   useEffect(() => {
     if (propDepartments && propDepartments.length > 0) {
@@ -217,6 +240,44 @@ export const StaffEditModal: React.FC<StaffEditModalProps> = ({
               ))}
             </div>
           )}
+
+          <div className="flex items-center justify-between gap-4 p-3 rounded-lg bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800">
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-12 rounded-xl overflow-hidden bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-bold text-sm flex items-center justify-center border border-slate-200 dark:border-slate-700 shrink-0">
+                {photoUrl ? (
+                  <img src={photoUrl} alt={staff.fullName} className="w-full h-full object-cover" />
+                ) : (
+                  staff.fullName
+                    .split(' ')
+                    .map((n) => n[0])
+                    .slice(0, 2)
+                    .join('')
+                )}
+              </div>
+              <div className="text-xs">
+                <div className="font-semibold text-slate-800 dark:text-slate-200">Profile Photo</div>
+                <div className="text-[11px] text-slate-500">Smiling, professional photo in Topclues T-shirt</div>
+              </div>
+            </div>
+            <div>
+              <input
+                ref={photoInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handlePhotoUpload}
+                className="hidden"
+              />
+              <button
+                type="button"
+                disabled={uploadingPhoto}
+                onClick={() => photoInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50"
+              >
+                <Camera className="w-3.5 h-3.5" />
+                {uploadingPhoto ? 'Uploading...' : photoUrl ? 'Change Photo' : 'Upload Photo'}
+              </button>
+            </div>
+          </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
             <div>

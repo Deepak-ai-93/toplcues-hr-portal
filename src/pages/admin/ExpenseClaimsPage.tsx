@@ -48,7 +48,7 @@ export const ExpenseClaimsPage: React.FC = () => {
     <div className="space-y-5">
       <div>
         <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">
-          Expense & Incentive Claims
+          Expenses & Incentives
         </h1>
         <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
           Review and approve petrol/fuel, food, other work reimbursements, and telecaller incentives separately from base payroll.

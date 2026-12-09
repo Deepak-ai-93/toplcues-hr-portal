@@ -56,6 +56,8 @@ export interface StaffProfile {
   rejoinedDate?: string;
   notes?: string;
   profilePhotoUrl?: string;
+  acceptedTermsVersionId?: string;
+  termsAcceptedAt?: string;
 
   // Masked bank details stored on public staff document
   bankName?: string;
@@ -303,6 +305,16 @@ export interface TermsVersion {
   publishedBy?: string;
   publishedAt?: string;
   contentHash: string;
+}
+
+export interface StaffTermsAcceptance {
+  id: string;
+  staffId: string;
+  termsVersionId: string;
+  versionNumber: string;
+  acceptedAt: string;
+  acceptedByUid?: string;
+  userAgent?: string;
 }
 
 export interface CompanySettings {
