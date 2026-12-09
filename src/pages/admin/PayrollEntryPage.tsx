@@ -781,41 +781,62 @@ export const PayrollEntryPage: React.FC = () => {
       {/* Main High-Density Calculation Grid */}
       <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-xs">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs whitespace-nowrap">
-            <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-slate-500 uppercase tracking-wider text-[10px]">
+          <table className="w-full text-left text-xs whitespace-nowrap border-collapse">
+            <thead className="text-[11px] font-semibold">
+              {/* Group Header Row */}
               <tr>
-                <th className="py-2.5 px-3 font-semibold sticky left-0 bg-slate-50 dark:bg-slate-800 z-10 shadow-xs">
+                <th
+                  rowSpan={2}
+                  className="py-2.5 px-3 font-semibold sticky left-0 bg-slate-800 text-white z-20 border-r border-slate-700"
+                >
                   Employee
                 </th>
-                <th className="py-2.5 px-3 font-semibold text-right">Base Salary</th>
-                <th className="py-2.5 px-3 font-semibold text-center">Present Days</th>
-                <th className="py-2.5 px-3 font-semibold text-center">LWP</th>
-                <th className="py-2.5 px-3 font-semibold text-center">CL (Max {rules.clAllowedPerMonth})</th>
-                <th className="py-2.5 px-3 font-semibold text-center">EL ({rules.excessELMultiplier}x)</th>
-                <th className="py-2.5 px-3 font-semibold text-center">Late ({rules.lateAllowedGrace} Gr.)</th>
-                <th className="py-2.5 px-3 font-semibold text-center">Extra Brk (₹{rules.extraBreakRatePerHour})</th>
-                <th className="py-2.5 px-3 font-semibold text-center">Early Lv (₹{rules.earlyLeaveRatePerHour})</th>
-                <th className="py-2.5 px-3 font-semibold text-center">Extra Pay (₹)</th>
-                <th className="py-2.5 px-3 font-semibold text-center">OT Hrs (₹{rules.extraHoursRatePerHour})</th>
-                <th className="py-2.5 px-3 font-semibold text-center">Hol Days ({rules.holidayWorkingDayMultiplier}x)</th>
-                <th className="py-2.5 px-3 font-semibold text-center">Outdoor (₹{rules.outdoorWorkRatePerDay})</th>
-                <th className="py-2.5 px-3 font-semibold text-center">Hol Hrs (₹{rules.holidayHourlyRate})</th>
-                <th className="py-2.5 px-3 font-semibold text-right text-emerald-700 dark:text-emerald-400">
-                  +Additions
+                <th colSpan={1} className="py-1.5 px-3 text-center bg-[#2b4480] text-white border-r border-white/20">
+                  Base Salary
                 </th>
-                <th className="py-2.5 px-3 font-semibold text-right text-amber-700 dark:text-amber-400">
-                  -Deductions
+                <th colSpan={3} className="py-1.5 px-3 text-center bg-[#0d5c63] text-white border-r border-white/20">
+                  Leave Tracking
                 </th>
-                <th className="py-2.5 px-3 font-semibold text-right font-bold text-indigo-900 dark:text-indigo-200 bg-indigo-50/50 dark:bg-indigo-950/30">
-                  Net Payout
+                <th colSpan={1} className="py-1.5 px-3 text-center bg-[#fbe4d5] text-orange-950 border-r border-slate-300">
+                  Late Arrivals
                 </th>
-                <th className="py-2.5 px-3 font-semibold text-center">Preview</th>
+                <th colSpan={2} className="py-1.5 px-3 text-center bg-[#3b526b] text-white border-r border-white/20">
+                  Time Deductions
+                </th>
+                <th colSpan={5} className="py-1.5 px-3 text-center bg-[#4f772d] text-white border-r border-white/20">
+                  Additional Earnings
+                </th>
+                <th colSpan={1} className="py-1.5 px-3 text-center bg-[#0b3954] text-white border-r border-white/20">
+                  Payroll Result
+                </th>
+                <th
+                  rowSpan={2}
+                  className="py-2.5 px-3 font-semibold text-center bg-slate-800 text-white"
+                >
+                  Preview
+                </th>
+              </tr>
+              {/* Column Header Row */}
+              <tr className="bg-[#3d4d63] text-white text-[10px]">
+                <th className="py-2 px-3 text-right border-r border-white/15">Monthly Salary</th>
+                <th className="py-2 px-3 text-center border-r border-white/15">LWP Days</th>
+                <th className="py-2 px-3 text-center border-r border-white/15">CL Days (excl. EL)</th>
+                <th className="py-2 px-3 text-center border-r border-white/15">EL Days</th>
+                <th className="py-2 px-3 text-center border-r border-white/15">Late Count ≤15 min</th>
+                <th className="py-2 px-3 text-center border-r border-white/15">Extra Break Hours</th>
+                <th className="py-2 px-3 text-center border-r border-white/15">Early Leave Hours</th>
+                <th className="py-2 px-3 text-center border-r border-white/15">Extra Payment</th>
+                <th className="py-2 px-3 text-center border-r border-white/15">Extra Hours</th>
+                <th className="py-2 px-3 text-center border-r border-white/15">Holiday Work Days</th>
+                <th className="py-2 px-3 text-center border-r border-white/15">Outdoor Work Days</th>
+                <th className="py-2 px-3 text-center border-r border-white/15">Holiday Work Hours</th>
+                <th className="py-2 px-3 text-right border-r border-white/15">Net Salary</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {records.length === 0 ? (
                 <tr>
-                  <td colSpan={18} className="py-8 text-center text-slate-400">
+                  <td colSpan={15} className="py-8 text-center text-slate-400">
                     No active staff found for this payroll cycle.
                   </td>
                 </tr>
@@ -830,22 +851,9 @@ export const PayrollEntryPage: React.FC = () => {
                       </div>
                     </td>
 
-                    {/* Monthly Base */}
+                    {/* Monthly Salary */}
                     <td className="py-2 px-3 text-right font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                       {formatIndianCurrency(r.monthlySalary)}
-                    </td>
-
-                    {/* Present Days */}
-                    <td className="py-2 px-3 text-center tabular-nums text-slate-600 dark:text-slate-300 font-medium">
-                      {Math.max(
-                        0,
-                        roundToPaise(
-                          (period?.daysInMonth || getDaysInPeriod(periodId)) -
-                            (r.lwpDays || 0) -
-                            (r.clDays || 0) -
-                            (r.elCount || 0)
-                        )
-                      )}
                     </td>
 
                     {/* LWP Days */}
@@ -973,16 +981,6 @@ export const PayrollEntryPage: React.FC = () => {
                         disabled={isLocked}
                         onChange={(value) => handleInputChange(r.staffId, 'holidayWorkingHours', value)}
                       />
-                    </td>
-
-                    {/* Calculated Gross Additions */}
-                    <td className="py-2 px-3 text-right font-medium text-emerald-600 dark:text-emerald-400 tabular-nums">
-                      +{formatIndianCurrency(r.grossAdditions)}
-                    </td>
-
-                    {/* Calculated Total Deductions */}
-                    <td className="py-2 px-3 text-right font-medium text-amber-600 dark:text-amber-400 tabular-nums">
-                      -{formatIndianCurrency(r.totalDeductions)}
                     </td>
 
                     {/* Net Salary Payable */}
