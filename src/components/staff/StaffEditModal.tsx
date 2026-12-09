@@ -8,6 +8,7 @@ import { DecimalInput } from '../DecimalInput';
 import { DocumentList } from './DocumentList';
 import { DocumentUpload } from './DocumentUpload';
 import { ShiftTimePicker } from './ShiftTimePicker';
+import { StaffAvatar } from './StaffAvatar';
 
 interface StaffEditModalProps {
   staff: StaffProfile;
@@ -243,17 +244,7 @@ export const StaffEditModal: React.FC<StaffEditModalProps> = ({
 
           <div className="flex items-center justify-between gap-4 p-3 rounded-lg bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800">
             <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-xl overflow-hidden bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-bold text-sm flex items-center justify-center border border-slate-200 dark:border-slate-700 shrink-0">
-                {photoUrl ? (
-                  <img src={photoUrl} alt={staff.fullName} className="w-full h-full object-cover" />
-                ) : (
-                  staff.fullName
-                    .split(' ')
-                    .map((n) => n[0])
-                    .slice(0, 2)
-                    .join('')
-                )}
-              </div>
+              <StaffAvatar staff={staff} photoUrlOverride={photoUrl} size="md" />
               <div className="text-xs">
                 <div className="font-semibold text-slate-800 dark:text-slate-200">Profile Photo</div>
                 <div className="text-[11px] text-slate-500">Smiling, professional photo in Topclues T-shirt</div>

@@ -7,6 +7,7 @@ import { Banknote, Camera, ShieldCheck } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
 import { DocumentList } from '../../components/staff/DocumentList';
 import { formatTime12h } from '../../components/staff/ShiftTimePicker';
+import { StaffAvatar } from '../../components/staff/StaffAvatar';
 import { listStaffDocuments, uploadStaffProfilePhoto } from '../../lib/api';
 import { formatIndianCurrency, formatKolkataDate } from '../../lib/payrollCalculator';
 import { useAuth } from '../../lib/authContext';
@@ -68,23 +69,7 @@ export const StaffProfilePage: React.FC<StaffProfilePageProps> = ({ onOpenBankDe
       <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-6 shadow-xs space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4 pb-6 border-b border-slate-100 dark:border-slate-800">
           <div className="flex items-center gap-4">
-            <div className="relative w-16 h-16 rounded-2xl overflow-hidden bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-bold text-xl flex items-center justify-center border border-slate-200 dark:border-slate-700 shrink-0">
-              {staffProfile?.profilePhotoUrl ? (
-                <img
-                  src={staffProfile.profilePhotoUrl}
-                  alt={staffProfile.fullName || 'Employee'}
-                  className="w-full h-full object-cover"
-                />
-              ) : staffProfile?.fullName ? (
-                staffProfile.fullName
-                  .split(' ')
-                  .map((n) => n[0])
-                  .slice(0, 2)
-                  .join('')
-              ) : (
-                'TC'
-              )}
-            </div>
+            <StaffAvatar staff={staffProfile} size="lg" />
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">

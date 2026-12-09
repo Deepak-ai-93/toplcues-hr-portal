@@ -54,6 +54,7 @@ import { DecimalInput } from '../../components/DecimalInput';
 import { DepartmentManagementPanel } from '../../components/admin/DepartmentManagementPanel';
 import { StaffEditModal } from '../../components/staff/StaffEditModal';
 import { RejoinStaffModal } from '../../components/staff/RejoinStaffModal';
+import { StaffAvatar } from '../../components/staff/StaffAvatar';
 import { formatTime12h, ShiftTimePicker } from '../../components/staff/ShiftTimePicker';
 
 export const StaffListPage: React.FC = () => {
@@ -896,11 +897,16 @@ export const StaffListPage: React.FC = () => {
                       </span>
                     </td>
                     <td className="py-3 px-4">
-                      <div className="font-semibold text-slate-900 dark:text-slate-100">
-                        {staff.fullName}
-                      </div>
-                      <div className="text-[11px] font-mono text-slate-400">
-                        Joined {formatKolkataDate(staff.dateOfJoining)}
+                      <div className="flex items-center gap-3">
+                        <StaffAvatar staff={staff} size="sm" />
+                        <div>
+                          <div className="font-semibold text-slate-900 dark:text-slate-100">
+                            {staff.fullName}
+                          </div>
+                          <div className="text-[11px] font-mono text-slate-400">
+                            Joined {formatKolkataDate(staff.dateOfJoining)}
+                          </div>
+                        </div>
                       </div>
                     </td>
 
