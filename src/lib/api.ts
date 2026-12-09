@@ -701,6 +701,10 @@ export async function updateMyBankDetails(input: {
   }
 }
 
+export async function clearMyBankDetails(): Promise<void> {
+  await callRpc<void>('clear_my_bank_details', {});
+}
+
 export async function clearStaffBankDetails(staffId: string): Promise<void> {
   await updateRowById('staff', staffId, {
     bankName: null,

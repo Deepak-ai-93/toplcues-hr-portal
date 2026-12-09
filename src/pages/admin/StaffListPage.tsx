@@ -1929,7 +1929,7 @@ export const StaffListPage: React.FC = () => {
             <form onSubmit={handleSaveBankDetails} className="space-y-3 text-xs">
               <div>
                 <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  Account Holder Name *
+                  Account Holder Name (As per Bank Passbook) *
                 </label>
                 <input
                   type="text"
@@ -1957,7 +1957,7 @@ export const StaffListPage: React.FC = () => {
 
               <div>
                 <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  Account Number {selectedStaff.accountNumberMasked ? '(leave blank to keep existing)' : '*'}
+                  Account Number (As per Bank Passbook) {selectedStaff.accountNumberMasked ? '(leave blank to keep existing)' : '*'}
                 </label>
                 <input
                   type="text"

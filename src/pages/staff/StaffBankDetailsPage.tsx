@@ -12,11 +12,12 @@ import {
   Lock,
   Plus,
   Send,
-  ShieldCheck
+  ShieldCheck,
+  Trash2
 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { BankAccountType, BankChangeRequest } from '../../types';
-import { listBankChangeRequests, submitBankChangeRequest } from '../../lib/api';
+import { clearMyBankDetails, listBankChangeRequests, submitBankChangeRequest } from '../../lib/api';
 import { logAuditEvent } from '../../lib/auditLogger';
 import { formatKolkataDateTime } from '../../lib/payrollCalculator';
 import { supabase } from '../../lib/supabase';
@@ -30,7 +31,36 @@ export const StaffBankDetailsPage: React.FC = () => {
   const [requests, setRequests] = useState<BankChangeRequest[]>([]);
   const [isRequestModalOpen, setIsRequestModalOpen] = useState<boolean>(false);
   const [submitting, setSubmitting] = useState<boolean>(false);
+  const [deleting, setDeleting] = useState<boolean>(false);
   const [formErrors, setFormErrors] = useState<string[]>([]);
+
+  async function handleDeleteBankDetails() {
+    if (!staffProfile || !userProfile || deleting) return;
+    const confirmed = window.confirm(
+      'Are you sure you want to delete your saved bank details? You can add new bank details anytime.'
+    );
+    if (!confirmed) return;
+
+    setDeleting(true);
+    try {
+      await clearMyBankDetails();
+      await logAuditEvent({
+        actorUid: userProfile.uid,
+        actorEmail: userProfile.email,
+        actorRole: role || 'STAFF',
+        action: 'DELETE_OWN_BANK_DETAILS',
+        entityType: 'BANK',
+        entityId: staffProfile.id,
+        details: { staffId: staffProfile.id },
+      }).catch(() => {});
+      await refreshStaffProfile();
+      await loadRequests();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Failed to delete bank details.');
+    } finally {
+      setDeleting(false);
+    }
+  }
 
   const [formData, setFormData] = useState({
     accountHolderName: staffProfile?.fullName || '',
@@ -155,26 +185,40 @@ export const StaffBankDetailsPage: React.FC = () => {
           </p>
         </div>
 
-        <button
-          onClick={() => {
-            setFormErrors([]);
-            setFormData({
-              accountHolderName: staffProfile?.accountHolderName || staffProfile?.fullName || '',
-              bankName: staffProfile?.bankName || '',
-              accountNumber: '',
-              confirmAccountNumber: '',
-              ifsc: staffProfile?.ifsc || '',
-              branchName: staffProfile?.branchName || '',
-              accountType: staffProfile?.accountType || 'Savings',
-              upiId: '',
-            });
-            setIsRequestModalOpen(true);
-          }}
-          className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-900 rounded-lg hover:bg-slate-800 shadow-sm"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          <span>{hasBankDetails ? 'Update Bank Details' : 'Add Bank Details'}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => {
+              setFormErrors([]);
+              setFormData({
+                accountHolderName: staffProfile?.accountHolderName || staffProfile?.fullName || '',
+                bankName: staffProfile?.bankName || '',
+                accountNumber: '',
+                confirmAccountNumber: '',
+                ifsc: staffProfile?.ifsc || '',
+                branchName: staffProfile?.branchName || '',
+                accountType: staffProfile?.accountType || 'Savings',
+                upiId: '',
+              });
+              setIsRequestModalOpen(true);
+            }}
+            className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-900 rounded-lg hover:bg-slate-800 shadow-sm"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>{hasBankDetails ? 'Edit / Update Bank Details' : 'Add Bank Details'}</span>
+          </button>
+
+          {hasBankDetails && (
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={handleDeleteBankDetails}
+              className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 dark:bg-rose-950/40 dark:text-rose-300 border border-rose-200 dark:border-rose-900 rounded-lg hover:bg-rose-100 disabled:opacity-50"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>{deleting ? 'Deleting...' : 'Delete Bank Details'}</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Currently Active Verified Bank Details Card */}
@@ -307,10 +351,10 @@ export const StaffBankDetailsPage: React.FC = () => {
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white dark:bg-slate-900 w-full max-w-lg rounded-xl border border-slate-200 dark:border-slate-800 shadow-xl p-6 space-y-4 max-h-[90vh] overflow-y-auto">
             <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-              {hasBankDetails ? 'Update Bank Details' : 'Add Bank Details'}
+              {hasBankDetails ? 'Edit / Update Bank Details' : 'Add Bank Details'}
             </h3>
             <p className="text-xs text-slate-500">
-              Enter your banking details for salary disbursement. Your details will be saved with Pending status until verified by HR/Admin.
+              Please enter your name and account number exactly as printed on your bank passbook. Changes are sent to HR &amp; CEO for approval.
             </p>
 
             {formErrors.length > 0 && (
@@ -324,7 +368,7 @@ export const StaffBankDetailsPage: React.FC = () => {
             <form onSubmit={handleSubmitRequest} className="space-y-3 text-xs">
               <div>
                 <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  Account Holder Name *
+                  Account Holder Name (As per Bank Passbook) *
                 </label>
                 <input
                   type="text"
@@ -352,7 +396,7 @@ export const StaffBankDetailsPage: React.FC = () => {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    New Account Number *
+                    Account Number (As per Bank Passbook) *
                   </label>
                   <input
                     type="password"
