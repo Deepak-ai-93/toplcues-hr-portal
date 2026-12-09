@@ -53,22 +53,6 @@ export const StaffHelpPage: React.FC = () => {
               <span>unicorn@topclues.in</span>
             </a>
 
-            <a
-              href="mailto:marketing@topclues.in"
-              className="flex items-center gap-2.5 text-slate-700 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
-            >
-              <Mail className="w-4 h-4 text-indigo-600 shrink-0" />
-              <span>marketing@topclues.in</span>
-            </a>
-
-            <a
-              href="mailto:ceo@topclues.in"
-              className="flex items-center gap-2.5 text-slate-700 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
-            >
-              <Mail className="w-4 h-4 text-indigo-600 shrink-0" />
-              <span>ceo@topclues.in</span>
-            </a>
-
             <div className="flex items-center gap-2.5 text-slate-700 dark:text-slate-300">
               <Phone className="w-4 h-4 text-slate-500 shrink-0" />
               <a
