@@ -648,6 +648,38 @@ export async function updateBankChangeRequest(id: string, patch: Partial<BankCha
   await updateRowById('bank_change_requests', id, patch);
 }
 
+export async function submitBankChangeRequest(input: {
+  accountHolderName: string;
+  bankName: string;
+  accountNumberMasked: string;
+  ifsc: string;
+  branchName?: string;
+  accountType: BankAccountType;
+  upiId?: string;
+}): Promise<BankChangeRequest> {
+  return callRpc<BankChangeRequest>('submit_bank_change_request', {
+    p_account_holder_name: input.accountHolderName,
+    p_bank_name: input.bankName,
+    p_account_number_masked: input.accountNumberMasked,
+    p_ifsc: input.ifsc,
+    p_branch_name: input.branchName || 'Main Branch',
+    p_account_type: input.accountType,
+    p_upi_id: input.upiId || null,
+  });
+}
+
+export async function reviewBankChangeRequest(
+  requestId: string,
+  decision: 'APPROVE' | 'REJECT',
+  rejectionReason?: string
+): Promise<BankChangeRequest> {
+  return callRpc<BankChangeRequest>('review_bank_change_request', {
+    p_request_id: requestId,
+    p_decision: decision,
+    p_rejection_reason: rejectionReason || null,
+  });
+}
+
 export async function updateMyBankDetails(input: {
   accountHolderName: string;
   bankName: string;

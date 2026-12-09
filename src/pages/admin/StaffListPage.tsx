@@ -26,6 +26,7 @@ import {
 import React, { useEffect, useState } from 'react';
 import {
   BankAccountType,
+  BankChangeRequest,
   BankVerificationStatus,
   EmploymentType,
   STAFF_DEPARTMENTS,
@@ -37,8 +38,10 @@ import {
   addSalaryHistory,
   clearStaffBankDetails,
   getConfiguredDepartments,
+  listBankChangeRequests,
   listSalaryHistory,
   listStaff,
+  reviewBankChangeRequest,
   saveStaff,
   submitResignation,
   updateStaff
@@ -57,6 +60,8 @@ export const StaffListPage: React.FC = () => {
   const isSuperAdmin = role === 'SUPER_ADMIN';
 
   const [staffList, setStaffList] = useState<StaffProfile[]>([]);
+  const [bankRequests, setBankRequests] = useState<BankChangeRequest[]>([]);
+  const [reviewingBankReqId, setReviewingBankReqId] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [departmentFilter, setDepartmentFilter] = useState<string>('ALL');
@@ -158,14 +163,53 @@ export const StaffListPage: React.FC = () => {
   async function loadStaff() {
     setLoading(true);
     try {
-      const list = await listStaff();
+      const [list, requests] = await Promise.all([
+        listStaff(),
+        listBankChangeRequests().catch(() => [] as BankChangeRequest[]),
+      ]);
       setStaffList(list);
+      setBankRequests(requests);
     } catch (err) {
       console.warn('Error loading staff:', err);
     } finally {
       setLoading(false);
     }
   }
+
+  async function handleReviewBankRequest(req: BankChangeRequest, decision: 'APPROVE' | 'REJECT') {
+    const reason =
+      decision === 'REJECT'
+        ? window.prompt('Enter rejection reason (optional):') ?? undefined
+        : undefined;
+    if (decision === 'REJECT' && reason === undefined) return;
+
+    setReviewingBankReqId(req.id);
+    try {
+      await reviewBankChangeRequest(req.id, decision, reason);
+      await logAuditEvent({
+        actorUid: userProfile?.uid || 'ADMIN',
+        actorEmail: userProfile?.email || 'hr@topclues.in',
+        actorRole: role || 'HR',
+        action: decision === 'APPROVE' ? 'APPROVE_BANK_CHANGE_REQUEST' : 'REJECT_BANK_CHANGE_REQUEST',
+        entityType: 'BANK',
+        entityId: req.id,
+        details: {
+          staffId: req.staffId,
+          bankName: req.bankName,
+          accountNumberMasked: req.accountNumberMasked,
+          ifsc: req.ifsc,
+          rejectionReason: reason || null,
+        },
+      }).catch(() => {});
+      await loadStaff();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Failed to review bank change request.');
+    } finally {
+      setReviewingBankReqId(null);
+    }
+  }
+
+  const pendingBankRequests = bankRequests.filter((r) => r.status === 'Pending');
 
   // Filter staff list
   const viewStaff = staffList.filter((s) =>
@@ -665,6 +709,66 @@ export const StaffListPage: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {pendingBankRequests.length > 0 && (
+        <div className="bg-amber-50/70 dark:bg-amber-950/20 rounded-xl border border-amber-200 dark:border-amber-900/60 p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Building2 className="w-4 h-4 text-amber-700 dark:text-amber-300" />
+              <h2 className="text-xs font-bold uppercase tracking-wider text-amber-900 dark:text-amber-200">
+                Pending Bank Change Requests ({pendingBankRequests.length})
+              </h2>
+            </div>
+            <span className="text-[11px] text-amber-700 dark:text-amber-300">
+              Approve to update the employee&apos;s bank profile and notify them.
+            </span>
+          </div>
+
+          <div className="space-y-2">
+            {pendingBankRequests.map((req) => {
+              const emp = staffList.find((s) => s.id === req.staffId);
+              const isBusy = reviewingBankReqId === req.id;
+              return (
+                <div
+                  key={req.id}
+                  className="bg-white dark:bg-slate-900 rounded-lg border border-amber-200/80 dark:border-slate-800 p-3 flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs"
+                >
+                  <div className="space-y-0.5">
+                    <div className="font-semibold text-slate-900 dark:text-slate-100">
+                      {emp ? `${emp.fullName} (${emp.employeeCode})` : req.staffId}
+                    </div>
+                    <div className="text-[11px] text-slate-600 dark:text-slate-300">
+                      Holder: <span className="font-medium">{req.accountHolderName}</span> · Bank:{' '}
+                      <span className="font-medium">{req.bankName}</span> · A/C:{' '}
+                      <span className="font-mono">{req.accountNumberMasked}</span> · IFSC:{' '}
+                      <span className="font-mono">{req.ifsc}</span> · {req.accountType}
+                      {req.upiId ? ` · UPI: ${req.upiId}` : ''}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => handleReviewBankRequest(req, 'APPROVE')}
+                      className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50"
+                    >
+                      {isBusy ? 'Processing...' : 'Approve & Apply'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => handleReviewBankRequest(req, 'REJECT')}
+                      className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-900 disabled:opacity-50"
+                    >
+                      Reject
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <button

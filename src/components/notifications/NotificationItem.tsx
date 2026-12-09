@@ -24,12 +24,15 @@ function getNotificationIcon(type: Notification['type']) {
     case 'RESIGNATION_HR_APPROVED':
     case 'RESIGNATION_CEO_APPROVED':
     case 'SALARY_REVISION_APPROVED':
+    case 'BANK_CHANGE_APPROVED':
       return <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />;
     case 'LEAVE_REJECTED':
     case 'RESIGNATION_REJECTED':
     case 'SALARY_REVISION_REJECTED':
+    case 'BANK_CHANGE_REJECTED':
       return <XCircle className="w-4 h-4 text-rose-600 dark:text-rose-400" />;
     case 'RESIGNATION_SUBMITTED':
+    case 'BANK_CHANGE_SUBMITTED':
       return <UserMinus className="w-4 h-4 text-amber-600 dark:text-amber-400" />;
     case 'SALARY_SLIP_SENT':
       return <Mail className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />;

@@ -16,13 +16,13 @@ import {
 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { BankAccountType, BankChangeRequest } from '../../types';
-import { listBankChangeRequests, saveBankChangeRequest, updateMyBankDetails } from '../../lib/api';
+import { listBankChangeRequests, submitBankChangeRequest } from '../../lib/api';
 import { logAuditEvent } from '../../lib/auditLogger';
 import { formatKolkataDateTime } from '../../lib/payrollCalculator';
 import { useAuth } from '../../lib/authContext';
 
 export const StaffBankDetailsPage: React.FC = () => {
-  const { staffProfile, userProfile, role, refreshStaffProfile } = useAuth();
+  const { staffProfile, userProfile, role } = useAuth();
   const hasBankDetails = Boolean(
     staffProfile?.bankName && staffProfile?.accountNumberMasked && staffProfile?.ifsc
   );
@@ -81,13 +81,8 @@ export const StaffBankDetailsPage: React.FC = () => {
     setSubmitting(true);
 
     try {
-      const reqId = `bcr_${Date.now()}`;
       const masked = 'XXXXXX' + formData.accountNumber.slice(-4);
-
-      const requestPayload: BankChangeRequest = {
-        id: reqId,
-        staffId: staffProfile.id,
-        requesterUid: userProfile.uid,
+      const created = await submitBankChangeRequest({
         accountHolderName: formData.accountHolderName.trim(),
         bankName: formData.bankName.trim(),
         accountNumberMasked: masked,
@@ -95,50 +90,27 @@ export const StaffBankDetailsPage: React.FC = () => {
         branchName: formData.branchName.trim() || 'Main Branch',
         accountType: formData.accountType,
         upiId: formData.upiId.trim() || undefined,
-        status: 'Pending',
-        submittedAt: new Date().toISOString(),
-      };
-
-      let savedDirectly = false;
-      try {
-        await updateMyBankDetails({
-          accountHolderName: requestPayload.accountHolderName,
-          bankName: requestPayload.bankName,
-          accountNumberMasked: masked,
-          ifsc: requestPayload.ifsc,
-          branchName: requestPayload.branchName,
-          accountType: requestPayload.accountType,
-        });
-        savedDirectly = true;
-        await refreshStaffProfile();
-      } catch (rpcErr) {
-        console.warn('Direct bank update RPC unavailable, falling back to change request:', rpcErr);
-      }
-
-      await saveBankChangeRequest(requestPayload);
+      });
 
       await logAuditEvent({
         actorUid: userProfile.uid,
         actorEmail: userProfile.email,
         actorRole: role || 'STAFF',
-        action: savedDirectly ? 'UPDATE_OWN_BANK_DETAILS' : 'SUBMIT_BANK_CHANGE_REQUEST',
+        action: 'SUBMIT_BANK_CHANGE_REQUEST',
         entityType: 'BANK',
-        entityId: reqId,
+        entityId: created.id,
         details: {
           staffId: staffProfile.id,
-          bankName: requestPayload.bankName,
+          bankName: created.bankName,
           accountNumberMasked: masked,
-          ifsc: requestPayload.ifsc,
-          savedDirectly,
+          ifsc: created.ifsc,
         },
       });
 
       setIsRequestModalOpen(false);
       await loadRequests();
       alert(
-        savedDirectly
-          ? 'Bank details saved successfully (status: Pending verification).'
-          : 'Bank detail request submitted. Your existing details remain in effect until HR/Admin reviews this request.'
+        'Bank detail change request submitted! CEO and HR have been notified, and your profile will be updated once approved.'
       );
     } catch (err) {
       console.error('Submit bank request error:', err);
