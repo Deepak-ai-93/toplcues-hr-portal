@@ -21,7 +21,7 @@ export const Navbar: React.FC<NavbarProps> = ({ activePeriod, onToggleSidebar, o
   return (
     <header className="h-16 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-3 sm:px-6 flex items-center justify-between gap-3 sm:gap-6 sticky top-0 z-30">
       {/* Zone 1: Single text element wordmark */}
-      <div className="flex items-center gap-2 sm:gap-3 min-w-0 shrink-0">
+      <div className="flex items-center gap-2 sm:gap-3 min-w-0">
         <button
           type="button"
           onClick={onToggleSidebar}
@@ -35,7 +35,7 @@ export const Navbar: React.FC<NavbarProps> = ({ activePeriod, onToggleSidebar, o
           alt="Topclues"
           className="w-8 h-8 sm:w-9 sm:h-9 object-contain"
         />
-        <span className="text-sm sm:text-base font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap">
+        <span className="text-sm sm:text-base font-bold tracking-tight text-slate-900 dark:text-slate-100 truncate">
           Topclues Solutions
         </span>
         <span className="hidden lg:inline-block text-xs text-slate-400 dark:text-slate-500 font-normal">

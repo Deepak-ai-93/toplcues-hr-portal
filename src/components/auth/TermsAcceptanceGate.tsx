@@ -124,9 +124,9 @@ export const TermsAcceptanceGate: React.FC<TermsAcceptanceGateProps> = ({
   }
 
   return (
-    <div className="min-h-screen bg-slate-100 dark:bg-slate-950 flex items-center justify-center p-4 sm:p-6">
-      <div className="w-full max-w-3xl bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xl overflow-hidden flex flex-col max-h-[90vh]">
-        <div className="px-6 py-5 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-4 bg-slate-50/70 dark:bg-slate-900">
+    <div className="min-h-screen bg-slate-100 dark:bg-slate-950 flex items-center justify-center p-2 sm:p-6">
+      <div className="w-full max-w-3xl bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xl overflow-hidden flex flex-col max-h-[95vh] sm:max-h-[90vh]">
+        <div className="px-4 sm:px-6 py-4 sm:py-5 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3 bg-slate-50/70 dark:bg-slate-900">
           <div className="flex items-start gap-3">
             <div className="w-10 h-10 rounded-xl bg-indigo-50 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
               <ScrollText className="w-5 h-5" />
@@ -154,7 +154,7 @@ export const TermsAcceptanceGate: React.FC<TermsAcceptanceGateProps> = ({
           </button>
         </div>
 
-        <div className="px-6 py-3 bg-indigo-50/70 dark:bg-indigo-950/30 border-b border-indigo-100 dark:border-indigo-900/50 flex flex-wrap items-center justify-between gap-2 text-xs text-indigo-900 dark:text-indigo-200">
+        <div className="px-4 sm:px-6 py-3 bg-indigo-50/70 dark:bg-indigo-950/30 border-b border-indigo-100 dark:border-indigo-900/50 flex flex-wrap items-center justify-between gap-2 text-xs text-indigo-900 dark:text-indigo-200">
           <span>
             {isRevision
               ? 'Our Terms & Conditions have been updated. Please read all sections to the bottom before accepting.'
@@ -176,14 +176,14 @@ export const TermsAcceptanceGate: React.FC<TermsAcceptanceGateProps> = ({
         <div
           ref={contentRef}
           onScroll={evaluateScroll}
-          className="flex-1 overflow-y-auto px-6 py-5"
+          className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 sm:py-5"
         >
           <InteractiveTermsViewer content={terms.content} />
         </div>
 
         <form
           onSubmit={handleAccept}
-          className="px-6 py-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900 space-y-3"
+          className="px-4 sm:px-6 py-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900 space-y-3"
         >
           {error && (
             <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-xs text-rose-700 dark:text-rose-300">
@@ -254,7 +254,7 @@ export const TermsAcceptanceGate: React.FC<TermsAcceptanceGateProps> = ({
             <button
               type="submit"
               disabled={!canSubmit}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              className="w-full sm:w-auto justify-center inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
             >
               <CheckCircle2 className="w-4 h-4" />
               {submitting

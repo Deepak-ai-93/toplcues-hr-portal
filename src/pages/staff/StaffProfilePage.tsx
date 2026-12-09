@@ -88,7 +88,7 @@ export const StaffProfilePage: React.FC<StaffProfilePageProps> = ({ onOpenBankDe
             </div>
           </div>
 
-          <div className="flex flex-col items-end gap-1">
+          <div className="flex flex-col items-start sm:items-end gap-1">
             <input
               ref={photoInputRef}
               type="file"

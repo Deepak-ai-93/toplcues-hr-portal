@@ -235,7 +235,7 @@ export const InteractiveTermsViewer: React.FC<InteractiveTermsViewerProps> = ({ 
                 </div>
               </div>
 
-              <div className="space-y-1.5 pl-9 text-xs leading-relaxed">
+              <div className="space-y-1.5 pl-1 sm:pl-9 text-xs leading-relaxed">
                 {sec.lines
                   .filter((l) => l.trim().length > 0)
                   .map((line, i) => {
