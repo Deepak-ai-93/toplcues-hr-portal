@@ -26,6 +26,7 @@ import { CompanySettings, PayrollCalculationBreakdown, PayrollPeriod, PayrollRec
 import {
   calculateStaffPointsForPeriod,
   getCompanySettings,
+  getLatestPublishedTerms,
   getPayrollPeriod,
   getPayrollRules,
   getTerm,
@@ -57,7 +58,9 @@ export const PayrollEntryPage: React.FC = () => {
   const { userProfile, role } = useAuth();
   const isSuperAdmin = role === 'SUPER_ADMIN';
 
-  const [periodId, setPeriodId] = useState<string>('2026-07');
+  const [periodId, setPeriodId] = useState<string>(() =>
+    new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }).slice(0, 7)
+  );
   const [period, setPeriod] = useState<PayrollPeriod | null>(null);
   const [records, setRecords] = useState<PayrollRecord[]>([]);
   const [staffList, setStaffList] = useState<StaffProfile[]>([]);
@@ -100,7 +103,7 @@ export const PayrollEntryPage: React.FC = () => {
       if (company) setCompanySettings(company);
 
       // 2. Load Terms Version
-      const termsVersion = await getTerm('terms-v1.0');
+      const termsVersion = (await getLatestPublishedTerms()) || (await getTerm('terms-v1.0'));
       if (termsVersion) setTerms(termsVersion);
 
       // 2b. Load the active rule set so settings edits drive the calculations.
@@ -666,12 +669,12 @@ export const PayrollEntryPage: React.FC = () => {
             onChange={(e) => setPeriodId(e.target.value)}
             className="text-xs px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-medium"
           >
-            <option value="2026-07">July 2026 (31 Days)</option>
-            <option value="2026-08">August 2026 (31 Days)</option>
-            <option value="2026-09">September 2026 (30 Days)</option>
-            <option value="2026-10">October 2026 (31 Days)</option>
-            <option value="2026-11">November 2026 (30 Days)</option>
             <option value="2026-12">December 2026 (31 Days)</option>
+            <option value="2026-11">November 2026 (30 Days)</option>
+            <option value="2026-10">October 2026 (31 Days)</option>
+            <option value="2026-09">September 2026 (30 Days)</option>
+            <option value="2026-08">August 2026 (31 Days)</option>
+            <option value="2026-07">July 2026 (31 Days)</option>
           </select>
 
           {!isLocked ? (
