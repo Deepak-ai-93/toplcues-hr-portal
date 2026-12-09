@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { CheckCircle2, Receipt, XCircle } from 'lucide-react';
+import { CheckCircle2, IndianRupee, XCircle } from 'lucide-react';
 import React, { useEffect, useMemo, useState } from 'react';
 import { listExpenseClaims, listStaff, reviewExpenseClaim } from '../../lib/api';
 import { formatIndianCurrency } from '../../lib/payrollCalculator';
@@ -79,7 +79,7 @@ export const ExpenseClaimsPage: React.FC = () => {
               ) : claims.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-10 text-center text-slate-400">
-                    <Receipt className="w-6 h-6 mx-auto mb-2 opacity-40" />
+                    <IndianRupee className="w-6 h-6 mx-auto mb-2 opacity-40" />
                     No expense or incentive claims found.
                   </td>
                 </tr>

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Plus, Receipt, X } from 'lucide-react';
+import { IndianRupee, Plus, X } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { listExpenseClaims, submitExpenseClaim } from '../../lib/api';
 import { useAuth } from '../../lib/authContext';
@@ -99,7 +99,7 @@ export const StaffExpenseClaimsPage: React.FC = () => {
               ) : claims.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="py-10 text-center text-slate-400">
-                    <Receipt className="w-6 h-6 mx-auto mb-2 opacity-40" />
+                    <IndianRupee className="w-6 h-6 mx-auto mb-2 opacity-40" />
                     No expense or incentive claims submitted yet.
                   </td>
                 </tr>
