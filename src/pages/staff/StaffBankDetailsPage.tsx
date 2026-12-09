@@ -19,10 +19,11 @@ import { BankAccountType, BankChangeRequest } from '../../types';
 import { listBankChangeRequests, submitBankChangeRequest } from '../../lib/api';
 import { logAuditEvent } from '../../lib/auditLogger';
 import { formatKolkataDateTime } from '../../lib/payrollCalculator';
+import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../lib/authContext';
 
 export const StaffBankDetailsPage: React.FC = () => {
-  const { staffProfile, userProfile, role } = useAuth();
+  const { staffProfile, userProfile, role, refreshStaffProfile } = useAuth();
   const hasBankDetails = Boolean(
     staffProfile?.bankName && staffProfile?.accountNumberMasked && staffProfile?.ifsc
   );
@@ -44,7 +45,29 @@ export const StaffBankDetailsPage: React.FC = () => {
 
   useEffect(() => {
     loadRequests();
-  }, [staffProfile]);
+    if (!staffProfile?.id) return;
+
+    const channel = supabase
+      .channel(`staff_bank_realtime_${staffProfile.id}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'bank_change_requests',
+          filter: `staff_id=eq.${staffProfile.id}`,
+        },
+        () => {
+          loadRequests();
+          refreshStaffProfile();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [staffProfile?.id]);
 
   async function loadRequests() {
     if (!staffProfile) return;
@@ -59,7 +82,7 @@ export const StaffBankDetailsPage: React.FC = () => {
 
   async function handleSubmitRequest(e: React.FormEvent) {
     e.preventDefault();
-    if (!staffProfile || !userProfile) return;
+    if (!staffProfile || !userProfile || submitting) return;
 
     const errors: string[] = [];
     if (!formData.bankName.trim()) errors.push('Bank Name is required.');

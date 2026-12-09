@@ -47,6 +47,7 @@ import {
   updateStaff
 } from '../../lib/api';
 import { logAuditEvent } from '../../lib/auditLogger';
+import { supabase } from '../../lib/supabase';
 import { formatIndianCurrency, formatKolkataDate } from '../../lib/payrollCalculator';
 import { useAuth } from '../../lib/authContext';
 import { DecimalInput } from '../../components/DecimalInput';
@@ -158,6 +159,28 @@ export const StaffListPage: React.FC = () => {
   useEffect(() => {
     loadStaff();
     getConfiguredDepartments().then(setDepartments).catch(() => {});
+
+    const channel = supabase
+      .channel('admin_staff_bank_realtime')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'bank_change_requests' },
+        () => {
+          listBankChangeRequests().then(setBankRequests).catch(() => {});
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'staff' },
+        () => {
+          listStaff().then(setStaffList).catch(() => {});
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
   }, []);
 
   async function loadStaff() {
@@ -185,7 +208,8 @@ export const StaffListPage: React.FC = () => {
 
     setReviewingBankReqId(req.id);
     try {
-      await reviewBankChangeRequest(req.id, decision, reason);
+      const updatedReq = await reviewBankChangeRequest(req.id, decision, reason);
+      setBankRequests((prev) => prev.map((r) => (r.id === updatedReq.id ? updatedReq : r)));
       await logAuditEvent({
         actorUid: userProfile?.uid || 'ADMIN',
         actorEmail: userProfile?.email || 'hr@topclues.in',
