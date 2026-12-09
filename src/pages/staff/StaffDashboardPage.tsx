@@ -223,11 +223,6 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({ onOpenLi
             <span className="px-2 py-0.5 rounded text-[11px] font-mono bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
               Active Staff
             </span>
-            {activePeriod && (
-              <span className="px-2 py-0.5 rounded text-[11px] font-mono bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
-                Payroll: {activePeriod.status}
-              </span>
-            )}
           </div>
           <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">
             {staffProfile?.employeeCode} · {staffProfile?.department} · {staffProfile?.designation} · Joined {formatKolkataDate(staffProfile?.dateOfJoining || '')}
