@@ -98,7 +98,52 @@ export const INITIAL_TERMS_V1: TermsVersion = {
 
 7. BANKING PRIVACY, SALARY SLIPS & DISCREPANCIES
 7.1 Employee bank credentials are encrypted in secure vaults; salary slips show masked account numbers only.
-7.2 Any discrepancy in payroll or leave calculations must be reported to HR within 7 days of salary slip publication.`,
+7.2 Any discrepancy in payroll or leave calculations must be reported to HR within 7 days of salary slip publication.
+
+---
+
+EMPLOYEE TERMS & CONDITIONS – SAFETY, RESPONSIBILITY & WORKPLACE DISCIPLINE
+
+1. Personal Safety & Accidents
+• Employees are responsible for their personal safety inside and outside the office premises.
+• During fieldwork, travelling or official visits, employees must take proper care of their own safety.
+• In case of any accident, injury or physical harm, inside or outside the office, the company shall not be held responsible for personal negligence or incidents beyond its legal responsibility.
+• Employees must follow all safety instructions and traffic rules during fieldwork.
+
+2. Personal Belongings
+• Employees are fully responsible for their personal belongings, including mobile phones, wallets, bags and other valuables.
+• The company will not be responsible for any loss, theft, damage or misplacement of personal belongings.
+
+3. Personal Quarrels and Disputes
+• Any personal arguments, fights or quarrels inside the office building or outside on the road are the responsibility of the individuals involved.
+• The company will not be responsible for personal disputes unrelated to official work.
+• Employees must maintain discipline and respectful behaviour at all times.
+
+4. Company Assets and Equipment
+• Every employee is personally responsible for the company assets provided to or used by them.
+• Any damage, loss, theft, misuse or misplacement of company assets due to employee negligence or misconduct will be the employee's responsibility.
+• Employees must take proper care of laptops, mobiles, chargers, hard disks and all other company equipment.
+• Any financial recovery will be subject to applicable company policy and law.
+
+5. Data Security and Confidentiality
+• Employees are responsible for maintaining the safety and confidentiality of company and client data.
+• Any suspicious activity, data leakage, unauthorised sharing or misuse of company data will be treated seriously.
+• Employees will be accountable for any data-related violation caused by their negligence or unauthorised actions.
+
+6. Personal Chatting and Mobile Usage
+• Personal chatting, unnecessary mobile usage and non-work-related group conversations during working hours are strictly prohibited.
+• WhatsApp and social media platforms must be used for official client communication and company work only.
+• Making jokes, unnecessary conversations or wasting working hours on personal entertainment is not permitted.
+
+7. Behaviour and Respect Towards Management
+• Every employee must respect their reporting authority, seniors, colleagues and company management.
+• Misbehaviour, disrespect, inappropriate language or failure to follow management instructions will not be tolerated.
+• In cases of serious misconduct, the company reserves the right to take disciplinary action, including immediate termination or relieving, as permitted by applicable law.
+
+8. Employee Responsibility
+• Every employee is expected to work with honesty, dedication, discipline and professionalism.
+• Employees are responsible for their actions, negligence and misuse of company resources.
+• Any violation of company rules may lead to appropriate disciplinary action.`,
   effectiveDate: '2026-04-01',
   status: 'Published',
   createdBy: 'ceo@topclues.in',
