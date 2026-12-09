@@ -5,6 +5,7 @@
 
 import { CheckCircle2 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
+import { InteractiveTermsViewer } from '../../components/terms/InteractiveTermsViewer';
 import { getLatestPublishedTerms, getMyTermsAcceptance } from '../../lib/api';
 import { useAuth } from '../../lib/authContext';
 import { formatKolkataDate, formatKolkataDateTime } from '../../lib/payrollCalculator';
@@ -71,9 +72,7 @@ export const StaffTermsPage: React.FC = () => {
           </div>
         </div>
 
-        <div className="prose dark:prose-invert max-w-none text-xs text-slate-700 dark:text-slate-300 whitespace-pre-wrap font-sans leading-relaxed">
-          {terms.content}
-        </div>
+        <InteractiveTermsViewer content={terms.content} />
       </div>
     </div>
   );

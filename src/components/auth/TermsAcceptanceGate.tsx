@@ -5,6 +5,7 @@
 
 import { CheckCircle2, Clock, LogOut, ScrollText } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { InteractiveTermsViewer } from '../terms/InteractiveTermsViewer';
 import { acceptTermsVersion } from '../../lib/api';
 import { logAuditEvent } from '../../lib/auditLogger';
 import { useAuth } from '../../lib/authContext';
@@ -175,9 +176,9 @@ export const TermsAcceptanceGate: React.FC<TermsAcceptanceGateProps> = ({
         <div
           ref={contentRef}
           onScroll={evaluateScroll}
-          className="flex-1 overflow-y-auto px-6 py-5 text-xs text-slate-700 dark:text-slate-300 whitespace-pre-wrap leading-relaxed font-sans"
+          className="flex-1 overflow-y-auto px-6 py-5"
         >
-          {terms.content}
+          <InteractiveTermsViewer content={terms.content} />
         </div>
 
         <form
