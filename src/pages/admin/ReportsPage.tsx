@@ -103,6 +103,13 @@ export const ReportsPage: React.FC = () => {
   }
 
   // Super Admin Only: Export Bank Salary Excel (.xlsx) in exact bank upload format
+  function formatBankMobile(mobile?: string): string {
+    const digits = (mobile || '').replace(/\D/g, '');
+    if (digits.length > 10 && digits.startsWith('91')) return digits.slice(2);
+    if (digits.length === 11 && digits.startsWith('0')) return digits.slice(1);
+    return digits;
+  }
+
   async function handleExportBankSalaryExcel() {
     if (!isSuperAdmin) return;
 
@@ -132,7 +139,7 @@ export const ReportsPage: React.FC = () => {
         totalSalary,
         '',
         '',
-        s.mobile || '',
+        formatBankMobile(s.mobile),
         s.personalEmail || s.googleEmail || '',
         'Salary',
       ];
