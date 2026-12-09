@@ -19,7 +19,7 @@ export const DEFAULT_COMPANY_SETTINGS: CompanySettings = {
   companyName: 'Topclues Solutions',
   registeredAddress: 'Level 4, Tech Park, Outer Ring Road, Bengaluru, Karnataka 560103, India',
   companyEmail: 'ceo@topclues.in',
-  companyPhone: '+91 80 4567 8900',
+  companyPhone: '+91 96623 11895',
   companyLogoUrl: '',
   salarySlipFooter: 'Strictly Confidential – Topclues Solutions Proprietary. For official employee record only.',
   authorizedSignatoryName: 'Arunav Kumar',

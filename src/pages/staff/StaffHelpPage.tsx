@@ -8,9 +8,10 @@ import React, { useEffect, useState } from 'react';
 import { getCompanySettings } from '../../lib/api';
 
 const LEGACY_PLACEHOLDER_PHONE = '+91 80 4567 8900';
+const DEFAULT_HR_PHONE = '+91 96623 11895';
 
 export const StaffHelpPage: React.FC = () => {
-  const [hrPhone, setHrPhone] = useState<string>('');
+  const [hrPhone, setHrPhone] = useState<string>(DEFAULT_HR_PHONE);
 
   useEffect(() => {
     getCompanySettings()
@@ -21,7 +22,7 @@ export const StaffHelpPage: React.FC = () => {
         }
       })
       .catch(() => {
-        // Ignore and keep fallback display
+        // Ignore and keep default HR phone
       });
   }, []);
 
@@ -45,6 +46,14 @@ export const StaffHelpPage: React.FC = () => {
 
           <div className="space-y-3 text-xs">
             <a
+              href="mailto:unicorn@topclues.in"
+              className="flex items-center gap-2.5 text-slate-700 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
+            >
+              <Mail className="w-4 h-4 text-indigo-600 shrink-0" />
+              <span>unicorn@topclues.in</span>
+            </a>
+
+            <a
               href="mailto:marketing@topclues.in"
               className="flex items-center gap-2.5 text-slate-700 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
             >
@@ -62,18 +71,12 @@ export const StaffHelpPage: React.FC = () => {
 
             <div className="flex items-center gap-2.5 text-slate-700 dark:text-slate-300">
               <Phone className="w-4 h-4 text-slate-500 shrink-0" />
-              {hrPhone ? (
-                <a
-                  href={`tel:${hrPhone.replace(/\s+/g, '')}`}
-                  className="hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
-                >
-                  {hrPhone}
-                </a>
-              ) : (
-                <span className="text-slate-500 dark:text-slate-400">
-                  HR contact number will be updated shortly
-                </span>
-              )}
+              <a
+                href={`tel:${hrPhone.replace(/\s+/g, '')}`}
+                className="hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
+              >
+                {hrPhone}
+              </a>
             </div>
           </div>
         </div>

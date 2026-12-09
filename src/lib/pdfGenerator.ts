@@ -210,7 +210,7 @@ export function generateSalarySlipPDF(data: SalarySlipPDFData): jsPDF {
   });
 
   const contactLine = pdfSafeText(
-    `Email: ${company.companyEmail || 'marketing@topclues.in'}  |  Phone: ${company.companyPhone || 'HR Contact Pending'}`
+    `Email: ${company.companyEmail || 'marketing@topclues.in'}  |  Phone: ${company.companyPhone || '+91 96623 11895'}`
   );
   const contactLines = doc.splitTextToSize(contactLine, innerWidth - 8) as string[];
   contactLines.forEach((line) => {
