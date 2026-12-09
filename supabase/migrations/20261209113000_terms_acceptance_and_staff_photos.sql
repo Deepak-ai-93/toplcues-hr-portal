@@ -157,3 +157,5 @@ end;
 $$;
 
 grant execute on function public.update_staff_profile_photo(text, text) to authenticated;
+
+notify pgrst, 'reload schema';

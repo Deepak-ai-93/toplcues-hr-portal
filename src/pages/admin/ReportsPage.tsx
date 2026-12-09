@@ -14,17 +14,20 @@ import {
   ShieldAlert
 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
-import { PayrollPeriod, PayrollRecord } from '../../types';
-import { listPayrollPeriods, listPayrollRecords } from '../../lib/api';
+import * as XLSX from 'xlsx';
+import { PayrollPeriod, PayrollRecord, StaffProfile } from '../../types';
+import { listPayrollPeriods, listPayrollRecords, listStaff } from '../../lib/api';
 import { logAuditEvent } from '../../lib/auditLogger';
 import { formatIndianCurrency } from '../../lib/payrollCalculator';
 import { useAuth } from '../../lib/authContext';
 
 export const ReportsPage: React.FC = () => {
   const { userProfile, role } = useAuth();
+  const isSuperAdmin = role === 'SUPER_ADMIN';
   const [periods, setPeriods] = useState<PayrollPeriod[]>([]);
   const [periodId, setPeriodId] = useState<string>('');
   const [records, setRecords] = useState<PayrollRecord[]>([]);
+  const [staffList, setStaffList] = useState<StaffProfile[]>([]);
   const [activeReport, setActiveReport] = useState<string>('SUMMARY');
   const [loading, setLoading] = useState<boolean>(true);
 
@@ -52,8 +55,12 @@ export const ReportsPage: React.FC = () => {
   async function loadReportData(pId: string) {
     setLoading(true);
     try {
-      const list = await listPayrollRecords(pId);
+      const [list, staff] = await Promise.all([
+        listPayrollRecords(pId),
+        listStaff().catch(() => [] as StaffProfile[]),
+      ]);
       setRecords(list);
+      setStaffList(staff);
     } catch (err) {
       console.warn('Error loading reports:', err);
     } finally {
@@ -95,9 +102,75 @@ export const ReportsPage: React.FC = () => {
     downloadCSV(csvContent, `Topclues_${activeReport}_${periodId}.csv`);
   }
 
-  // Audited Bank Payment Export
+  // Super Admin Only: Export Bank Salary Excel (.xlsx) in exact bank upload format
+  async function handleExportBankSalaryExcel() {
+    if (!isSuperAdmin) return;
+
+    const recordByStaffId = new Map(records.map((r) => [r.staffId, r]));
+    const activeStaff = staffList.filter((s) => s.status === 'Active');
+    const sourceList = activeStaff.length > 0 ? activeStaff : staffList;
+
+    const header = [
+      'Name As per bank pass book',
+      'A/C Number',
+      'IFSC Code',
+      'Total Salary',
+      '',
+      '',
+      'Mobile No.',
+      'Email ID',
+      'Remark',
+    ];
+
+    const dataRows = sourceList.map((s) => {
+      const rec = recordByStaffId.get(s.id);
+      const totalSalary = rec ? rec.netSalary : s.monthlySalary || 0;
+      return [
+        s.accountHolderName || s.fullName,
+        s.accountNumberMasked || '',
+        s.ifsc || '',
+        totalSalary,
+        '',
+        '',
+        s.mobile || '',
+        s.personalEmail || s.googleEmail || '',
+        'Salary',
+      ];
+    });
+
+    const ws = XLSX.utils.aoa_to_sheet([header, ...dataRows]);
+    ws['!cols'] = [
+      { wch: 28 },
+      { wch: 18 },
+      { wch: 15 },
+      { wch: 14 },
+      { wch: 8 },
+      { wch: 8 },
+      { wch: 18 },
+      { wch: 28 },
+      { wch: 12 },
+    ];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Salary Payout');
+    XLSX.writeFile(wb, `Topclues_Salary_Bank_Sheet_${periodId || 'all'}.xlsx`);
+
+    await logAuditEvent({
+      actorUid: userProfile?.uid || 'SUPER_ADMIN',
+      actorEmail: userProfile?.email || 'ceo@topclues.in',
+      actorRole: 'SUPER_ADMIN',
+      action: 'EXPORT_BANK_SALARY_EXCEL',
+      entityType: 'BANK',
+      entityId: periodId || 'ALL_STAFF',
+      details: {
+        periodId,
+        employeeCount: dataRows.length,
+      },
+    }).catch(() => {});
+  }
+
+  // Audited Bank Payment Export (Super Admin Only)
   async function handleConfirmBankPaymentExport() {
-    if (!bankExportReason.trim()) return;
+    if (!isSuperAdmin || !bankExportReason.trim()) return;
 
     await logAuditEvent({
       actorUid: userProfile?.uid || 'ADMIN',
@@ -203,16 +276,27 @@ export const ReportsPage: React.FC = () => {
           </button>
         ))}
 
-        <button
-          onClick={() => {
-            setBankExportReason('');
-            setIsBankExportModalOpen(true);
-          }}
-          className="ml-auto px-3 py-1.5 rounded-lg text-xs font-semibold text-amber-700 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 flex items-center gap-1.5 hover:bg-amber-100"
-        >
-          <Lock className="w-3.5 h-3.5" />
-          <span>Bank Payment File (Audited)</span>
-        </button>
+        {isSuperAdmin && (
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <button
+              onClick={handleExportBankSalaryExcel}
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold text-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 flex items-center gap-1.5 hover:bg-emerald-100"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              <span>Export Bank Salary Excel</span>
+            </button>
+            <button
+              onClick={() => {
+                setBankExportReason('');
+                setIsBankExportModalOpen(true);
+              }}
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold text-amber-700 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 flex items-center gap-1.5 hover:bg-amber-100"
+            >
+              <Lock className="w-3.5 h-3.5" />
+              <span>Bank Payment File (Audited)</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Report Table Display */}
@@ -298,8 +382,8 @@ export const ReportsPage: React.FC = () => {
         </div>
       </div>
 
-      {/* AUDITED BANK PAYMENT EXPORT MODAL */}
-      {isBankExportModalOpen && (
+      {/* AUDITED BANK PAYMENT EXPORT MODAL (Super Admin Only) */}
+      {isSuperAdmin && isBankExportModalOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white dark:bg-slate-900 w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-800 shadow-xl p-6 space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-start gap-3">
