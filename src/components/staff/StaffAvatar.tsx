@@ -3,7 +3,6 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Sparkles } from 'lucide-react';
 import { motion } from 'motion/react';
 import React from 'react';
 import type { StaffProfile } from '../../types';
@@ -81,12 +80,14 @@ export const StaffAvatar: React.FC<StaffAvatarProps> = ({
         <div className={`${cfg.radius} bg-white dark:bg-slate-900`}>{inner}</div>
       </div>
       <motion.span
-        title="Featured Profile"
+        title="DB Featured Profile"
         animate={{ scale: [1, 1.18, 1] }}
         transition={{ duration: 1.8, repeat: Infinity, ease: 'easeInOut' }}
-        className={`absolute ${cfg.badge} rounded-full bg-amber-400 text-slate-950 flex items-center justify-center shadow-sm ring-2 ring-white dark:ring-slate-900`}
+        className={`absolute ${cfg.badge} rounded-full bg-amber-400 text-slate-950 flex items-center justify-center shadow-sm ring-2 ring-white dark:ring-slate-900 font-extrabold tracking-tighter leading-none ${
+          size === 'sm' ? 'text-[7px]' : size === 'md' ? 'text-[8px]' : 'text-[9px]'
+        }`}
       >
-        <Sparkles className="w-2.5 h-2.5" />
+        DB
       </motion.span>
     </motion.div>
   );
