@@ -153,13 +153,17 @@ export const ReportsPage: React.FC = () => {
       { wch: 14 },
       { wch: 8 },
       { wch: 8 },
-      { wch: 18 },
+      { wch: 15 },
       { wch: 28 },
       { wch: 12 },
     ];
+    const selectedPeriod = periods.find((p) => p.id === periodId);
+    const periodLabel = selectedPeriod
+      ? `${selectedPeriod.month}_${selectedPeriod.year}`.replace(/[^a-zA-Z0-9_-]+/g, '_')
+      : (periodId || 'All_Staff').replace(/[^a-zA-Z0-9_-]+/g, '_');
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Salary Payout');
-    XLSX.writeFile(wb, `Topclues_Salary_Bank_Sheet_${periodId || 'all'}.xlsx`);
+    XLSX.writeFile(wb, `Topclues_Salary_Bank_Payout_${periodLabel}.xlsx`);
 
     await logAuditEvent({
       actorUid: userProfile?.uid || 'SUPER_ADMIN',
