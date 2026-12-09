@@ -109,7 +109,18 @@ export const StaffSalaryHistoryPage: React.FC = () => {
     };
   }
 
+  function canDownloadRecordSlip(record: PayrollRecord): boolean {
+    const matchedPeriod = periods.find((p) => p.id === record.periodId);
+    return (
+      record.slipStatus === 'Generated' ||
+      record.slipStatus === 'Published' ||
+      matchedPeriod?.status === 'Finalized' ||
+      matchedPeriod?.status === 'Closed'
+    );
+  }
+
   function handleDownloadPDF(record: PayrollRecord) {
+    if (!canDownloadRecordSlip(record)) return;
     if (!company) return;
     const { monthName, year } = getPeriodMeta(record.periodId);
     const doc = generateSalarySlipPDF({
@@ -201,13 +212,24 @@ export const StaffSalaryHistoryPage: React.FC = () => {
                     </td>
 
                     <td className="py-3 px-4 text-right">
-                      <button
-                        onClick={() => handleDownloadPDF(r)}
-                        className="px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-900 hover:bg-slate-800 rounded-lg inline-flex items-center gap-1.5 shadow-xs"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>Download PDF</span>
-                      </button>
+                      {(() => {
+                        const canDownload = canDownloadRecordSlip(r);
+                        return (
+                          <button
+                            onClick={() => handleDownloadPDF(r)}
+                            disabled={!canDownload}
+                            title={
+                              canDownload
+                                ? 'Download Salary Slip PDF'
+                                : 'Available after HR / Super Admin approves and generates this salary slip'
+                            }
+                            className="px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-900 hover:bg-slate-800 rounded-lg inline-flex items-center gap-1.5 shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>{canDownload ? 'Download PDF' : 'Pending Approval'}</span>
+                          </button>
+                        );
+                      })()}
                     </td>
                   </tr>
                   );
