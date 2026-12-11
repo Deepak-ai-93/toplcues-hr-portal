@@ -144,13 +144,21 @@ const AppContent: React.FC = () => {
   }
 
   const isManagement = role === 'SUPER_ADMIN' || role === 'HR';
+  const adminOnlyTabs: ActiveTab[] = [
+    'email-history',
+    'reports',
+    'excel-import',
+    'audit-logs',
+    'settings',
+    'roles-permissions',
+  ];
 
   // Role Protection Guard
   const effectiveTab: ActiveTab = !isManagement
     ? currentTab.startsWith('staff-')
       ? currentTab
       : 'staff-dashboard'
-    : currentTab.startsWith('staff-')
+    : currentTab.startsWith('staff-') || (role === 'HR' && adminOnlyTabs.includes(currentTab))
     ? 'dashboard'
     : currentTab;
 

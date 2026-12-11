@@ -470,12 +470,14 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
 
           <div className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
             <span className="text-xs text-slate-500">Deterministic calculation verified</span>
-            <button
-              onClick={() => onNavigate('reports')}
-              className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1"
-            >
-              Export Monthly Summary Report &rarr;
-            </button>
+            {role === 'SUPER_ADMIN' && (
+              <button
+                onClick={() => onNavigate('reports')}
+                className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1"
+              >
+                Export Monthly Summary Report &rarr;
+              </button>
+            )}
           </div>
         </div>
       </div>
