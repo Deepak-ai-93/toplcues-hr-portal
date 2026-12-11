@@ -771,6 +771,10 @@ export async function cancelLeave(id: string): Promise<LeaveRequest> {
   return { ...row, days: num(row.days, 0) };
 }
 
+export async function resendPendingLeaveNotifications(): Promise<number> {
+  return callRpc<number>('resend_pending_leave_notifications', {});
+}
+
 // ---------------------------------------------------------------------------
 // Resignation requests
 // ---------------------------------------------------------------------------

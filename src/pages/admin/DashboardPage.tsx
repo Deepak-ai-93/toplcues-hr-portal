@@ -23,9 +23,10 @@ import {
 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { PwaInstallGuideCard } from '../../components/pwa/PwaInstallGuideCard';
-import { EmailJob, PayrollPeriod, PayrollRecord, StaffProfile } from '../../types';
-import { listEmailJobs, listPayrollPeriods, listPayrollRecords, listStaff } from '../../lib/api';
-import { formatIndianCurrency } from '../../lib/payrollCalculator';
+import { EmailJob, LeaveRequest, PayrollPeriod, PayrollRecord, StaffProfile } from '../../types';
+import { listEmailJobs, listLeaveRequests, listPayrollPeriods, listPayrollRecords, listStaff, reviewLeave } from '../../lib/api';
+import { formatIndianCurrency, formatKolkataDate } from '../../lib/payrollCalculator';
+import { subscribeToLeaveRequests } from '../../lib/notificationService';
 import { useAuth } from '../../lib/authContext';
 
 interface DashboardPageProps {
@@ -40,24 +41,36 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
   const [records, setRecords] = useState<PayrollRecord[]>([]);
   const [staffList, setStaffList] = useState<StaffProfile[]>([]);
   const [emailJobs, setEmailJobs] = useState<EmailJob[]>([]);
+  const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>([]);
+  const [leaveActionId, setLeaveActionId] = useState<string | null>(null);
+  const [leaveBanner, setLeaveBanner] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
 
   useEffect(() => {
     loadDashboardData(selectedPeriodId || undefined);
   }, [selectedPeriodId]);
 
+  useEffect(() => {
+    const unsubscribe = subscribeToLeaveRequests(() => {
+      void listLeaveRequests().then(setLeaveRequests).catch(() => {});
+    });
+    return () => unsubscribe();
+  }, []);
+
   async function loadDashboardData(requestedPeriodId?: string) {
     setLoading(true);
     try {
-      const [loadedPeriods, loadedStaff, loadedEmails] = await Promise.all([
+      const [loadedPeriods, loadedStaff, loadedEmails, loadedLeaves] = await Promise.all([
         listPayrollPeriods(),
         listStaff(),
         listEmailJobs(),
+        listLeaveRequests().catch(() => [] as LeaveRequest[]),
       ]);
 
       setPeriods(loadedPeriods);
       setStaffList(loadedStaff);
       setEmailJobs(loadedEmails);
+      setLeaveRequests(loadedLeaves);
 
       const targetPeriod =
         (requestedPeriodId && loadedPeriods.find((p) => p.id === requestedPeriodId)) ||
@@ -99,6 +112,30 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
     const dept = r.department || 'General';
     deptTotals[dept] = (deptTotals[dept] || 0) + (r.netSalary || 0);
   });
+
+  const isHr = role === 'HR';
+  const isCeo = role === 'SUPER_ADMIN';
+  const staffById = new Map(staffList.map((s) => [s.id, s]));
+  const openLeaves = leaveRequests.filter((r) => r.status === 'PENDING' || r.status === 'HR_APPROVED');
+
+  async function handleDashboardApproveLeave(request: LeaveRequest) {
+    setLeaveActionId(request.id);
+    setLeaveBanner(null);
+    try {
+      await reviewLeave(request.id, 'APPROVE');
+      setLeaveBanner(
+        isCeo
+          ? 'Leave final approved. Progress email sent to Staff, HR, and CEO.'
+          : 'Leave approved by HR and forwarded to CEO for final approval.'
+      );
+      const refreshed = await listLeaveRequests();
+      setLeaveRequests(refreshed);
+    } catch (err) {
+      setLeaveBanner(err instanceof Error ? err.message : 'Failed to approve leave request.');
+    } finally {
+      setLeaveActionId(null);
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -266,6 +303,91 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
           </div>
         </div>
       </div>
+
+      {/* Open Leave Requests Queue (HR Step 1 & CEO Step 2) */}
+      {openLeaves.length > 0 && (
+        <div className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                <Calendar className="w-4 h-4 text-indigo-600" />
+                <span>Leave Requests Queue ({openLeaves.length})</span>
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {isHr
+                  ? 'Step 1: Approve or review pending staff leave requests before they move to CEO.'
+                  : 'Step 2: Review HR-approved leave requests for final CEO approval.'}
+              </p>
+            </div>
+            <button
+              onClick={() => onNavigate('leaves')}
+              className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
+            >
+              Open Full Leave Queue &rarr;
+            </button>
+          </div>
+
+          {leaveBanner && (
+            <div className="p-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 text-xs text-emerald-800 dark:text-emerald-300">
+              {leaveBanner}
+            </div>
+          )}
+
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            {openLeaves.slice(0, 6).map((req) => {
+              const member = staffById.get(req.staffId);
+              const canApprove =
+                ((req.status === 'PENDING' && isHr) || (req.status === 'HR_APPROVED' && isCeo)) &&
+                !(staffProfile && req.staffId === staffProfile.id);
+
+              return (
+                <div key={req.id} className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                  <div>
+                    <div className="font-semibold text-slate-900 dark:text-slate-100">
+                      {member?.fullName || req.staffId}{' '}
+                      <span className="font-mono text-[11px] text-slate-400">({member?.employeeCode || '—'})</span>
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      <span className="font-semibold">{req.leaveType}</span> · {formatKolkataDate(req.startDate)} →{' '}
+                      {formatKolkataDate(req.endDate)} ({req.days}d) · {req.reason}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span
+                      className={`px-2 py-0.5 rounded text-[11px] font-medium ${
+                        req.status === 'PENDING'
+                          ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300'
+                          : 'bg-sky-50 text-sky-700 dark:bg-sky-950/40 dark:text-sky-300'
+                      }`}
+                    >
+                      {req.status === 'PENDING' ? 'Pending HR' : 'HR Approved (Pending CEO)'}
+                    </span>
+                    {canApprove && (
+                      <button
+                        onClick={() => handleDashboardApproveLeave(req)}
+                        disabled={leaveActionId === req.id}
+                        className="px-2.5 py-1 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded transition-colors disabled:opacity-50"
+                      >
+                        {leaveActionId === req.id
+                          ? 'Saving...'
+                          : isCeo
+                          ? 'Final Approve'
+                          : 'Approve (HR)'}
+                      </button>
+                    )}
+                    <button
+                      onClick={() => onNavigate('leaves')}
+                      className="px-2.5 py-1 text-xs font-medium text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 rounded"
+                    >
+                      Review
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Analytics & Department Breakdown Split */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

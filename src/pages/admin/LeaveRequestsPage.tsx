@@ -3,10 +3,10 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { CheckCircle, Clock, RefreshCw, Search, XCircle } from 'lucide-react';
+import { CheckCircle, Clock, RefreshCw, Search, Send, XCircle } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { LeaveRequest, PayrollRuleConfig, StaffProfile } from '../../types';
-import { getPayrollRules, listLeaveRequests, listStaff, reviewLeave } from '../../lib/api';
+import { getPayrollRules, listLeaveRequests, listStaff, resendPendingLeaveNotifications, reviewLeave } from '../../lib/api';
 import { useAuth } from '../../lib/authContext';
 import { subscribeToLeaveRequests } from '../../lib/notificationService';
 import { DEFAULT_PAYROLL_RULES, formatKolkataDate } from '../../lib/payrollCalculator';
@@ -44,6 +44,9 @@ export const LeaveRequestsPage: React.FC = () => {
   const [reviewNote, setReviewNote] = useState<string>('');
   const [reviewError, setReviewError] = useState<string | null>(null);
   const [reviewingSaving, setReviewingSaving] = useState<boolean>(false);
+  const [quickActionId, setQuickActionId] = useState<string | null>(null);
+  const [resending, setResending] = useState<boolean>(false);
+  const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   useEffect(() => {
     loadRequests();
@@ -118,6 +121,50 @@ export const LeaveRequestsPage: React.FC = () => {
     }
   }
 
+  async function handleQuickApprove(request: LeaveRequest) {
+    setQuickActionId(request.id);
+    setBanner(null);
+    try {
+      await reviewLeave(request.id, 'APPROVE');
+      setBanner({
+        type: 'success',
+        text: isCeo
+          ? 'Leave request final approved. Notification & email sent to Staff, HR, and CEO.'
+          : 'Leave request approved by HR and forwarded to CEO for final approval.',
+      });
+      await loadRequests();
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to approve leave request.',
+      });
+    } finally {
+      setQuickActionId(null);
+    }
+  }
+
+  async function handleResendAlerts() {
+    setResending(true);
+    setBanner(null);
+    try {
+      const count = await resendPendingLeaveNotifications();
+      setBanner({
+        type: 'success',
+        text:
+          count > 0
+            ? `Re-sent ${count} leave request alert(s) & email(s) to HR and CEO.`
+            : 'No open Pending or HR-Approved leave requests to resend.',
+      });
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to resend leave alerts.',
+      });
+    } finally {
+      setResending(false);
+    }
+  }
+
   const reviewBalance = reviewing
     ? summarizeLeaveBalance(
         requests.filter((request) => request.staffId === reviewing.staffId),
@@ -143,14 +190,36 @@ export const LeaveRequestsPage: React.FC = () => {
             Review CL, EL, and LWP applications. Pending and approved days count toward monthly balances.
           </p>
         </div>
-        <button
-          onClick={loadRequests}
-          className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50"
-        >
-          <RefreshCw className="w-3.5 h-3.5" />
-          <span>Refresh</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={handleResendAlerts}
+            disabled={resending}
+            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-900 rounded-lg hover:bg-indigo-100 disabled:opacity-50"
+          >
+            <Send className="w-3.5 h-3.5" />
+            <span>{resending ? 'Sending...' : 'Resend Alerts to HR & CEO'}</span>
+          </button>
+          <button
+            onClick={loadRequests}
+            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Refresh</span>
+          </button>
+        </div>
       </div>
+
+      {banner && (
+        <div
+          className={`p-3 rounded-xl border text-xs font-medium ${
+            banner.type === 'success'
+              ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900 text-emerald-800 dark:text-emerald-300'
+              : 'bg-red-50 dark:bg-red-950/30 border-red-200 dark:border-red-900 text-red-700 dark:text-red-300'
+          }`}
+        >
+          {banner.text}
+        </div>
+      )}
 
       <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
         <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
@@ -278,14 +347,36 @@ export const LeaveRequestsPage: React.FC = () => {
                         </span>
                       </td>
                       <td className="py-3 px-4 text-right">
-                        <button
-                          onClick={() => openReview(request)}
-                          className="px-2.5 py-1 text-xs font-medium text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 rounded transition-colors"
-                        >
-                          {(request.status === 'PENDING' && isHr) || (request.status === 'HR_APPROVED' && isCeo)
-                            ? 'Review'
-                            : 'View'}
-                        </button>
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          {((request.status === 'PENDING' && isHr) || (request.status === 'HR_APPROVED' && isCeo)) &&
+                            !(staffProfile && request.staffId === staffProfile.id) && (
+                              <>
+                                <button
+                                  onClick={() => handleQuickApprove(request)}
+                                  disabled={quickActionId === request.id}
+                                  className="px-2.5 py-1 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded transition-colors disabled:opacity-50"
+                                >
+                                  {quickActionId === request.id
+                                    ? 'Saving...'
+                                    : isCeo
+                                    ? 'Final Approve'
+                                    : 'Approve'}
+                                </button>
+                                <button
+                                  onClick={() => openReview(request)}
+                                  className="px-2.5 py-1 text-xs font-semibold text-red-600 bg-red-50 hover:bg-red-100 dark:bg-red-950/40 dark:hover:bg-red-950/60 border border-red-200 dark:border-red-900 rounded transition-colors"
+                                >
+                                  Reject
+                                </button>
+                              </>
+                            )}
+                          <button
+                            onClick={() => openReview(request)}
+                            className="px-2.5 py-1 text-xs font-medium text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 rounded transition-colors"
+                          >
+                            View
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );

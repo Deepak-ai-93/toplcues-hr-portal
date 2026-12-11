@@ -91,14 +91,27 @@ function buildEmailPresentation(
   switch (record.type) {
     case 'LEAVE_APPLIED':
       return {
-        subject: `Leave Request — ${record.title}`,
-        badge: 'Leave Request',
+        subject:
+          recipient.role === 'HR'
+            ? `Action Required: Leave Request — ${record.title}`
+            : recipient.role === 'SUPER_ADMIN'
+            ? `Leave Request Submitted (Pending HR) — ${record.title}`
+            : `Leave Request Submitted — Topclues Solutions`,
+        badge: recipient.role === 'HR' ? 'HR Review Needed' : 'Leave Submitted',
         badgeColor: '#1d4ed8',
         badgeBg: '#dbeafe',
-        heading: 'New Leave Request for Review',
-        intro: isManagement
-          ? `A leave request has been submitted and requires your review (${roleLabel} approval).`
-          : 'Your leave request has been submitted for review.',
+        heading:
+          recipient.role === 'HR'
+            ? 'New Leave Request for HR Approval'
+            : recipient.role === 'SUPER_ADMIN'
+            ? 'New Staff Leave Request (Pending HR Step 1)'
+            : 'Your Leave Request Has Been Submitted',
+        intro:
+          recipient.role === 'HR'
+            ? 'A staff member has applied for leave and it requires your review (Step 1: HR Approval).'
+            : recipient.role === 'SUPER_ADMIN'
+            ? 'A staff member has submitted a leave request. It is currently with HR for Step 1 review before coming to you for final approval.'
+            : 'Your leave request has been received and sent to HR for review. We will email you as it progresses.',
         ctaLabel: isManagement ? 'Review & Approve Leave' : 'View Leave Status',
         ctaPath: isManagement ? '/admin/leaves' : '/staff/leave',
         signOff: 'Topclues Solutions HR Desk',
@@ -109,19 +122,25 @@ function buildEmailPresentation(
         subject:
           recipient.role === 'SUPER_ADMIN'
             ? `Action Required: Leave Approved by HR — Final CEO Approval Needed`
-            : `Leave Update: Approved by HR`,
+            : recipient.role === 'HR'
+            ? `Leave Progress: Forwarded to CEO for Final Approval`
+            : `Leave Update: Approved by HR (Awaiting CEO)`,
         badge: 'HR Approved',
         badgeColor: '#0369a1',
         badgeBg: '#e0f2fe',
         heading:
           recipient.role === 'SUPER_ADMIN'
-            ? 'Leave Request Awaiting CEO Approval'
+            ? 'Leave Request Awaiting Final CEO Approval'
+            : recipient.role === 'HR'
+            ? 'Leave Approved by HR & Sent to CEO'
             : 'Your Leave Was Approved by HR',
         intro:
           recipient.role === 'SUPER_ADMIN'
-            ? 'HR has reviewed and approved this leave request. It is now awaiting your final approval.'
+            ? 'HR has reviewed and approved this leave request (Step 1). Please review for your final approval (Step 2).'
+            : recipient.role === 'HR'
+            ? 'This leave request has been approved by HR and forwarded to the CEO for final approval.'
             : 'HR has approved your leave request. It has been forwarded to the CEO for final confirmation.',
-        ctaLabel: recipient.role === 'SUPER_ADMIN' ? 'Approve / Review Request' : 'Track Leave Status',
+        ctaLabel: recipient.role === 'SUPER_ADMIN' ? 'Final Approve / Reject' : 'Track Leave Status',
         ctaPath: isManagement ? '/admin/leaves' : '/staff/leave',
         signOff: 'Topclues Solutions HR Desk',
       };
@@ -129,12 +148,21 @@ function buildEmailPresentation(
     case 'LEAVE_CEO_APPROVED':
     case 'LEAVE_APPROVED':
       return {
-        subject: `Leave Approved — Topclues Solutions`,
-        badge: 'Approved',
+        subject:
+          recipient.role === 'STAFF'
+            ? `Leave Approved — Topclues Solutions`
+            : `Leave Final Approved by CEO — Topclues Solutions`,
+        badge: 'Final Approved',
         badgeColor: '#047857',
         badgeBg: '#d1fae5',
-        heading: 'Your Leave Request Has Been Approved',
-        intro: 'Good news — your leave request has been approved. Please ensure a smooth handover before your time off.',
+        heading:
+          recipient.role === 'STAFF'
+            ? 'Your Leave Request Has Been Approved'
+            : 'Leave Request Final Approved',
+        intro:
+          recipient.role === 'STAFF'
+            ? 'Good news — your leave request has received final approval from the CEO. Please ensure a smooth handover before your time off.'
+            : 'This leave request has received final CEO approval and the staff member has been notified.',
         ctaLabel: 'View Leave Calendar',
         ctaPath: isManagement ? '/admin/leaves' : '/staff/leave',
         signOff: 'Topclues Solutions HR & Leadership',
