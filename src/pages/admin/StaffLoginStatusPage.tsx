@@ -342,6 +342,105 @@ export const StaffLoginStatusPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Side-by-Side Proper Lists: Logged In vs Not Logged In */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {/* Logged In List */}
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-emerald-200/80 dark:border-emerald-800/50 shadow-xs overflow-hidden">
+          <div className="px-4 py-3 border-b border-emerald-100 dark:border-emerald-900/40 bg-emerald-50/60 dark:bg-emerald-950/20 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <UserCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+              <h2 className="text-xs font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
+                Logged In Employees
+              </h2>
+            </div>
+            <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-emerald-600 text-white tabular-nums">
+              {activeLoggedInRows.length}
+            </span>
+          </div>
+          <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+            {loading ? (
+              <div className="p-4 text-xs text-slate-500 text-center">Loading...</div>
+            ) : activeLoggedInRows.length === 0 ? (
+              <div className="p-4 text-xs text-slate-500 text-center">No active staff have logged in yet.</div>
+            ) : (
+              [...activeLoggedInRows]
+                .sort((a, b) => b.lastLoginMs - a.lastLoginMs)
+                .map(({ staff, profile }, idx) => (
+                  <div key={staff.id} className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="w-5 text-[11px] font-mono text-slate-400 tabular-nums shrink-0">
+                        {idx + 1}.
+                      </span>
+                      <div className="min-w-0">
+                        <div className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+                          {staff.fullName}
+                        </div>
+                        <div className="text-[11px] text-slate-500 truncate">
+                          <span className="font-mono">{staff.employeeCode}</span>
+                          {staff.department ? ` · ${staff.department}` : ''}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                        {formatRelativeTime(profile?.lastLoginAt)}
+                      </span>
+                    </div>
+                  </div>
+                ))
+            )}
+          </div>
+        </div>
+
+        {/* Not Logged In List */}
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-amber-200/80 dark:border-amber-800/50 shadow-xs overflow-hidden">
+          <div className="px-4 py-3 border-b border-amber-100 dark:border-amber-900/40 bg-amber-50/60 dark:bg-amber-950/20 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <UserX className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+              <h2 className="text-xs font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300">
+                Not Logged In Employees
+              </h2>
+            </div>
+            <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-amber-600 text-white tabular-nums">
+              {activeNotLoggedInRows.length}
+            </span>
+          </div>
+          <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+            {loading ? (
+              <div className="p-4 text-xs text-slate-500 text-center">Loading...</div>
+            ) : activeNotLoggedInRows.length === 0 ? (
+              <div className="p-4 text-xs text-emerald-600 dark:text-emerald-400 text-center font-medium">
+                All active staff have logged in!
+              </div>
+            ) : (
+              [...activeNotLoggedInRows]
+                .sort((a, b) => (a.staff.fullName || '').localeCompare(b.staff.fullName || ''))
+                .map(({ staff }, idx) => (
+                  <div key={staff.id} className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="w-5 text-[11px] font-mono text-slate-400 tabular-nums shrink-0">
+                        {idx + 1}.
+                      </span>
+                      <div className="min-w-0">
+                        <div className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+                          {staff.fullName}
+                        </div>
+                        <div className="text-[11px] text-slate-500 truncate">
+                          <span className="font-mono">{staff.employeeCode}</span>
+                          {staff.department ? ` · ${staff.department}` : ''}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0 font-mono text-[11px] text-slate-500 truncate max-w-[170px]">
+                      {staff.googleEmail}
+                    </div>
+                  </div>
+                ))
+            )}
+          </div>
+        </div>
+      </div>
+
       {/* Filters & Search */}
       <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-3">
         <div className="flex flex-wrap items-center gap-2">
