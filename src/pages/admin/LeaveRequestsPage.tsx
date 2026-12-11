@@ -36,7 +36,7 @@ export const LeaveRequestsPage: React.FC = () => {
   const [staffList, setStaffList] = useState<StaffProfile[]>([]);
   const [rules, setRules] = useState<PayrollRuleConfig>(DEFAULT_PAYROLL_RULES);
   const [loading, setLoading] = useState<boolean>(true);
-  const [statusFilter, setStatusFilter] = useState<string>(isCeo ? 'HR_APPROVED' : 'PENDING');
+  const [statusFilter, setStatusFilter] = useState<string>('PENDING');
   const [typeFilter, setTypeFilter] = useState<string>('ALL');
   const [monthFilter, setMonthFilter] = useState<string>('ALL');
   const [searchTerm, setSearchTerm] = useState<string>('');
