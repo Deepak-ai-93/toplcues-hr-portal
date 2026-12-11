@@ -17,6 +17,7 @@ import {
   HelpCircle,
   History,
   LayoutDashboard,
+  LogIn,
   Mail,
   IndianRupee,
   ScrollText,
@@ -34,6 +35,7 @@ import { useAuth } from '../../lib/authContext';
 export type ActiveTab =
   | 'dashboard'
   | 'staff'
+  | 'staff-login-status'
   | 'payroll'
   | 'salary-slips'
   | 'email-history'
@@ -75,9 +77,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, isOpe
   const { role } = useAuth();
   const isManagement = role === 'SUPER_ADMIN' || role === 'HR';
 
-  const managementNavItems: { tab: ActiveTab; label: string; icon: React.ComponentType<{ className?: string }>; adminOnly?: boolean }[] = [
+  const managementNavItems: { tab: ActiveTab; label: string; icon: React.ComponentType<{ className?: string }>; adminOnly?: boolean; isTemp?: boolean }[] = [
     { tab: 'dashboard', label: 'Executive Dashboard', icon: LayoutDashboard },
     { tab: 'staff', label: 'Staff Directory', icon: Users },
+    { tab: 'staff-login-status', label: 'Staff Login Status', icon: LogIn, isTemp: true },
     { tab: 'payroll', label: 'Payroll & Attendance', icon: Calculator },
     { tab: 'leave-requests', label: 'Leave Requests', icon: CalendarDays },
     { tab: 'leave-calendar', label: 'Team Leave Calendar', icon: Calendar },
@@ -160,6 +163,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, isOpe
                     >
                       <Icon className="w-4 h-4 shrink-0" />
                       <span className="truncate">{item.label}</span>
+                      {item.isTemp && (
+                        <span className="ml-auto text-[10px] px-1.5 py-0.2 rounded bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 font-mono font-semibold">
+                          Temp
+                        </span>
+                      )}
                       {item.adminOnly && (
                         <span className="ml-auto text-[10px] px-1.5 py-0.2 rounded bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400 font-mono">
                           Admin

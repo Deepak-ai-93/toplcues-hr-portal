@@ -29,6 +29,7 @@ import { RolesPermissionsPage } from './pages/admin/RolesPermissionsPage';
 import { SalaryRevisionsPage } from './pages/admin/SalaryRevisionsPage';
 import { SalarySlipsPage } from './pages/admin/SalarySlipsPage';
 import { StaffListPage } from './pages/admin/StaffListPage';
+import { StaffLoginStatusPage } from './pages/admin/StaffLoginStatusPage';
 import { TermsPage } from './pages/admin/TermsPage';
 import { LandingPage } from './pages/LandingPage';
 import { StaffNotificationsPage } from './pages/staff/NotificationsPage';
@@ -159,6 +160,8 @@ const AppContent: React.FC = () => {
         return <DashboardPage onNavigate={(tab) => setCurrentTab(tab)} />;
       case 'staff':
         return <StaffListPage />;
+      case 'staff-login-status':
+        return <StaffLoginStatusPage />;
       case 'payroll':
         return <PayrollEntryPage />;
       case 'leave-requests':

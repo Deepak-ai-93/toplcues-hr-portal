@@ -147,6 +147,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
           >
             View Slips
           </button>
+          <button
+            onClick={() => onNavigate('staff-login-status')}
+            className="px-3.5 py-1.5 text-xs font-semibold text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 rounded-lg hover:bg-amber-100 dark:hover:bg-amber-950/60 transition-colors whitespace-nowrap"
+          >
+            Staff Login Status (Temp)
+          </button>
         </div>
       </div>
 

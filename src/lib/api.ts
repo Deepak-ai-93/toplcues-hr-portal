@@ -835,11 +835,9 @@ export async function getMyRole(): Promise<UserProfile['role'] | null> {
   return (data as UserProfile['role']) ?? null;
 }
 
-export async function getProfile(uid: string): Promise<UserProfile | null> {
-  const row = await fetchById<Record<string, unknown>>('profiles', uid);
-  if (!row) return null;
+function mapProfileRow(row: Record<string, unknown>, fallbackUid = ''): UserProfile {
   return {
-    uid: String(row.id ?? uid),
+    uid: String(row.id ?? fallbackUid),
     email: String(row.email ?? ''),
     displayName: String(row.displayName ?? ''),
     photoURL: (row.photoURL as string | undefined) ?? undefined,
@@ -849,6 +847,20 @@ export async function getProfile(uid: string): Promise<UserProfile | null> {
     createdAt: String(row.createdAt ?? ''),
     lastLoginAt: String(row.lastLoginAt ?? ''),
   };
+}
+
+export async function getProfile(uid: string): Promise<UserProfile | null> {
+  const row = await fetchById<Record<string, unknown>>('profiles', uid);
+  if (!row) return null;
+  return mapProfileRow(row, uid);
+}
+
+export async function listProfiles(): Promise<UserProfile[]> {
+  const rows = await fetchAll<Record<string, unknown>>('profiles', {
+    column: 'last_login_at',
+    ascending: false,
+  });
+  return rows.map((row) => mapProfileRow(row));
 }
 
 export async function upsertProfile(profile: UserProfile): Promise<void> {
