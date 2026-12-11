@@ -352,6 +352,12 @@ export const LeaveRequestsPage: React.FC = () => {
                             !(staffProfile && request.staffId === staffProfile.id) && (
                               <>
                                 <button
+                                  onClick={() => openReview(request)}
+                                  className="px-2.5 py-1 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-900 rounded transition-colors"
+                                >
+                                  Review
+                                </button>
+                                <button
                                   onClick={() => handleQuickApprove(request)}
                                   disabled={quickActionId === request.id}
                                   className="px-2.5 py-1 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded transition-colors disabled:opacity-50"
@@ -366,16 +372,19 @@ export const LeaveRequestsPage: React.FC = () => {
                                   onClick={() => openReview(request)}
                                   className="px-2.5 py-1 text-xs font-semibold text-red-600 bg-red-50 hover:bg-red-100 dark:bg-red-950/40 dark:hover:bg-red-950/60 border border-red-200 dark:border-red-900 rounded transition-colors"
                                 >
-                                  Reject
+                                  Not Approve
                                 </button>
                               </>
                             )}
-                          <button
-                            onClick={() => openReview(request)}
-                            className="px-2.5 py-1 text-xs font-medium text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 rounded transition-colors"
-                          >
-                            View
-                          </button>
+                          {!(((request.status === 'PENDING' && isHr) || (request.status === 'HR_APPROVED' && isCeo)) &&
+                            !(staffProfile && request.staffId === staffProfile.id)) && (
+                            <button
+                              onClick={() => openReview(request)}
+                              className="px-2.5 py-1 text-xs font-medium text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 rounded transition-colors"
+                            >
+                              View
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -468,7 +477,7 @@ export const LeaveRequestsPage: React.FC = () => {
                   value={reviewNote}
                   disabled={!canActorReview}
                   onChange={(e) => setReviewNote(e.target.value)}
-                  placeholder="Required when rejecting"
+                  placeholder="Reason required when not approving"
                   className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 disabled:opacity-75"
                 />
                 {reviewing.reviewNote && !canActorReview && (
@@ -492,7 +501,7 @@ export const LeaveRequestsPage: React.FC = () => {
                     className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-red-600 bg-red-50 border border-red-200 rounded-lg hover:bg-red-100 disabled:opacity-50"
                   >
                     <XCircle className="w-3.5 h-3.5" />
-                    <span>Reject</span>
+                    <span>Not Approve</span>
                   </button>
                   <button
                     onClick={() => handleDecision('APPROVE')}
