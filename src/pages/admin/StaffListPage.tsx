@@ -60,6 +60,7 @@ import { formatTime12h, ShiftTimePicker } from '../../components/staff/ShiftTime
 export const StaffListPage: React.FC = () => {
   const { userProfile, role } = useAuth();
   const isSuperAdmin = role === 'SUPER_ADMIN';
+  const isManagement = role === 'SUPER_ADMIN' || role === 'HR';
 
   const [staffList, setStaffList] = useState<StaffProfile[]>([]);
   const [bankRequests, setBankRequests] = useState<BankChangeRequest[]>([]);
@@ -478,7 +479,7 @@ export const StaffListPage: React.FC = () => {
 
   async function handleSaveBankDetails(e: React.FormEvent) {
     e.preventDefault();
-    if (!selectedStaff || !isSuperAdmin) return;
+    if (!selectedStaff || !isManagement) return;
 
     const bankName = bankEditForm.bankName.trim();
     const holderName = bankEditForm.accountHolderName.trim();
@@ -553,7 +554,7 @@ export const StaffListPage: React.FC = () => {
   }
 
   async function handleDeleteBankDetails() {
-    if (!selectedStaff || !isSuperAdmin) return;
+    if (!selectedStaff || !isManagement) return;
     if (
       !window.confirm(
         `Delete all bank details for ${selectedStaff.fullName} (${selectedStaff.employeeCode})?`
@@ -869,7 +870,7 @@ export const StaffListPage: React.FC = () => {
                 <th className="py-3 px-4 font-semibold">Department & Role</th>
                 <th className="py-3 px-4 font-semibold">Google Email</th>
                 <th className="py-3 px-4 font-semibold text-right">Monthly Salary</th>
-                <th className="py-3 px-4 font-semibold">Bank Status</th>
+                <th className="py-3 px-4 font-semibold">Bank Details</th>
                 <th className="py-3 px-4 font-semibold">Status</th>
                 {directoryView === 'old' && (
                   <>
@@ -929,20 +930,38 @@ export const StaffListPage: React.FC = () => {
                     </td>
 
                     <td className="py-3 px-4">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-[11px] font-mono text-slate-600 dark:text-slate-400">
-                          {staff.accountNumberMasked || 'Pending'}
-                        </span>
-                        {staff.bankVerificationStatus === 'Verified' ? (
-                          <span className="text-[10px] text-emerald-600 bg-emerald-50 dark:bg-emerald-950/40 px-1.5 py-0.2 rounded font-medium">
-                            Verified
-                          </span>
-                        ) : (
-                          <span className="text-[10px] text-amber-600 bg-amber-50 dark:bg-amber-950/40 px-1.5 py-0.2 rounded font-medium">
-                            {staff.bankVerificationStatus || 'Pending'}
-                          </span>
-                        )}
-                      </div>
+                      {isManagement ? (
+                        <div className="space-y-0.5 min-w-[165px]">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-medium text-slate-800 dark:text-slate-200">
+                              {staff.bankName || 'Not configured'}
+                            </span>
+                            {staff.bankVerificationStatus === 'Verified' ? (
+                              <span className="text-[10px] text-emerald-600 bg-emerald-50 dark:bg-emerald-950/40 px-1.5 py-0.2 rounded font-medium">
+                                Verified
+                              </span>
+                            ) : (
+                              <span className="text-[10px] text-amber-600 bg-amber-50 dark:bg-amber-950/40 px-1.5 py-0.2 rounded font-medium">
+                                {staff.bankVerificationStatus || 'Pending'}
+                              </span>
+                            )}
+                          </div>
+                          {(staff.accountNumberMasked || staff.ifsc) && (
+                            <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                              {staff.accountNumberMasked || '—'}
+                              {staff.ifsc ? ` · ${staff.ifsc}` : ''}
+                            </div>
+                          )}
+                          {staff.accountHolderName && (
+                            <div className="text-[11px] text-slate-400 truncate max-w-[190px]">
+                              {staff.accountHolderName}
+                              {staff.accountType ? ` (${staff.accountType})` : ''}
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-[11px] text-slate-400">Restricted</span>
+                      )}
                     </td>
 
                     <td className="py-3 px-4">
@@ -1449,7 +1468,7 @@ export const StaffListPage: React.FC = () => {
                         Decrypted for Session (Logged)
                       </span>
                     )}
-                    {isSuperAdmin && (
+                    {isManagement && (
                       <>
                         <button
                           onClick={() => openBankEditModal(selectedStaff)}
@@ -1904,8 +1923,8 @@ export const StaffListPage: React.FC = () => {
         </div>
       )}
 
-      {/* EDIT / MODIFY BANK DETAILS MODAL (SUPER ADMIN) */}
-      {isBankEditModalOpen && selectedStaff && isSuperAdmin && (
+      {/* EDIT / MODIFY BANK DETAILS MODAL (SUPER ADMIN & HR) */}
+      {isBankEditModalOpen && selectedStaff && isManagement && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white dark:bg-slate-900 w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-800 shadow-xl p-6 space-y-4">
             <div className="flex items-center justify-between">
