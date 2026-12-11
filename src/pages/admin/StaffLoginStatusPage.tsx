@@ -56,7 +56,7 @@ export const StaffLoginStatusPage: React.FC = () => {
   const [profiles, setProfiles] = useState<UserProfile[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
-  const [filterTab, setFilterTab] = useState<LoginFilterTab>('ALL_ACTIVE');
+  const [filterTab, setFilterTab] = useState<LoginFilterTab>('ALL');
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [departmentFilter, setDepartmentFilter] = useState<string>('ALL');
 
@@ -388,6 +388,9 @@ export const StaffLoginStatusPage: React.FC = () => {
                           <span className="font-mono">{staff.employeeCode}</span>
                           {staff.department ? ` · ${staff.department}` : ''}
                         </div>
+                        <div className="text-[11px] font-mono text-slate-400 truncate">
+                          {staff.googleEmail}
+                        </div>
                       </div>
                     </div>
                     <div className="text-right shrink-0">
@@ -467,11 +470,11 @@ export const StaffLoginStatusPage: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2">
           {(
             [
+              { id: 'ALL', label: `All Staff (${rows.length})` },
               { id: 'ALL_ACTIVE', label: `All Active (${activeRows.length})` },
               { id: 'NOT_LOGGED_IN', label: `Not Logged In (${allNotLoggedInRows.length})` },
               { id: 'LOGGED_IN', label: `Logged In (${activeLoggedInRows.length})` },
               { id: 'INACTIVE', label: `Inactive / Left (${inactiveRows.length})` },
-              { id: 'ALL', label: `All Staff (${rows.length})` },
             ] as { id: LoginFilterTab; label: string }[]
           ).map((tab) => {
             const active = filterTab === tab.id;
