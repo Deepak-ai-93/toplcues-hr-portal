@@ -1030,6 +1030,24 @@ export async function createNotification(input: {
   });
 }
 
+export async function notifyAllActiveUsers(input: {
+  type: NotificationType;
+  entityType: NotificationEntityType;
+  entityId: string;
+  title: string;
+  message: string;
+  includeActor?: boolean;
+}): Promise<number> {
+  return callRpc<number>('notify_all_active_users', {
+    p_type: input.type,
+    p_entity_type: input.entityType,
+    p_entity_id: input.entityId,
+    p_title: input.title,
+    p_message: input.message,
+    p_include_actor: input.includeActor ?? true,
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Staff Points
 // ---------------------------------------------------------------------------
@@ -1281,6 +1299,51 @@ export async function sendSalarySlipEmail(input: {
   const now = new Date().toISOString();
   const id = `EMAIL-${input.periodId}-${input.record.staffId}-v${input.record.slipVersion}-${Date.now()}`;
   const subject = `${input.companyName} — Salary Slip for ${input.periodLabel}`;
+  const portalUrl = typeof window !== 'undefined' ? window.location.origin : 'https://portal.topclues.in';
+
+  const html = `
+    <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#1e293b;max-width:600px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:10px;background:#ffffff;">
+      <h2 style="color:#0f172a;margin-top:0;">${input.companyName}</h2>
+      <p>Dear <strong>${input.record.fullName}</strong>,</p>
+      <p>Your official salary slip for <strong>${input.periodLabel}</strong> is now available on the HR Portal.</p>
+      <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:16px;margin:18px 0;">
+        <table style="width:100%;border-collapse:collapse;font-size:14px;">
+          <tr><td style="padding:5px 0;color:#64748b;">Employee Code:</td><td style="padding:5px 0;font-weight:600;text-align:right;">${input.record.employeeCode}</td></tr>
+          <tr><td style="padding:5px 0;color:#64748b;">Designation:</td><td style="padding:5px 0;font-weight:600;text-align:right;">${input.record.designation || '-'}</td></tr>
+          <tr><td style="padding:5px 0;color:#64748b;">Pay Period:</td><td style="padding:5px 0;font-weight:600;text-align:right;">${input.periodLabel}</td></tr>
+          <tr><td style="padding:5px 0;color:#64748b;">Net Payable:</td><td style="padding:5px 0;font-weight:700;text-align:right;">₹${Number(input.record.netSalary || 0).toLocaleString('en-IN')}</td></tr>
+        </table>
+      </div>
+      <p style="text-align:center;margin:26px 0;">
+        <a href="${portalUrl}" style="background:#0f172a;color:#ffffff;padding:12px 24px;text-decoration:none;border-radius:8px;font-weight:600;display:inline-block;">
+          View Salary Slip in Portal
+        </a>
+      </p>
+      <p style="font-size:12px;color:#64748b;margin-bottom:0;">Warm regards,<br/><strong>${input.companyName} Payroll Team</strong></p>
+    </div>
+  `.trim();
+
+  let status: EmailJob['status'] = 'Sent';
+  let providerMessageId: string | undefined;
+  let errorMessage: string | undefined;
+
+  const { data: fnData, error: fnError } = await supabase.functions.invoke('send-notification-email', {
+    body: {
+      mode: 'direct',
+      to: input.recipientEmail,
+      subject,
+      html,
+      text: `Dear ${input.record.fullName}, your salary slip for ${input.periodLabel} is available. Open ${portalUrl}`,
+    },
+  });
+
+  if (fnError) {
+    status = 'Failed';
+    errorMessage = fnError.message || 'Failed to send via Brevo SMTP';
+  } else {
+    providerMessageId = (fnData as { messageId?: string } | null)?.messageId;
+  }
+
   const job: EmailJob = {
     id,
     idempotencyKey: `${input.periodId}:${input.record.staffId}:v${input.record.slipVersion}`,
@@ -1290,14 +1353,21 @@ export async function sendSalarySlipEmail(input: {
     recipientEmail: input.recipientEmail,
     recipientName: input.record.fullName,
     subject,
-    status: 'Sent',
+    status,
     attempts: 1,
     lastAttemptAt: now,
-    sentAt: now,
+    sentAt: status === 'Sent' ? now : undefined,
+    providerMessageId,
+    errorMessage,
     createdAt: now,
   };
   await saveEmailJob(job);
-  await updatePayrollRecord(input.periodId, input.record.staffId, { emailStatus: 'Sent' });
+  await updatePayrollRecord(input.periodId, input.record.staffId, {
+    emailStatus: status === 'Sent' ? 'Sent' : 'Failed',
+  });
+  if (status === 'Failed') {
+    throw new Error(errorMessage || 'Failed to send salary slip email');
+  }
   return job;
 }
 

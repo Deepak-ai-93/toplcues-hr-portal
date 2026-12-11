@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { TermsVersion } from '../../types';
-import { listTerms, saveTerm, updateTerm } from '../../lib/api';
+import { listTerms, notifyAllActiveUsers, saveTerm, updateTerm } from '../../lib/api';
 import { logAuditEvent } from '../../lib/auditLogger';
 import { formatKolkataDate, formatKolkataDateTime } from '../../lib/payrollCalculator';
 import { INITIAL_TERMS_V1 } from '../../lib/seedData';
@@ -132,6 +132,20 @@ export const TermsPage: React.FC = () => {
         },
       });
 
+      if (publishImmediately) {
+        try {
+          await notifyAllActiveUsers({
+            type: 'TERMS_PUBLISHED',
+            entityType: 'TERMS',
+            entityId: versionId,
+            title: `Company Rules & Terms Updated (v${newVersion.versionNumber})`,
+            message: `"${newVersion.title}" (effective ${newVersion.effectiveDate}) has been published. Please review and accept the updated rules in the portal.`,
+          });
+        } catch (notifyErr) {
+          console.warn('Failed to broadcast terms notification:', notifyErr);
+        }
+      }
+
       setIsEditing(false);
       await loadTerms();
       setSelectedVersion(newVersion);
@@ -171,6 +185,18 @@ export const TermsPage: React.FC = () => {
         entityId: version.id,
         details: { versionNumber: version.versionNumber },
       });
+
+      try {
+        await notifyAllActiveUsers({
+          type: 'TERMS_PUBLISHED',
+          entityType: 'TERMS',
+          entityId: version.id,
+          title: `Company Rules & Terms Updated (v${version.versionNumber})`,
+          message: `"${version.title}" (effective ${version.effectiveDate}) has been published. Please review and accept the updated rules in the portal.`,
+        });
+      } catch (notifyErr) {
+        console.warn('Failed to broadcast terms notification:', notifyErr);
+      }
 
       await loadTerms();
     } catch (err) {

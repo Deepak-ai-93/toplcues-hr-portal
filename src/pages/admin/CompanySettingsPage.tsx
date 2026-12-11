@@ -29,6 +29,7 @@ import {
   getPayrollRules,
   insertPayrollRateHistory,
   listPayrollRateHistory,
+  notifyAllActiveUsers,
   recalculateOpenPayrollPeriods,
   saveCompanySettings,
   savePayrollRules,
@@ -226,6 +227,22 @@ export const CompanySettingsPage: React.FC = () => {
           recalculatedOpenPeriods: recalculatedCount,
         },
       });
+
+      try {
+        const diffSummary =
+          ruleDiffs.length > 0
+            ? `${ruleDiffs.length} payroll rule(s) updated: ${ruleDiffs.map((d) => `${d.settingKey} (${d.previousValue} -> ${d.newValue})`).join(', ')}.`
+            : 'Company settings & HR configuration have been updated.';
+        await notifyAllActiveUsers({
+          type: 'RULES_UPDATED',
+          entityType: 'SETTINGS',
+          entityId: 'main',
+          title: ruleDiffs.length > 0 ? 'Payroll & HR Rules Updated' : 'Company Settings Updated',
+          message: diffSummary,
+        });
+      } catch (notifyErr) {
+        console.warn('Failed to broadcast settings/rules notification:', notifyErr);
+      }
 
       setStatusBanner({
         type: 'success',

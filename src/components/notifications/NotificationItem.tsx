@@ -40,6 +40,8 @@ function getNotificationIcon(type: Notification['type']) {
     case 'SALARY_REVISION_CREATED':
       return <TrendingUp className="w-4 h-4 text-violet-600 dark:text-violet-400" />;
     case 'OFFER_LETTER_UPLOADED':
+    case 'TERMS_PUBLISHED':
+    case 'RULES_UPDATED':
       return <FileText className="w-4 h-4 text-sky-600 dark:text-sky-400" />;
     default:
       return <Bell className="w-4 h-4 text-slate-600 dark:text-slate-400" />;

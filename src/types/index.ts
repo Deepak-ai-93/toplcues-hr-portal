@@ -441,9 +441,11 @@ export type NotificationType =
   | 'EXPENSE_REJECTED'
   | 'BANK_CHANGE_SUBMITTED'
   | 'BANK_CHANGE_APPROVED'
-  | 'BANK_CHANGE_REJECTED';
+  | 'BANK_CHANGE_REJECTED'
+  | 'TERMS_PUBLISHED'
+  | 'RULES_UPDATED';
 
-export type NotificationEntityType = 'LEAVE' | 'RESIGNATION' | 'PAYROLL' | 'STAFF' | 'SETTINGS' | 'POINTS' | 'EXPENSE';
+export type NotificationEntityType = 'LEAVE' | 'RESIGNATION' | 'PAYROLL' | 'STAFF' | 'SETTINGS' | 'POINTS' | 'EXPENSE' | 'TERMS';
 
 export interface Notification {
   id: string;
