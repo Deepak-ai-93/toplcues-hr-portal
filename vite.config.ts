@@ -13,7 +13,7 @@ export default defineConfig(() => {
         strategies: 'injectManifest',
         srcDir: 'src',
         filename: 'sw.ts',
-        registerType: 'prompt',
+        registerType: 'autoUpdate',
         includeAssets: ['favicon-64.png', 'apple-touch-icon.png', 'TCS@Logo-03.png', 'icons/*.png'],
         manifest: {
           name: 'Topclues Solutions – HR & Payroll Portal',

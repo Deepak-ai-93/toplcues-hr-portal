@@ -1,7 +1,7 @@
 import { clientsClaim } from 'workbox-core';
-import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute } from 'workbox-precaching';
+import { cleanupOutdatedCaches, matchPrecache, precacheAndRoute } from 'workbox-precaching';
 import { NavigationRoute, registerRoute } from 'workbox-routing';
-import { NetworkOnly } from 'workbox-strategies';
+import { NetworkFirst, NetworkOnly } from 'workbox-strategies';
 
 interface SwPushEvent extends Event {
   data?: {
@@ -30,12 +30,17 @@ interface SwGlobalScope {
   };
   addEventListener: {
     (type: 'message', listener: (event: SwExtendableMessageEvent) => void): void;
+    (type: 'install', listener: () => void): void;
     (type: 'push', listener: (event: SwPushEvent) => void): void;
     (type: 'notificationclick', listener: (event: SwNotificationEvent) => void): void;
   };
 }
 
 declare const self: SwGlobalScope;
+
+self.addEventListener('install', () => {
+  void self.skipWaiting();
+});
 
 self.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'SKIP_WAITING') {
@@ -53,8 +58,25 @@ registerRoute(
   new NetworkOnly()
 );
 
-// SPA fallback for navigation requests
-registerRoute(new NavigationRoute(createHandlerBoundToURL('/index.html')));
+// SPA navigation: prefer fresh network HTML so chunk hashes never go stale; fall back to precached index.html offline
+const navigationNetworkFirst = new NetworkFirst({
+  cacheName: 'pages-navigation',
+  networkTimeoutSeconds: 4,
+});
+
+registerRoute(
+  new NavigationRoute(async (params) => {
+    try {
+      const response = await navigationNetworkFirst.handle(params);
+      if (response) return response;
+    } catch {
+      // Fall through to precached index.html
+    }
+    const cached = await matchPrecache('/index.html');
+    if (cached) return cached;
+    return fetch('/index.html');
+  })
+);
 
 // Background Web Push handler
 self.addEventListener('push', (event) => {

@@ -19,7 +19,7 @@ import { listProfiles, listStaff } from '../../lib/api';
 import { formatKolkataDateTime } from '../../lib/payrollCalculator';
 import type { StaffProfile, UserProfile } from '../../types';
 
-type LoginFilterTab = 'ALL_ACTIVE' | 'LOGGED_IN' | 'NOT_LOGGED_IN' | 'INACTIVE';
+type LoginFilterTab = 'ALL' | 'ALL_ACTIVE' | 'LOGGED_IN' | 'NOT_LOGGED_IN' | 'INACTIVE';
 
 interface StaffLoginRow {
   staff: StaffProfile;
@@ -97,9 +97,11 @@ export const StaffLoginStatusPage: React.FC = () => {
 
     return staffList.map((staff) => {
       const normalizedStaffEmail = (staff.googleEmail || '').trim().toLowerCase();
+      const normalizedPersonalEmail = (staff.personalEmail || '').trim().toLowerCase();
       const matchedProfile =
         byStaffId.get(staff.id) ??
         (normalizedStaffEmail ? byEmail.get(normalizedStaffEmail) : undefined) ??
+        (normalizedPersonalEmail ? byEmail.get(normalizedPersonalEmail) : undefined) ??
         null;
       const lastLoginMs = matchedProfile?.lastLoginAt
         ? new Date(matchedProfile.lastLoginAt).getTime()
@@ -130,6 +132,10 @@ export const StaffLoginStatusPage: React.FC = () => {
     () => activeRows.filter((r) => !r.hasLoggedIn),
     [activeRows]
   );
+  const allNotLoggedInRows = useMemo(
+    () => rows.filter((r) => !r.hasLoggedIn),
+    [rows]
+  );
   const recent7DaysCount = useMemo(() => {
     const cutoff = Date.now() - SEVEN_DAYS_MS;
     return activeLoggedInRows.filter((r) => r.lastLoginMs >= cutoff).length;
@@ -149,12 +155,14 @@ export const StaffLoginStatusPage: React.FC = () => {
 
   const filteredRows = useMemo(() => {
     const base =
-      filterTab === 'ALL_ACTIVE'
+      filterTab === 'ALL'
+        ? rows
+        : filterTab === 'ALL_ACTIVE'
         ? activeRows
         : filterTab === 'LOGGED_IN'
         ? activeLoggedInRows
         : filterTab === 'NOT_LOGGED_IN'
-        ? activeNotLoggedInRows
+        ? allNotLoggedInRows
         : inactiveRows;
 
     const query = searchTerm.trim().toLowerCase();
@@ -184,9 +192,10 @@ export const StaffLoginStatusPage: React.FC = () => {
       });
   }, [
     filterTab,
+    rows,
     activeRows,
     activeLoggedInRows,
-    activeNotLoggedInRows,
+    allNotLoggedInRows,
     inactiveRows,
     departmentFilter,
     searchTerm,
@@ -402,19 +411,24 @@ export const StaffLoginStatusPage: React.FC = () => {
               </h2>
             </div>
             <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-amber-600 text-white tabular-nums">
-              {activeNotLoggedInRows.length}
+              {allNotLoggedInRows.length}
             </span>
           </div>
           <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
             {loading ? (
               <div className="p-4 text-xs text-slate-500 text-center">Loading...</div>
-            ) : activeNotLoggedInRows.length === 0 ? (
+            ) : allNotLoggedInRows.length === 0 ? (
               <div className="p-4 text-xs text-emerald-600 dark:text-emerald-400 text-center font-medium">
-                All active staff have logged in!
+                All staff have logged in!
               </div>
             ) : (
-              [...activeNotLoggedInRows]
-                .sort((a, b) => (a.staff.fullName || '').localeCompare(b.staff.fullName || ''))
+              [...allNotLoggedInRows]
+                .sort((a, b) => {
+                  if ((a.staff.status === 'Active') !== (b.staff.status === 'Active')) {
+                    return a.staff.status === 'Active' ? -1 : 1;
+                  }
+                  return (a.staff.fullName || '').localeCompare(b.staff.fullName || '');
+                })
                 .map(({ staff }, idx) => (
                   <div key={staff.id} className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs">
                     <div className="flex items-center gap-2.5 min-w-0">
@@ -422,8 +436,15 @@ export const StaffLoginStatusPage: React.FC = () => {
                         {idx + 1}.
                       </span>
                       <div className="min-w-0">
-                        <div className="font-semibold text-slate-900 dark:text-slate-100 truncate">
-                          {staff.fullName}
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+                            {staff.fullName}
+                          </span>
+                          {staff.status !== 'Active' && (
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 shrink-0">
+                              {staff.status}
+                            </span>
+                          )}
                         </div>
                         <div className="text-[11px] text-slate-500 truncate">
                           <span className="font-mono">{staff.employeeCode}</span>
@@ -447,9 +468,10 @@ export const StaffLoginStatusPage: React.FC = () => {
           {(
             [
               { id: 'ALL_ACTIVE', label: `All Active (${activeRows.length})` },
-              { id: 'NOT_LOGGED_IN', label: `Not Logged In (${activeNotLoggedInRows.length})` },
+              { id: 'NOT_LOGGED_IN', label: `Not Logged In (${allNotLoggedInRows.length})` },
               { id: 'LOGGED_IN', label: `Logged In (${activeLoggedInRows.length})` },
               { id: 'INACTIVE', label: `Inactive / Left (${inactiveRows.length})` },
+              { id: 'ALL', label: `All Staff (${rows.length})` },
             ] as { id: LoginFilterTab; label: string }[]
           ).map((tab) => {
             const active = filterTab === tab.id;
