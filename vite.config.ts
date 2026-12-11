@@ -1,7 +1,8 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import 'dotenv/config';
 import path from 'path';
-import { defineConfig } from 'vite';
+import { defineConfig, type ViteDevServer } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig(() => {
@@ -50,6 +51,25 @@ export default defineConfig(() => {
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         },
       }),
+      {
+        name: 'local-api-send-email',
+        configureServer(server: ViteDevServer) {
+          server.middlewares.use('/api/send-email', async (req, res, next) => {
+            if (req.method !== 'POST' && req.method !== 'OPTIONS') {
+              next();
+              return;
+            }
+            try {
+              const mod = await server.ssrLoadModule('/api/send-email.ts');
+              await mod.default(req, res);
+            } catch (err) {
+              res.statusCode = 500;
+              res.setHeader('Content-Type', 'application/json');
+              res.end(JSON.stringify({ error: err instanceof Error ? err.message : 'Dev email error' }));
+            }
+          });
+        },
+      },
     ],
     resolve: {
       alias: {

@@ -648,6 +648,37 @@ export async function updateBankChangeRequest(id: string, patch: Partial<BankCha
   await updateRowById('bank_change_requests', id, patch);
 }
 
+async function getAuthBearerToken(): Promise<string | null> {
+  const { data } = await supabase.auth.getSession();
+  return data.session?.access_token ?? null;
+}
+
+async function dispatchNotificationEmails(
+  entityType: NotificationEntityType,
+  entityId?: string | null,
+  sinceSeconds: number = 120
+): Promise<void> {
+  try {
+    const token = await getAuthBearerToken();
+    if (!token) return;
+    await fetch('/api/send-email', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        mode: 'dispatch_notifications',
+        entityType,
+        entityId: entityId ?? null,
+        sinceSeconds,
+      }),
+    });
+  } catch (err) {
+    console.warn('Email dispatch note:', err);
+  }
+}
+
 export async function submitBankChangeRequest(input: {
   accountHolderName: string;
   bankName: string;
@@ -657,7 +688,7 @@ export async function submitBankChangeRequest(input: {
   accountType: BankAccountType;
   upiId?: string;
 }): Promise<BankChangeRequest> {
-  return callRpc<BankChangeRequest>('submit_bank_change_request', {
+  const row = await callRpc<BankChangeRequest>('submit_bank_change_request', {
     p_account_holder_name: input.accountHolderName,
     p_bank_name: input.bankName,
     p_account_number_masked: input.accountNumberMasked,
@@ -666,6 +697,8 @@ export async function submitBankChangeRequest(input: {
     p_account_type: input.accountType,
     p_upi_id: input.upiId || null,
   });
+  void dispatchNotificationEmails('STAFF', row.staffId);
+  return row;
 }
 
 export async function reviewBankChangeRequest(
@@ -673,11 +706,13 @@ export async function reviewBankChangeRequest(
   decision: 'APPROVE' | 'REJECT',
   rejectionReason?: string
 ): Promise<BankChangeRequest> {
-  return callRpc<BankChangeRequest>('review_bank_change_request', {
+  const row = await callRpc<BankChangeRequest>('review_bank_change_request', {
     p_request_id: requestId,
     p_decision: decision,
     p_rejection_reason: rejectionReason || null,
   });
+  void dispatchNotificationEmails('STAFF', row.staffId);
+  return row;
 }
 
 export async function updateMyBankDetails(input: {
@@ -750,6 +785,7 @@ export async function applyLeave(input: {
     p_staff_id: input.staffId ?? null,
     p_leave_duration: input.leaveDuration ?? 'FULL_DAY',
   });
+  void dispatchNotificationEmails('LEAVE', row.id);
   return { ...row, days: num(row.days, 0) };
 }
 
@@ -763,16 +799,22 @@ export async function reviewLeave(
     p_decision: decision,
     p_note: note ?? null,
   });
+  void dispatchNotificationEmails('LEAVE', row.id);
   return { ...row, days: num(row.days, 0) };
 }
 
 export async function cancelLeave(id: string): Promise<LeaveRequest> {
   const row = await callRpc<LeaveRequest>('cancel_leave', { p_request_id: id });
+  void dispatchNotificationEmails('LEAVE', row.id);
   return { ...row, days: num(row.days, 0) };
 }
 
 export async function resendPendingLeaveNotifications(): Promise<number> {
-  return callRpc<number>('resend_pending_leave_notifications', {});
+  const count = await callRpc<number>('resend_pending_leave_notifications', {});
+  if (count > 0) {
+    await dispatchNotificationEmails('LEAVE', null, 180);
+  }
+  return count;
 }
 
 // ---------------------------------------------------------------------------
@@ -792,12 +834,14 @@ export async function submitResignation(input: {
   staffId?: string;
   letterDocumentId?: string;
 }): Promise<ResignationRequest> {
-  return callRpc<ResignationRequest>('submit_resignation', {
+  const row = await callRpc<ResignationRequest>('submit_resignation', {
     p_last_working_date: input.lastWorkingDate,
     p_reason: input.reason,
     p_staff_id: input.staffId ?? null,
     p_letter_document_id: input.letterDocumentId ?? null,
   });
+  void dispatchNotificationEmails('RESIGNATION', row.id);
+  return row;
 }
 
 export async function reviewResignation(
@@ -805,11 +849,13 @@ export async function reviewResignation(
   decision: 'APPROVE' | 'REJECT',
   note?: string
 ): Promise<ResignationRequest> {
-  return callRpc<ResignationRequest>('review_resignation', {
+  const row = await callRpc<ResignationRequest>('review_resignation', {
     p_request_id: id,
     p_decision: decision,
     p_note: note ?? null,
   });
+  void dispatchNotificationEmails('RESIGNATION', row.id);
+  return row;
 }
 
 export async function withdrawResignation(id: string): Promise<ResignationRequest> {
@@ -1042,7 +1088,7 @@ export async function notifyAllActiveUsers(input: {
   message: string;
   includeActor?: boolean;
 }): Promise<number> {
-  return callRpc<number>('notify_all_active_users', {
+  const count = await callRpc<number>('notify_all_active_users', {
     p_type: input.type,
     p_entity_type: input.entityType,
     p_entity_id: input.entityId,
@@ -1050,6 +1096,8 @@ export async function notifyAllActiveUsers(input: {
     p_message: input.message,
     p_include_actor: input.includeActor ?? true,
   });
+  void dispatchNotificationEmails(input.entityType, input.entityId);
+  return count;
 }
 
 // ---------------------------------------------------------------------------
@@ -1092,6 +1140,7 @@ export async function addManualPointAdjustment(input: {
     p_points: input.points,
     p_reason: input.reason,
   });
+  void dispatchNotificationEmails('POINTS', row.id);
   return { ...row, points: num(row.points, 0) };
 }
 
@@ -1141,6 +1190,7 @@ export async function submitSalaryRevision(input: {
     p_effective_from: input.effectiveFrom,
     p_reason: input.reason,
   });
+  void dispatchNotificationEmails('PAYROLL', row.id);
   return {
     ...row,
     currentSalary: num(row.currentSalary, 0),
@@ -1158,6 +1208,7 @@ export async function reviewSalaryRevision(
     p_decision: decision,
     p_note: note ?? null,
   });
+  void dispatchNotificationEmails('PAYROLL', row.id);
   return {
     ...row,
     currentSalary: num(row.currentSalary, 0),
@@ -1331,21 +1382,32 @@ export async function sendSalarySlipEmail(input: {
   let providerMessageId: string | undefined;
   let errorMessage: string | undefined;
 
-  const { data: fnData, error: fnError } = await supabase.functions.invoke('send-notification-email', {
-    body: {
-      mode: 'direct',
-      to: input.recipientEmail,
-      subject,
-      html,
-      text: `Dear ${input.record.fullName}, your salary slip for ${input.periodLabel} is available. Open ${portalUrl}`,
-    },
-  });
-
-  if (fnError) {
+  try {
+    const token = await getAuthBearerToken();
+    const resp = await fetch('/api/send-email', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({
+        mode: 'direct',
+        to: input.recipientEmail,
+        subject,
+        html,
+        text: `Dear ${input.record.fullName}, your salary slip for ${input.periodLabel} is available. Open ${portalUrl}`,
+      }),
+    });
+    const respJson = (await resp.json().catch(() => ({}))) as { messageId?: string; error?: string };
+    if (!resp.ok) {
+      status = 'Failed';
+      errorMessage = respJson.error || `Email API failed (${resp.status})`;
+    } else {
+      providerMessageId = respJson.messageId;
+    }
+  } catch (err) {
     status = 'Failed';
-    errorMessage = fnError.message || 'Failed to send via Brevo SMTP';
-  } else {
-    providerMessageId = (fnData as { messageId?: string } | null)?.messageId;
+    errorMessage = err instanceof Error ? err.message : 'Failed to send via Brevo SMTP';
   }
 
   const job: EmailJob = {
@@ -1442,6 +1504,7 @@ export async function submitExpenseClaim(input: {
     p_description: input.description,
     p_staff_id: input.staffId ?? null,
   });
+  void dispatchNotificationEmails('EXPENSE', row.id);
   return { ...row, amount: num(row.amount, 0) };
 }
 
@@ -1455,6 +1518,7 @@ export async function reviewExpenseClaim(
     p_decision: decision,
     p_note: note ?? null,
   });
+  void dispatchNotificationEmails('EXPENSE', row.id);
   return { ...row, amount: num(row.amount, 0) };
 }
 
