@@ -148,7 +148,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, isOpe
           </div>
           <nav className="space-y-1">
             {isManagement
-              ? managementNavItems.map((item) => {
+              ? managementNavItems
+                  .filter((item) => !item.adminOnly || role === 'SUPER_ADMIN')
+                  .map((item) => {
                   const Icon = item.icon;
                   const isActive = currentTab === item.tab;
                   return (
