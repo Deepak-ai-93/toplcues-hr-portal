@@ -5,6 +5,7 @@
 
 import { STAFF_DEPARTMENTS } from '../types';
 import type {
+  ActiveColleague,
   AuditLogEntry,
   BankAccountType,
   BankChangeRequest,
@@ -15,6 +16,8 @@ import type {
   ExpenseClaimType,
   LeaveCalendarEntry,
   LeaveDuration,
+  LeaveHandover,
+  LeaveHandoverInput,
   LeaveRequest,
   LeaveType,
   Notification,
@@ -769,6 +772,50 @@ export async function listLeaveRequests(staffId?: string): Promise<LeaveRequest[
     .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
 }
 
+export async function listActiveColleagues(): Promise<ActiveColleague[]> {
+  const { data, error } = await supabase.rpc('list_active_colleagues');
+  ensure(data, error, 'list active colleagues');
+  return Array.isArray(data) ? camelize<ActiveColleague[]>(data) : [];
+}
+
+export async function listLeaveHandovers(leaveRequestIds?: string[]): Promise<LeaveHandover[]> {
+  let query = supabase
+    .from('leave_handovers')
+    .select('*')
+    .order('created_at', { ascending: false });
+  if (leaveRequestIds && leaveRequestIds.length > 0) {
+    query = query.in('leave_request_id', leaveRequestIds);
+  }
+  const { data, error } = await query;
+  ensure(data, error, 'list leave handovers');
+  return Array.isArray(data) ? camelize<LeaveHandover[]>(data) : [];
+}
+
+export async function listMyAssignedHandovers(assigneeStaffId: string): Promise<LeaveHandover[]> {
+  const rows = await fetchWhere<LeaveHandover>('leave_handovers', 'assignee_staff_id', assigneeStaffId);
+  return rows.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+}
+
+export async function updateLeaveHandoverStatus(
+  handoverId: string,
+  status: 'ACKNOWLEDGED' | 'COMPLETED'
+): Promise<LeaveHandover> {
+  const row = await callRpc<LeaveHandover>('acknowledge_leave_handover', {
+    p_handover_id: handoverId,
+    p_status: status,
+  });
+  void dispatchNotificationEmails('LEAVE', row.leaveRequestId);
+  return row;
+}
+
+export async function dispatchLeaveHandoverReminders(): Promise<number> {
+  const count = await callRpc<number>('dispatch_leave_handover_reminders', {});
+  if (count > 0) {
+    await dispatchNotificationEmails('LEAVE', null, 180);
+  }
+  return count;
+}
+
 export async function applyLeave(input: {
   leaveType: LeaveType;
   leaveDuration?: LeaveDuration;
@@ -776,7 +823,15 @@ export async function applyLeave(input: {
   endDate: string;
   reason: string;
   staffId?: string;
+  handovers?: LeaveHandoverInput[];
 }): Promise<LeaveRequest> {
+  const handoversPayload = (input.handovers ?? [])
+    .filter((h) => h.assigneeStaffId && h.taskSummary.trim())
+    .map((h) => ({
+      assignee_staff_id: h.assigneeStaffId,
+      task_summary: h.taskSummary.trim(),
+    }));
+
   const row = await callRpc<LeaveRequest>('apply_leave', {
     p_leave_type: input.leaveType,
     p_start_date: input.startDate,
@@ -784,6 +839,7 @@ export async function applyLeave(input: {
     p_reason: input.reason,
     p_staff_id: input.staffId ?? null,
     p_leave_duration: input.leaveDuration ?? 'FULL_DAY',
+    p_handovers: handoversPayload,
   });
   void dispatchNotificationEmails('LEAVE', row.id);
   return { ...row, days: num(row.days, 0) };

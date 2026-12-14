@@ -3,16 +3,17 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { CalendarDays, CheckCircle2, Info, X } from 'lucide-react';
-import React, { useMemo, useState } from 'react';
-import { applyLeave } from '../../lib/api';
+import { CalendarDays, CheckCircle2, Info, Plus, Trash2, Users, X } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { applyLeave, listActiveColleagues } from '../../lib/api';
+import { useAuth } from '../../lib/authContext';
 import {
   countInclusiveDays,
   determineAutoLeaveType,
   LeaveCutoffConfig,
   validateLeaveDraft,
 } from '../../lib/leaveRules';
-import type { LeaveCalendarEntry, LeaveDuration, LeaveRequest, PayrollRuleConfig } from '../../types';
+import type { ActiveColleague, LeaveCalendarEntry, LeaveDuration, LeaveHandoverInput, LeaveRequest, PayrollRuleConfig } from '../../types';
 
 interface StaffApplyLeaveModalProps {
   initialDate: string;
@@ -33,12 +34,56 @@ export const StaffApplyLeaveModal: React.FC<StaffApplyLeaveModalProps> = ({
   onClose,
   onSubmitted,
 }) => {
+  const { staffProfile } = useAuth();
   const [startDate, setStartDate] = useState(initialDate);
   const [endDate, setEndDate] = useState(initialDate);
   const [leaveDuration, setLeaveDuration] = useState<LeaveDuration>('FULL_DAY');
   const [reason, setReason] = useState('');
+  const [colleagues, setColleagues] = useState<ActiveColleague[]>([]);
+  const [selectedHandoverStaffId, setSelectedHandoverStaffId] = useState('');
+  const [handovers, setHandovers] = useState<LeaveHandoverInput[]>([]);
   const [errors, setErrors] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    listActiveColleagues()
+      .then((rows) => {
+        if (!active) return;
+        setColleagues(rows.filter((c) => c.id !== staffProfile?.id));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [staffProfile?.id]);
+
+  const colleagueById = useMemo(
+    () => new Map(colleagues.map((c) => [c.id, c])),
+    [colleagues]
+  );
+
+  const availableColleagues = useMemo(
+    () => colleagues.filter((c) => !handovers.some((h) => h.assigneeStaffId === c.id)),
+    [colleagues, handovers]
+  );
+
+  function handleAddHandoverAssignee(staffIdToAdd: string) {
+    if (!staffIdToAdd) return;
+    if (handovers.some((h) => h.assigneeStaffId === staffIdToAdd)) return;
+    setHandovers((prev) => [...prev, { assigneeStaffId: staffIdToAdd, taskSummary: '' }]);
+    setSelectedHandoverStaffId('');
+  }
+
+  function handleUpdateHandoverTask(staffIdToUpdate: string, taskSummary: string) {
+    setHandovers((prev) =>
+      prev.map((h) => (h.assigneeStaffId === staffIdToUpdate ? { ...h, taskSummary } : h))
+    );
+  }
+
+  function handleRemoveHandoverAssignee(staffIdToRemove: string) {
+    setHandovers((prev) => prev.filter((h) => h.assigneeStaffId !== staffIdToRemove));
+  }
 
   const effectiveEndDate = leaveDuration === 'FULL_DAY' ? endDate : startDate;
   const classification = useMemo(
@@ -68,6 +113,9 @@ export const StaffApplyLeaveModal: React.FC<StaffApplyLeaveModalProps> = ({
       requests,
       cutoffConfig
     );
+    if (handovers.some((h) => !h.taskSummary.trim())) {
+      validationErrors.push('Please enter handover task details for every selected staff member.');
+    }
     if (validationErrors.length > 0) {
       setErrors(validationErrors);
       return;
@@ -82,6 +130,7 @@ export const StaffApplyLeaveModal: React.FC<StaffApplyLeaveModalProps> = ({
         startDate,
         endDate: effectiveEndDate,
         reason: reason.trim(),
+        handovers,
       });
       onSubmitted(startDate);
     } catch (err) {
@@ -210,13 +259,94 @@ export const StaffApplyLeaveModal: React.FC<StaffApplyLeaveModalProps> = ({
               Reason / Message *
             </label>
             <textarea
-              rows={3}
+              rows={2}
               required
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               placeholder="Enter reason for leave..."
               className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100"
             />
+          </div>
+
+          {/* Multi-Staff Handover Assignment */}
+          <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                <Users className="w-3.5 h-3.5 text-indigo-600" />
+                <span>Handover Tasks to Staff (Optional / Multi-Select)</span>
+              </div>
+              <span className="text-[10px] text-slate-400">
+                Notifies selected staff, HR &amp; CEO
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <select
+                value={selectedHandoverStaffId}
+                onChange={(e) => handleAddHandoverAssignee(e.target.value)}
+                className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+              >
+                <option value="">
+                  {availableColleagues.length === 0
+                    ? 'No more active staff members available'
+                    : '+ Select staff member to assign handover task...'}
+                </option>
+                {availableColleagues.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.fullName} ({c.employeeCode}) · {c.department}
+                  </option>
+                ))}
+              </select>
+              {selectedHandoverStaffId && (
+                <button
+                  type="button"
+                  onClick={() => handleAddHandoverAssignee(selectedHandoverStaffId)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-600 text-white font-semibold hover:bg-indigo-700"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Add
+                </button>
+              )}
+            </div>
+
+            {handovers.length > 0 && (
+              <div className="space-y-2 max-h-44 overflow-y-auto pr-1">
+                {handovers.map((h) => {
+                  const colleague = colleagueById.get(h.assigneeStaffId);
+                  return (
+                    <div
+                      key={h.assigneeStaffId}
+                      className="p-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="font-semibold text-slate-800 dark:text-slate-200 text-[11px]">
+                          {colleague?.fullName || h.assigneeStaffId}{' '}
+                          <span className="font-mono text-slate-400">
+                            ({colleague?.employeeCode || '—'})
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveHandoverAssignee(h.assigneeStaffId)}
+                          className="text-slate-400 hover:text-red-600 p-0.5"
+                          title="Remove assignee"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      <input
+                        type="text"
+                        required
+                        value={h.taskSummary}
+                        onChange={(e) => handleUpdateHandoverTask(h.assigneeStaffId, e.target.value)}
+                        placeholder={`Enter handover task for ${colleague?.fullName || 'staff'}...`}
+                        className="w-full px-2.5 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-[11px]"
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           <div className="flex justify-end gap-2 pt-2">

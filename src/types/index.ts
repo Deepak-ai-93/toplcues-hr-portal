@@ -117,6 +117,34 @@ export interface ResignationRequest {
 export type LeaveType = 'CL' | 'EL' | 'LWP';
 export type LeaveDuration = 'FULL_DAY' | 'FIRST_HALF' | 'SECOND_HALF';
 export type LeaveStatus = 'PENDING' | 'HR_APPROVED' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+export type LeaveHandoverStatus = 'ASSIGNED' | 'ACKNOWLEDGED' | 'COMPLETED' | 'CANCELLED';
+
+export interface ActiveColleague {
+  id: string;
+  employeeCode: string;
+  fullName: string;
+  department: string;
+  designation: string;
+}
+
+export interface LeaveHandoverInput {
+  assigneeStaffId: string;
+  taskSummary: string;
+}
+
+export interface LeaveHandover {
+  id: string;
+  leaveRequestId: string;
+  assigneeStaffId: string;
+  taskSummary: string;
+  status: LeaveHandoverStatus;
+  acknowledgedAt?: string;
+  completedAt?: string;
+  reminderSentAt?: string;
+  followupSentAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
 
 export interface LeaveRequest {
   id: string;
@@ -129,6 +157,7 @@ export interface LeaveRequest {
   leaveMonth: string;
   reason: string;
   status: LeaveStatus;
+  handovers?: LeaveHandover[];
   appliedByUid?: string;
   appliedByEmail: string;
   appliedOnBehalf: boolean;

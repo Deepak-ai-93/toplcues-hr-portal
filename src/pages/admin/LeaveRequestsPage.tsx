@@ -3,10 +3,18 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { CheckCircle, Clock, RefreshCw, Search, Send, XCircle } from 'lucide-react';
+import { BellRing, CheckCircle, Clock, RefreshCw, Search, Send, Users, XCircle } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
-import { LeaveRequest, PayrollRuleConfig, StaffProfile } from '../../types';
-import { getPayrollRules, listLeaveRequests, listStaff, resendPendingLeaveNotifications, reviewLeave } from '../../lib/api';
+import { LeaveHandover, LeaveRequest, PayrollRuleConfig, StaffProfile } from '../../types';
+import {
+  dispatchLeaveHandoverReminders,
+  getPayrollRules,
+  listLeaveHandovers,
+  listLeaveRequests,
+  listStaff,
+  resendPendingLeaveNotifications,
+  reviewLeave,
+} from '../../lib/api';
 import { useAuth } from '../../lib/authContext';
 import { subscribeToLeaveRequests } from '../../lib/notificationService';
 import { DEFAULT_PAYROLL_RULES, formatKolkataDate } from '../../lib/payrollCalculator';
@@ -33,6 +41,7 @@ export const LeaveRequestsPage: React.FC = () => {
   const isHr = role === 'HR';
   const isCeo = role === 'SUPER_ADMIN';
   const [requests, setRequests] = useState<LeaveRequest[]>([]);
+  const [handoversByRequest, setHandoversByRequest] = useState<Map<string, LeaveHandover[]>>(new Map());
   const [staffList, setStaffList] = useState<StaffProfile[]>([]);
   const [rules, setRules] = useState<PayrollRuleConfig>(DEFAULT_PAYROLL_RULES);
   const [loading, setLoading] = useState<boolean>(true);
@@ -46,6 +55,7 @@ export const LeaveRequestsPage: React.FC = () => {
   const [reviewingSaving, setReviewingSaving] = useState<boolean>(false);
   const [quickActionId, setQuickActionId] = useState<string | null>(null);
   const [resending, setResending] = useState<boolean>(false);
+  const [sendingReminders, setSendingReminders] = useState<boolean>(false);
   const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   useEffect(() => {
@@ -59,11 +69,19 @@ export const LeaveRequestsPage: React.FC = () => {
   async function loadRequests() {
     setLoading(true);
     try {
-      const [loadedRequests, loadedStaff, loadedRules] = await Promise.all([
+      const [loadedRequests, loadedStaff, loadedRules, loadedHandovers] = await Promise.all([
         listLeaveRequests(),
         listStaff(),
         getPayrollRules(DEFAULT_PAYROLL_RULES.id),
+        listLeaveHandovers().catch(() => [] as LeaveHandover[]),
       ]);
+      const grouped = new Map<string, LeaveHandover[]>();
+      for (const h of loadedHandovers) {
+        const list = grouped.get(h.leaveRequestId) ?? [];
+        list.push(h);
+        grouped.set(h.leaveRequestId, list);
+      }
+      setHandoversByRequest(grouped);
       setRequests(loadedRequests);
       setStaffList(loadedStaff);
       if (loadedRules) setRules(loadedRules);
@@ -148,6 +166,28 @@ export const LeaveRequestsPage: React.FC = () => {
     }
   }
 
+  async function handleSendHandoverReminders() {
+    setSendingReminders(true);
+    setBanner(null);
+    try {
+      const count = await dispatchLeaveHandoverReminders();
+      setBanner({
+        type: 'success',
+        text:
+          count > 0
+            ? `Dispatched ${count} handover reminder / follow-up notification(s) & email(s).`
+            : 'No active or completed leave handovers currently require a reminder.',
+      });
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to dispatch handover reminders.',
+      });
+    } finally {
+      setSendingReminders(false);
+    }
+  }
+
   async function handleResendAlerts() {
     setResending(true);
     setBanner(null);
@@ -196,6 +236,14 @@ export const LeaveRequestsPage: React.FC = () => {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={handleSendHandoverReminders}
+            disabled={sendingReminders}
+            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 rounded-lg hover:bg-amber-100 disabled:opacity-50"
+          >
+            <BellRing className="w-3.5 h-3.5" />
+            <span>{sendingReminders ? 'Sending...' : 'Send Handover Reminders'}</span>
+          </button>
           <button
             onClick={handleResendAlerts}
             disabled={resending}
@@ -313,6 +361,7 @@ export const LeaveRequestsPage: React.FC = () => {
                 <th className="py-3 px-4 font-semibold text-right">Days</th>
                 <th className="py-3 px-4 font-semibold">Month</th>
                 <th className="py-3 px-4 font-semibold">Applied</th>
+                <th className="py-3 px-4 font-semibold">Handover</th>
                 <th className="py-3 px-4 font-semibold">Status</th>
                 <th className="py-3 px-4 font-semibold text-right">Actions</th>
               </tr>
@@ -320,19 +369,20 @@ export const LeaveRequestsPage: React.FC = () => {
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {loading ? (
                 <tr>
-                  <td colSpan={8} className="py-8 text-center text-slate-400">
+                  <td colSpan={9} className="py-8 text-center text-slate-400">
                     Loading leave requests...
                   </td>
                 </tr>
               ) : filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-8 text-center text-slate-400">
+                  <td colSpan={9} className="py-8 text-center text-slate-400">
                     No leave requests match the current filters.
                   </td>
                 </tr>
               ) : (
                 filtered.map((request) => {
                   const staff = staffById.get(request.staffId);
+                  const reqHandovers = handoversByRequest.get(request.id) ?? [];
                   return (
                     <tr key={request.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
                       <td className="py-3 px-4">
@@ -351,6 +401,25 @@ export const LeaveRequestsPage: React.FC = () => {
                       <td className="py-3 px-4 font-mono text-[11px]">{request.leaveMonth}</td>
                       <td className="py-3 px-4 text-[11px] text-slate-500">
                         {request.appliedOnBehalf ? 'On behalf' : 'Self'} · {request.appliedByEmail}
+                      </td>
+                      <td className="py-3 px-4 text-[11px] text-slate-600 dark:text-slate-300 max-w-[210px] whitespace-normal">
+                        {reqHandovers.length === 0 ? (
+                          <span className="text-slate-400">—</span>
+                        ) : (
+                          <div className="space-y-0.5">
+                            {reqHandovers.map((h) => {
+                              const assignee = staffById.get(h.assigneeStaffId);
+                              return (
+                                <div key={h.id} className="truncate">
+                                  <span className="font-semibold">{assignee?.fullName || h.assigneeStaffId}</span>{' '}
+                                  <span className="text-[10px] font-mono text-indigo-600 dark:text-indigo-400">
+                                    [{h.status}]
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
                       </td>
                       <td className="py-3 px-4">
                         <span className={`inline-block px-2 py-0.5 rounded text-[11px] font-medium ${statusStyles[request.status] || statusStyles.PENDING}`}>
@@ -456,6 +525,45 @@ export const LeaveRequestsPage: React.FC = () => {
                 </>
               )}
             </div>
+
+            {(() => {
+              const modalHandovers = handoversByRequest.get(reviewing.id) ?? [];
+              if (modalHandovers.length === 0) return null;
+              return (
+                <div className="p-3 rounded-lg bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-900 text-xs space-y-2">
+                  <div className="font-semibold text-indigo-900 dark:text-indigo-200 flex items-center gap-1.5">
+                    <Users className="w-3.5 h-3.5" />
+                    <span>Handover Tasks ({modalHandovers.length})</span>
+                  </div>
+                  <div className="space-y-1.5">
+                    {modalHandovers.map((h) => {
+                      const assignee = staffById.get(h.assigneeStaffId);
+                      return (
+                        <div
+                          key={h.id}
+                          className="p-2 rounded bg-white dark:bg-slate-900 border border-indigo-100 dark:border-indigo-900/60"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-slate-900 dark:text-slate-100">
+                              {assignee?.fullName || h.assigneeStaffId}{' '}
+                              <span className="font-mono text-[10px] text-slate-400">
+                                ({assignee?.employeeCode || '—'})
+                              </span>
+                            </span>
+                            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300">
+                              {h.status}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">
+                            {h.taskSummary}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
 
             {reviewError && (
               <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-xs text-red-700 dark:text-red-300">
