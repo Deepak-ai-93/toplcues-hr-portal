@@ -141,6 +141,10 @@ export const StaffLoginStatusPage: React.FC = () => {
           (row.staff.fullName || '').toLowerCase().includes(query) ||
           (row.staff.employeeCode || '').toLowerCase().includes(query) ||
           (row.staff.googleEmail || '').toLowerCase().includes(query) ||
+          (row.staff.mobile || '').toLowerCase().includes(query) ||
+          (row.staff.bankName || '').toLowerCase().includes(query) ||
+          (row.staff.ifsc || '').toLowerCase().includes(query) ||
+          (row.staff.accountNumberMasked || '').toLowerCase().includes(query) ||
           (row.staff.department || '').toLowerCase().includes(query) ||
           (row.staff.designation || '').toLowerCase().includes(query)
         );
@@ -172,7 +176,13 @@ export const StaffLoginStatusPage: React.FC = () => {
       'Department',
       'Designation',
       'Staff Status',
+      'Mobile Number',
       'Login Email',
+      'Bank Name',
+      'Account Holder',
+      'Account Number (Masked)',
+      'IFSC Code',
+      'Bank Verification',
       'System Login Status',
       'First Login (IST)',
       'Last Login (IST)',
@@ -187,8 +197,14 @@ export const StaffLoginStatusPage: React.FC = () => {
           row.staff.department || '',
           row.staff.designation || '',
           row.staff.status || '',
+          row.staff.mobile || '',
           row.staff.googleEmail || '',
-          row.hasLoggedIn ? 'Logged In' : 'Not Logged In',
+          row.staff.bankName || '',
+          row.staff.accountHolderName || '',
+          row.staff.accountNumberMasked || '',
+          row.staff.ifsc || '',
+          row.staff.bankVerificationStatus || '',
+          row.hasLoggedIn ? 'Login Success' : 'Pending Login',
           row.profile?.createdAt ? formatKolkataDateTime(row.profile.createdAt) : 'Never',
           row.profile?.lastLoginAt ? formatKolkataDateTime(row.profile.lastLoginAt) : 'Never',
         ]
@@ -436,8 +452,8 @@ export const StaffLoginStatusPage: React.FC = () => {
             [
               { id: 'ALL', label: `All Staff (${rows.length})` },
               { id: 'ALL_ACTIVE', label: `All Active (${activeRows.length})` },
-              { id: 'NOT_LOGGED_IN', label: `Not Logged In (${allNotLoggedInRows.length})` },
-              { id: 'LOGGED_IN', label: `Logged In (${activeLoggedInRows.length})` },
+              { id: 'NOT_LOGGED_IN', label: `Pending Login (${allNotLoggedInRows.length})` },
+              { id: 'LOGGED_IN', label: `Login Success (${activeLoggedInRows.length})` },
               { id: 'INACTIVE', label: `Inactive / Left (${inactiveRows.length})` },
             ] as { id: LoginFilterTab; label: string }[]
           ).map((tab) => {
@@ -465,7 +481,7 @@ export const StaffLoginStatusPage: React.FC = () => {
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Search by name, code, email, department..."
+              placeholder="Search by name, code, mobile, email, bank, IFSC, department..."
               className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
             />
           </div>
@@ -493,7 +509,8 @@ export const StaffLoginStatusPage: React.FC = () => {
               <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 <th className="py-3 px-4">Staff Member</th>
                 <th className="py-3 px-4">Department</th>
-                <th className="py-3 px-4">Google Email</th>
+                <th className="py-3 px-4">Mobile &amp; Email</th>
+                <th className="py-3 px-4">Bank Details</th>
                 <th className="py-3 px-4">Login Status</th>
                 <th className="py-3 px-4">First Login</th>
                 <th className="py-3 px-4">Last Login</th>
@@ -502,13 +519,13 @@ export const StaffLoginStatusPage: React.FC = () => {
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
               {loading ? (
                 <tr>
-                  <td colSpan={6} className="py-10 text-center text-slate-500">
+                  <td colSpan={7} className="py-10 text-center text-slate-500">
                     Loading staff login status...
                   </td>
                 </tr>
               ) : filteredRows.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-10 text-center text-slate-500">
+                  <td colSpan={7} className="py-10 text-center text-slate-500">
                     No staff records match the current filter.
                   </td>
                 </tr>
@@ -548,19 +565,56 @@ export const StaffLoginStatusPage: React.FC = () => {
                         {staff.designation || '—'}
                       </div>
                     </td>
-                    <td className="py-3 px-4 font-mono text-[11px] text-slate-600 dark:text-slate-300">
-                      {staff.googleEmail}
+                    <td className="py-3 px-4">
+                      <div className="font-medium text-slate-800 dark:text-slate-200">
+                        {staff.mobile || 'No mobile'}
+                      </div>
+                      <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                        {staff.googleEmail}
+                      </div>
+                    </td>
+                    <td className="py-3 px-4 min-w-[190px]">
+                      {staff.bankName || staff.accountNumberMasked || staff.ifsc ? (
+                        <div className="space-y-0.5">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-medium text-slate-800 dark:text-slate-200">
+                              {staff.bankName || '—'}
+                            </span>
+                            <span
+                              className={`text-[10px] px-1.5 py-0.2 rounded font-medium ${
+                                staff.bankVerificationStatus === 'Verified'
+                                  ? 'text-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 dark:text-emerald-300'
+                                  : 'text-amber-700 bg-amber-50 dark:bg-amber-950/40 dark:text-amber-300'
+                              }`}
+                            >
+                              {staff.bankVerificationStatus || 'Pending'}
+                            </span>
+                          </div>
+                          <div className="text-[11px] font-mono text-slate-600 dark:text-slate-300">
+                            {staff.accountNumberMasked || '—'}
+                            {staff.ifsc ? ` · ${staff.ifsc}` : ''}
+                          </div>
+                          {staff.accountHolderName && (
+                            <div className="text-[11px] text-slate-400 truncate max-w-[200px]">
+                              {staff.accountHolderName}
+                              {staff.accountType ? ` (${staff.accountType})` : ''}
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-[11px] text-slate-400">Not configured</span>
+                      )}
                     </td>
                     <td className="py-3 px-4">
                       {hasLoggedIn ? (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60">
                           <CheckCircle2 className="w-3 h-3" />
-                          Logged In
+                          Login Success
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60">
                           <UserX className="w-3 h-3" />
-                          Not Logged In
+                          Pending Login
                         </span>
                       )}
                     </td>
