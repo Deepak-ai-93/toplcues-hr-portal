@@ -23,6 +23,7 @@ export const AuditLogsPage: React.FC = () => {
   const { role } = useAuth();
   const [logs, setLogs] = useState<AuditLogEntry[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [entityFilter, setEntityFilter] = useState<string>('ALL');
 
@@ -32,23 +33,32 @@ export const AuditLogsPage: React.FC = () => {
 
   async function loadAuditLogs() {
     setLoading(true);
+    setError(null);
     try {
       const list = await listAuditLogs();
       list.sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
       setLogs(list);
     } catch (err) {
       console.warn('Error loading audit logs:', err);
+      setError(err instanceof Error ? err.message : 'Failed to load audit logs.');
     } finally {
       setLoading(false);
     }
   }
 
+  const normalizedSearch = searchTerm.toLowerCase();
   const filteredLogs = logs.filter((log) => {
+    const detailsText =
+      typeof log.details === 'string'
+        ? log.details
+        : log.details
+        ? JSON.stringify(log.details)
+        : '';
     const matchesSearch =
-      (log.actorEmail || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (log.action || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (log.entityId || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (log.details || '').toLowerCase().includes(searchTerm.toLowerCase());
+      (log.actorEmail || '').toLowerCase().includes(normalizedSearch) ||
+      (log.action || '').toLowerCase().includes(normalizedSearch) ||
+      (log.entityId || '').toLowerCase().includes(normalizedSearch) ||
+      detailsText.toLowerCase().includes(normalizedSearch);
 
     const matchesEntity = entityFilter === 'ALL' || log.entityType === entityFilter;
 
@@ -74,12 +84,19 @@ export const AuditLogsPage: React.FC = () => {
 
         <button
           onClick={loadAuditLogs}
-          className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 transition-colors"
+          disabled={loading}
+          className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 transition-colors disabled:opacity-50"
         >
-          <RefreshCw className="w-3.5 h-3.5" />
-          <span>Refresh Trail</span>
+          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+          <span>{loading ? 'Refreshing...' : 'Refresh Trail'}</span>
         </button>
       </div>
+
+      {error && (
+        <div className="p-3 rounded-lg border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 text-xs text-red-700 dark:text-red-300">
+          {error}
+        </div>
+      )}
 
       {/* Filter and Search Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200 dark:border-slate-800">
@@ -110,6 +127,9 @@ export const AuditLogsPage: React.FC = () => {
           <option value="SETTINGS">Company Settings (SETTINGS)</option>
           <option value="LEAVE">Leave Requests (LEAVE)</option>
           <option value="RESIGNATION">Resignations (RESIGNATION)</option>
+          <option value="POINTS">Points (POINTS)</option>
+          <option value="SALARY_REVISION">Salary Revisions (SALARY_REVISION)</option>
+          <option value="DOCUMENT">Documents (DOCUMENT)</option>
         </select>
       </div>
 
@@ -128,7 +148,13 @@ export const AuditLogsPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {filteredLogs.length === 0 ? (
+              {loading ? (
+                <tr>
+                  <td colSpan={6} className="py-8 text-center text-slate-400">
+                    Loading audit trail...
+                  </td>
+                </tr>
+              ) : filteredLogs.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="py-8 text-center text-slate-400">
                     No audit records found matching criteria.

@@ -34,6 +34,7 @@ export const ReportsPage: React.FC = () => {
   // Audited Bank Payment Export Modal
   const [isBankExportModalOpen, setIsBankExportModalOpen] = useState<boolean>(false);
   const [bankExportReason, setBankExportReason] = useState<string>('');
+  const [exportingBank, setExportingBank] = useState<boolean>(false);
 
   useEffect(() => {
     listPayrollPeriods()
@@ -49,31 +50,39 @@ export const ReportsPage: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    if (periodId) loadReportData(periodId);
-  }, [periodId]);
-
-  async function loadReportData(pId: string) {
+    if (!periodId) return;
+    let active = true;
     setLoading(true);
-    try {
-      const [list, staff] = await Promise.all([
-        listPayrollRecords(pId),
-        listStaff().catch(() => [] as StaffProfile[]),
-      ]);
-      setRecords(list);
-      setStaffList(staff);
-    } catch (err) {
-      console.warn('Error loading reports:', err);
-    } finally {
-      setLoading(false);
-    }
-  }
+    Promise.all([
+      listPayrollRecords(periodId),
+      listStaff().catch(() => [] as StaffProfile[]),
+    ])
+      .then(([list, staff]) => {
+        if (!active) return;
+        setRecords(list);
+        setStaffList(staff);
+      })
+      .catch((err) => {
+        if (active) console.warn('Error loading reports:', err);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [periodId]);
 
   function downloadCSV(csvContent: string, fileName: string) {
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
+    link.href = url;
     link.download = fileName;
+    document.body.appendChild(link);
     link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   }
 
   // Export Standard CSV (Masked bank details)
@@ -181,36 +190,43 @@ export const ReportsPage: React.FC = () => {
 
   // Audited Bank Payment Export (Super Admin Only)
   async function handleConfirmBankPaymentExport() {
-    if (!isSuperAdmin || !bankExportReason.trim()) return;
+    if (!isSuperAdmin || !bankExportReason.trim() || records.length === 0) return;
 
-    await logAuditEvent({
-      actorUid: userProfile?.uid || 'ADMIN',
-      actorEmail: userProfile?.email || 'admin@topclues.in',
-      actorRole: role || 'HR',
-      action: 'EXPORT_BANK_PAYMENT_FILE',
-      entityType: 'BANK',
-      entityId: periodId,
-      details: {
-        periodId,
-        recordCount: records.length,
-        totalNetPayout: records.reduce((s, r) => s + r.netSalary, 0),
-        reason: bankExportReason.trim(),
-      },
-    });
+    setExportingBank(true);
+    try {
+      await logAuditEvent({
+        actorUid: userProfile?.uid || 'SUPER_ADMIN',
+        actorEmail: userProfile?.email || 'ceo@topclues.in',
+        actorRole: role || 'SUPER_ADMIN',
+        action: 'EXPORT_BANK_PAYMENT_FILE',
+        entityType: 'BANK',
+        entityId: periodId,
+        details: {
+          periodId,
+          recordCount: records.length,
+          totalNetPayout: records.reduce((s, r) => s + r.netSalary, 0),
+          reason: bankExportReason.trim(),
+        },
+      });
 
-    // Generate NEFT/Bank batch format with simulated unmasked account numbers
-    const header = 'Beneficiary Name,Account Number,IFSC Code,Amount,Payment Mode,Remarks';
-    const rows = records.map((r) => {
-      // Safely replace mask with bank prefix for payout file
-      const unmaskedAcc = (r.accountNumberMasked || 'XXXXXX1234').replace('XXXXXX', '501000');
-      return `"${r.fullName}","${unmaskedAcc}","${r.ifsc || 'HDFC0001234'}",${r.netSalary},"NEFT","Salary ${periodId}"`;
-    });
+      const header = 'Beneficiary Name,Account Number (Masked),IFSC Code,Amount,Payment Mode,Remarks';
+      const rows = records.map((r) => {
+        const safeName = String(r.fullName || '').replace(/"/g, '""');
+        const safeAcc = String(r.accountNumberMasked || 'Not configured').replace(/"/g, '""');
+        const safeIfsc = String(r.ifsc || 'Not configured').replace(/"/g, '""');
+        return `"${safeName}","${safeAcc}","${safeIfsc}",${r.netSalary},"NEFT","Salary ${periodId}"`;
+      });
 
-    const csvContent = `${header}\n${rows.join('\n')}`;
-    downloadCSV(csvContent, `Topclues_Bank_Payout_${periodId}_AUDITED.csv`);
-    setIsBankExportModalOpen(false);
-    setBankExportReason('');
-    alert('Bank payment payout report exported and audit event logged.');
+      const csvContent = `${header}\n${rows.join('\n')}`;
+      downloadCSV(csvContent, `Topclues_Bank_Payout_${periodId}_AUDITED.csv`);
+      setIsBankExportModalOpen(false);
+      setBankExportReason('');
+      alert('Bank payment payout report exported and audit event logged.');
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Failed to export bank payment file.');
+    } finally {
+      setExportingBank(false);
+    }
   }
 
   const totalBase = records.reduce((s, r) => s + (r.monthlySalary || 0), 0);
@@ -326,7 +342,13 @@ export const ReportsPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {records.length === 0 ? (
+              {loading ? (
+                <tr>
+                  <td colSpan={7} className="py-8 text-center text-slate-400">
+                    Loading report data...
+                  </td>
+                </tr>
+              ) : records.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-8 text-center text-slate-400">
                     No records found.
@@ -434,10 +456,10 @@ export const ReportsPage: React.FC = () => {
               </button>
               <button
                 onClick={handleConfirmBankPaymentExport}
-                disabled={!bankExportReason.trim()}
+                disabled={!bankExportReason.trim() || exportingBank || records.length === 0}
                 className="px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-50"
               >
-                Authorize & Export Bank File
+                {exportingBank ? 'Exporting...' : 'Authorize & Export Bank File'}
               </button>
             </div>
           </div>

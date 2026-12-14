@@ -479,10 +479,55 @@ export const StaffEditModal: React.FC<StaffEditModalProps> = ({
             />
           </div>
 
+          {/* Bank Account Details Summary */}
+          <div className="p-3.5 rounded-lg bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 space-y-2">
+            <div className="flex items-center justify-between">
+              <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                Bank Account Details
+              </div>
+              <span
+                className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
+                  staff.bankVerificationStatus === 'Verified'
+                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                    : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                }`}
+              >
+                {staff.bankName || staff.accountNumberMasked || staff.ifsc
+                  ? staff.bankVerificationStatus || 'Pending'
+                  : 'Not Configured'}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-slate-600 dark:text-slate-300">
+              <div>
+                <span className="text-slate-400">Account Holder: </span>
+                <span className="font-medium">{staff.accountHolderName || 'Not configured'}</span>
+              </div>
+              <div>
+                <span className="text-slate-400">Bank Name: </span>
+                <span className="font-medium">{staff.bankName || 'Not configured'}</span>
+              </div>
+              <div>
+                <span className="text-slate-400">Account Number: </span>
+                <span className="font-mono">{staff.accountNumberMasked || 'Not configured'}</span>
+              </div>
+              <div>
+                <span className="text-slate-400">IFSC Code: </span>
+                <span className="font-mono">{staff.ifsc || 'Not configured'}</span>
+              </div>
+              <div className="sm:col-span-2">
+                <span className="text-slate-400">Branch &amp; Type: </span>
+                <span>
+                  {staff.branchName || 'Not configured'}
+                  {staff.accountType ? ` (${staff.accountType})` : ''}
+                </span>
+              </div>
+            </div>
+          </div>
+
           <div className="text-[11px] text-slate-500">
             {canEditSalary
-              ? 'Direct salary edits are audited in salary history. Bank details use the employee bank-change request flow.'
-              : 'Salary changes use the audited Salary Revision flow. Bank details use the employee bank-change request flow.'}
+              ? 'Direct salary edits are audited in salary history. Bank details can be edited from the Staff Details modal or employee bank-change flow.'
+              : 'Salary changes use the audited Salary Revision flow. Bank details can be edited from the Staff Details modal or employee bank-change flow.'}
           </div>
 
           <div className="flex justify-end gap-2 pt-2">

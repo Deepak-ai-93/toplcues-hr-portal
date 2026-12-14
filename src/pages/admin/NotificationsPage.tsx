@@ -18,12 +18,17 @@ export const NotificationsPage: React.FC = () => {
   const { currentUser } = useAuth();
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!currentUser?.id) return;
     setIsLoading(true);
+    setError(null);
     listNotifications(100)
       .then(setNotifications)
+      .catch((err) => {
+        setError(err instanceof Error ? err.message : 'Failed to load notifications.');
+      })
       .finally(() => setIsLoading(false));
 
     const unsubscribe = subscribeToNotifications(currentUser.id, (incoming) => {
@@ -33,16 +38,28 @@ export const NotificationsPage: React.FC = () => {
   }, [currentUser?.id]);
 
   const handleMarkRead = async (id: string) => {
+    const previous = notifications;
     setNotifications((prev) =>
       prev.map((n) => (n.id === id ? { ...n, readAt: n.readAt ?? new Date().toISOString() } : n))
     );
-    await markNotificationRead(id);
+    try {
+      await markNotificationRead(id);
+    } catch (err) {
+      setNotifications(previous);
+      setError(err instanceof Error ? err.message : 'Failed to mark notification as read.');
+    }
   };
 
   const handleMarkAllRead = async () => {
+    const previous = notifications;
     const now = new Date().toISOString();
     setNotifications((prev) => prev.map((n) => ({ ...n, readAt: n.readAt ?? now })));
-    await markAllNotificationsRead();
+    try {
+      await markAllNotificationsRead();
+    } catch (err) {
+      setNotifications(previous);
+      setError(err instanceof Error ? err.message : 'Failed to mark all notifications as read.');
+    }
   };
 
   return (
@@ -53,6 +70,11 @@ export const NotificationsPage: React.FC = () => {
           Real-time alerts for leave requests, resignations, salary revisions, and approvals.
         </p>
       </div>
+      {error && (
+        <div className="p-3 rounded-lg border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 text-xs text-red-700 dark:text-red-300">
+          {error}
+        </div>
+      )}
       <NotificationList
         notifications={notifications}
         isLoading={isLoading}

@@ -18,10 +18,14 @@ import {
 import React, { useState } from 'react';
 import { PayrollRecord, StaffProfile } from '../../types';
 import {
+  getLatestPublishedTerms,
   getPayrollPeriod,
+  getPayrollRules,
+  listStaff,
   savePayrollPeriod,
   savePayrollRecords,
-  saveStaff
+  saveStaff,
+  updatePayrollPeriod
 } from '../../lib/api';
 import { logAuditEvent } from '../../lib/auditLogger';
 import {
@@ -42,21 +46,25 @@ export const ExcelImportPage: React.FC = () => {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isParsing, setIsParsing] = useState<boolean>(false);
   const [validationResult, setValidationResult] = useState<ImportValidationResult | null>(null);
-  const [periodId, setPeriodId] = useState<string>('2026-07');
+  const [periodId, setPeriodId] = useState<string>(() =>
+    new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }).slice(0, 7)
+  );
   const [isImporting, setIsImporting] = useState<boolean>(false);
   const [importReport, setImportReport] = useState<{ imported: number; message: string } | null>(null);
 
   async function handleFileSelected(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
 
     setSelectedFile(file);
+    setValidationResult(null);
     setIsParsing(true);
     setImportReport(null);
 
     try {
       const rawRows = await parseSpreadsheetFile(file);
-      const processed = validateAndProcessImportRows(rawRows, 31);
+      const processed = validateAndProcessImportRows(rawRows, getDaysInPeriod(periodId));
       setValidationResult(processed);
     } catch (err) {
       console.error('File parsing error:', err);
@@ -90,6 +98,20 @@ export const ExcelImportPage: React.FC = () => {
       const days = getDaysInPeriod(periodId);
 
       const existingPeriod = await getPayrollPeriod(periodId);
+      if (existingPeriod && (existingPeriod.status === 'Finalized' || existingPeriod.status === 'Closed')) {
+        alert(`Period ${periodId} is ${existingPeriod.status} and locked. Reopen it before importing.`);
+        return;
+      }
+
+      const [activeRules, latestTerms, existingStaff] = await Promise.all([
+        getPayrollRules(DEFAULT_PAYROLL_RULES.id).then((r) => r ?? DEFAULT_PAYROLL_RULES),
+        getLatestPublishedTerms().catch(() => null),
+        listStaff().catch(() => [] as StaffProfile[]),
+      ]);
+      const termsVersionId = latestTerms?.id || 'terms-v1.0';
+      const staffByCode = new Map(existingStaff.map((s) => [s.employeeCode.trim().toLowerCase(), s]));
+      const staffByEmail = new Map(existingStaff.map((s) => [s.googleEmail.trim().toLowerCase(), s]));
+
       if (!existingPeriod) {
         const [yearStr, monthStr] = periodId.split('-');
         const monthNames = [
@@ -102,45 +124,68 @@ export const ExcelImportPage: React.FC = () => {
           year: parseInt(yearStr, 10),
           daysInMonth: days,
           status: 'Draft',
-          ruleVersionId: DEFAULT_PAYROLL_RULES.id,
-          termsVersionId: 'terms-v1.0',
+          ruleVersionId: activeRules.id,
+          termsVersionId,
           totalEmployees: eligibleRows.length,
           totalBaseSalary: 0,
           totalAdditions: 0,
           totalDeductions: 0,
           totalNetPayout: 0,
-          createdBy: userProfile?.email || 'hr@topclues.in',
+          createdBy: userProfile?.email || 'ceo@topclues.in',
           createdAt: now,
         });
       }
 
       const records: PayrollRecord[] = [];
+      let sumBase = 0;
+      let sumAdd = 0;
+      let sumDed = 0;
+      let sumNet = 0;
 
       for (const row of eligibleRows) {
-        const staffId = `staff_imp_${row.employeeCode.replace(/[^a-zA-Z0-9]/g, '_')}`;
+        const matchedStaff =
+          staffByCode.get(row.employeeCode.trim().toLowerCase()) ||
+          staffByEmail.get(row.googleEmail.trim().toLowerCase());
+        const staffId =
+          matchedStaff?.id || `staff_imp_${row.employeeCode.replace(/[^a-zA-Z0-9]/g, '_')}`;
 
         // 1. Staff Profile
-        const staffProfile: StaffProfile = {
-          id: staffId,
-          employeeCode: row.employeeCode,
-          fullName: row.fullName,
-          googleEmail: row.googleEmail,
-          department: row.department || 'General',
-          designation: row.designation || 'Staff',
-          monthlySalary: row.inputs.monthlySalary,
-          dateOfJoining: '2026-04-01',
-          employmentType: 'Full-Time',
-          workLocation: 'Bengaluru HQ',
-          salaryEffectiveDate: '2026-04-01',
-          status: 'Active',
-          bankVerificationStatus: 'Pending',
-          createdAt: now,
-          updatedAt: now,
-        };
+        const staffProfile: StaffProfile = matchedStaff
+          ? {
+              ...matchedStaff,
+              fullName: row.fullName,
+              googleEmail: row.googleEmail || matchedStaff.googleEmail,
+              department: row.department || matchedStaff.department,
+              designation: row.designation || matchedStaff.designation,
+              monthlySalary: row.inputs.monthlySalary,
+              updatedAt: now,
+            }
+          : {
+              id: staffId,
+              employeeCode: row.employeeCode,
+              fullName: row.fullName,
+              googleEmail: row.googleEmail,
+              department: row.department || 'General',
+              designation: row.designation || 'Staff',
+              monthlySalary: row.inputs.monthlySalary,
+              dateOfJoining: `${periodId}-01`,
+              employmentType: 'Full-Time',
+              workLocation: 'Bengaluru HQ',
+              salaryEffectiveDate: `${periodId}-01`,
+              status: 'Active',
+              bankVerificationStatus: 'Pending',
+              createdAt: now,
+              updatedAt: now,
+            };
         await saveStaff(staffProfile);
 
         // 2. Payroll Record for specified period
-        const calc = calculatePayroll(row.inputs, days, DEFAULT_PAYROLL_RULES);
+        const calc = calculatePayroll(row.inputs, days, activeRules);
+        sumBase += row.inputs.monthlySalary || 0;
+        sumAdd += calc.grossAdditions || 0;
+        sumDed += calc.totalDeductions || 0;
+        sumNet += calc.netSalary || 0;
+
         records.push({
           id: staffId,
           periodId,
@@ -149,24 +194,34 @@ export const ExcelImportPage: React.FC = () => {
           fullName: row.fullName,
           department: row.department,
           designation: row.designation,
-          dateOfJoining: '2026-04-01',
+          dateOfJoining: staffProfile.dateOfJoining,
+          bankName: staffProfile.bankName,
+          accountNumberMasked: staffProfile.accountNumberMasked,
+          ifsc: staffProfile.ifsc,
           ...row.inputs,
           ...calc,
           slipVersion: 1,
           slipStatus: 'NotGenerated',
           emailStatus: 'NotSent',
-          termsVersionId: 'terms-v1.0',
-          ruleVersionId: DEFAULT_PAYROLL_RULES.id,
+          termsVersionId,
+          ruleVersionId: activeRules.id,
           updatedAt: now,
         });
       }
 
       await savePayrollRecords(records);
+      await updatePayrollPeriod(periodId, {
+        totalEmployees: records.length,
+        totalBaseSalary: sumBase,
+        totalAdditions: sumAdd,
+        totalDeductions: sumDed,
+        totalNetPayout: sumNet,
+      });
 
       await logAuditEvent({
-        actorUid: userProfile?.uid || 'HR',
-        actorEmail: userProfile?.email || 'hr@topclues.in',
-        actorRole: role || 'HR',
+        actorUid: userProfile?.uid || 'SUPER_ADMIN',
+        actorEmail: userProfile?.email || 'ceo@topclues.in',
+        actorRole: role || 'SUPER_ADMIN',
         action: 'MIGRATE_EXCEL_SALARY_WORKBOOK',
         entityType: 'PAYROLL',
         entityId: periodId,
@@ -202,14 +257,17 @@ export const ExcelImportPage: React.FC = () => {
           </p>
         </div>
 
-        <select
-          value={periodId}
-          onChange={(e) => setPeriodId(e.target.value)}
-          className="text-xs px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-medium"
-        >
-          <option value="2026-07">Target Period: July 2026</option>
-          <option value="2026-08">Target Period: August 2026</option>
-        </select>
+        <label className="flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-300">
+          <span>Target Period:</span>
+          <input
+            type="month"
+            value={periodId}
+            onChange={(e) => {
+              if (e.target.value) setPeriodId(e.target.value);
+            }}
+            className="text-xs px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-medium"
+          />
+        </label>
       </div>
 
       {/* File Upload Drop Zone */}

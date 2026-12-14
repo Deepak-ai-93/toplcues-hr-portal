@@ -24,15 +24,20 @@ export const SalaryRevisionsPage: React.FC = () => {
   const [revisions, setRevisions] = useState<SalaryRevision[]>([]);
   const [staffList, setStaffList] = useState<StaffProfile[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [reviewing, setReviewing] = useState<SalaryRevision | null>(null);
 
   useEffect(() => {
     setIsLoading(true);
+    setLoadError(null);
     Promise.all([listSalaryRevisions(), listStaff()])
       .then(([revRows, staffRows]) => {
         setRevisions(revRows);
         setStaffList(staffRows);
+      })
+      .catch((err) => {
+        setLoadError(err instanceof Error ? err.message : 'Failed to load salary revisions.');
       })
       .finally(() => setIsLoading(false));
   }, []);
@@ -60,6 +65,12 @@ export const SalaryRevisionsPage: React.FC = () => {
           Propose Revision
         </button>
       </div>
+
+      {loadError && (
+        <div className="p-3 rounded-lg border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 text-xs text-red-700 dark:text-red-300">
+          {loadError}
+        </div>
+      )}
 
       <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
         <div className="overflow-x-auto">
@@ -119,7 +130,10 @@ export const SalaryRevisionsPage: React.FC = () => {
                           onClick={() => setReviewing(rev)}
                           className="px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700"
                         >
-                          {rev.status === 'PENDING_HR' || rev.status === 'PENDING_CEO' ? 'Review' : 'View'}
+                          {(rev.status === 'PENDING_HR' && (role === 'HR' || role === 'SUPER_ADMIN')) ||
+                          (rev.status === 'PENDING_CEO' && role === 'SUPER_ADMIN')
+                            ? 'Review'
+                            : 'View'}
                         </button>
                       </td>
                     </tr>
@@ -150,6 +164,9 @@ export const SalaryRevisionsPage: React.FC = () => {
           onClose={() => setReviewing(null)}
           onReviewed={(updated) => {
             setRevisions((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+            if (updated.status === 'APPROVED') {
+              void listStaff().then(setStaffList).catch(() => {});
+            }
             setReviewing(null);
           }}
         />

@@ -194,6 +194,7 @@ export const StaffListPage: React.FC = () => {
       ]);
       setStaffList(list);
       setBankRequests(requests);
+      setSelectedStaff((prev) => (prev ? list.find((s) => s.id === prev.id) ?? prev : null));
     } catch (err) {
       console.warn('Error loading staff:', err);
     } finally {
@@ -453,9 +454,8 @@ export const StaffListPage: React.FC = () => {
         },
       });
 
-      // Decrypt or reveal bank details for authorized HR/Admin
       setRevealedBankDetails({
-        fullAccount: selectedStaff.accountNumberMasked?.replace('XXXXXX', '501000') || '50100088991234',
+        fullAccount: selectedStaff.accountNumberMasked || 'Not configured (masked at rest)',
         upi: `${selectedStaff.googleEmail.split('@')[0]}@okaxis`,
       });
     } catch (err) {
@@ -898,17 +898,21 @@ export const StaffListPage: React.FC = () => {
                       </span>
                     </td>
                     <td className="py-3 px-4">
-                      <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => openStaffDetail(staff)}
+                        className="flex items-center gap-3 text-left group"
+                      >
                         <StaffAvatar staff={staff} size="sm" />
                         <div>
-                          <div className="font-semibold text-slate-900 dark:text-slate-100">
+                          <div className="font-semibold text-slate-900 dark:text-slate-100 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
                             {staff.fullName}
                           </div>
                           <div className="text-[11px] font-mono text-slate-400">
                             Joined {formatKolkataDate(staff.dateOfJoining)}
                           </div>
                         </div>
-                      </div>
+                      </button>
                     </td>
 
                     <td className="py-3 px-4">
@@ -956,6 +960,11 @@ export const StaffListPage: React.FC = () => {
                             <div className="text-[11px] text-slate-400 truncate max-w-[190px]">
                               {staff.accountHolderName}
                               {staff.accountType ? ` (${staff.accountType})` : ''}
+                            </div>
+                          )}
+                          {pendingBankRequests.some((r) => r.staffId === staff.id) && (
+                            <div className="text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+                              Pending Bank Update
                             </div>
                           )}
                         </div>
@@ -1522,7 +1531,7 @@ export const StaffListPage: React.FC = () => {
                   <div>
                     <span className="text-slate-400">Verification:</span>
                     <div>
-                      {selectedStaff.bankName
+                      {selectedStaff.bankName || selectedStaff.accountNumberMasked || selectedStaff.ifsc
                         ? `${selectedStaff.bankVerificationStatus || 'Pending'}${
                             selectedStaff.verifiedBy ? ` by ${selectedStaff.verifiedBy}` : ''
                           }`
@@ -1530,6 +1539,45 @@ export const StaffListPage: React.FC = () => {
                     </div>
                   </div>
                 </div>
+
+                {(() => {
+                  const staffPendingReq = pendingBankRequests.find((r) => r.staffId === selectedStaff.id);
+                  if (!staffPendingReq) return null;
+                  return (
+                    <div className="mt-3 p-3 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-[11px] font-semibold text-amber-900 dark:text-amber-200">
+                          Pending Bank Update Request
+                        </div>
+                        {isManagement && (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={reviewingBankReqId === staffPendingReq.id}
+                              onClick={() => handleReviewBankRequest(staffPendingReq, 'APPROVE')}
+                              className="px-2 py-1 text-[11px] font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded disabled:opacity-50"
+                            >
+                              {reviewingBankReqId === staffPendingReq.id ? 'Saving...' : 'Approve & Apply'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={reviewingBankReqId === staffPendingReq.id}
+                              onClick={() => handleReviewBankRequest(staffPendingReq, 'REJECT')}
+                              className="px-2 py-1 text-[11px] font-semibold text-red-700 dark:text-red-300 bg-white dark:bg-slate-900 border border-red-200 dark:border-red-800 hover:bg-red-50 rounded disabled:opacity-50"
+                            >
+                              Reject
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-amber-800 dark:text-amber-300">
+                        {staffPendingReq.accountHolderName} · {staffPendingReq.bankName} ·{' '}
+                        <span className="font-mono">{staffPendingReq.accountNumberMasked}</span> ·{' '}
+                        <span className="font-mono">{staffPendingReq.ifsc}</span> ({staffPendingReq.accountType})
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* Salary Revisions History */}

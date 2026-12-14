@@ -32,6 +32,8 @@ export const TermsPage: React.FC = () => {
   const [selectedVersion, setSelectedVersion] = useState<TermsVersion | null>(null);
   const [isEditing, setIsEditing] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
+  const [saving, setSaving] = useState<boolean>(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   // Edit / Create Form
   const [formVersionNumber, setFormVersionNumber] = useState<string>('');
@@ -47,6 +49,7 @@ export const TermsPage: React.FC = () => {
 
   async function loadTerms() {
     setLoading(true);
+    setLoadError(null);
     try {
       const list = await listTerms();
 
@@ -54,13 +57,14 @@ export const TermsPage: React.FC = () => {
         list.push(INITIAL_TERMS_V1);
       }
 
-      list.sort((a, b) => (b.versionNumber || '').localeCompare(a.versionNumber || ''));
+      list.sort((a, b) => (b.versionNumber || '').localeCompare(a.versionNumber || '', undefined, { numeric: true }));
       setVersions(list);
 
       const published = list.find((v) => v.status === 'Published') || list[0];
       setSelectedVersion(published);
     } catch (err) {
       console.warn('Error loading terms:', err);
+      setLoadError(err instanceof Error ? err.message : 'Failed to load terms versions.');
     } finally {
       setLoading(false);
     }
@@ -89,6 +93,10 @@ export const TermsPage: React.FC = () => {
     }
 
     const versionId = `terms-v${formVersionNumber.trim()}`;
+    if (versions.some((v) => v.id === versionId)) {
+      alert(`Terms version v${formVersionNumber.trim()} already exists. Please use a new version number.`);
+      return;
+    }
     const hash = `hash_v${formVersionNumber}_${Date.now()}`;
 
     const newVersion: TermsVersion = {
@@ -105,6 +113,7 @@ export const TermsPage: React.FC = () => {
       contentHash: hash,
     };
 
+    setSaving(true);
     try {
       await saveTerm(newVersion);
 
@@ -152,17 +161,20 @@ export const TermsPage: React.FC = () => {
       alert(`Terms version ${newVersion.versionNumber} saved successfully.`);
     } catch (err) {
       console.error('Error saving terms:', err);
-      alert('Failed to save terms version.');
+      alert(err instanceof Error ? err.message : 'Failed to save terms version.');
+    } finally {
+      setSaving(false);
     }
   }
 
   async function handlePublishExisting(version: TermsVersion) {
-    if (!isSuperAdmin) return;
+    if (!isSuperAdmin || saving) return;
     const confirmed = window.confirm(
       `Are you sure you want to publish Terms Version ${version.versionNumber}? This will govern future payroll periods.`
     );
     if (!confirmed) return;
 
+    setSaving(true);
     try {
       for (const v of versions) {
         if (v.id !== version.id && v.status === 'Published') {
@@ -201,6 +213,9 @@ export const TermsPage: React.FC = () => {
       await loadTerms();
     } catch (err) {
       console.error('Publish terms error:', err);
+      alert(err instanceof Error ? err.message : 'Failed to publish terms version.');
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -234,7 +249,17 @@ export const TermsPage: React.FC = () => {
         )}
       </div>
 
-      {!isEditing ? (
+      {loadError && (
+        <div className="p-3 rounded-lg border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 text-xs text-red-700 dark:text-red-300">
+          {loadError}
+        </div>
+      )}
+
+      {loading ? (
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-8 text-center text-xs text-slate-400">
+          Loading terms versions...
+        </div>
+      ) : !isEditing ? (
         <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
           {/* Versions Sidebar */}
           <div className="lg:col-span-1 space-y-2">
@@ -297,12 +322,13 @@ export const TermsPage: React.FC = () => {
                     </div>
                   </div>
 
-                  {isSuperAdmin && selectedVersion.status !== 'Published' && (
+                  {isSuperAdmin && selectedVersion.status === 'Draft' && (
                     <button
                       onClick={() => handlePublishExisting(selectedVersion)}
-                      className="px-3 py-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 dark:bg-emerald-950 border border-emerald-200 dark:border-emerald-800 rounded-lg hover:bg-emerald-100"
+                      disabled={saving}
+                      className="px-3 py-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 dark:bg-emerald-950 border border-emerald-200 dark:border-emerald-800 rounded-lg hover:bg-emerald-100 disabled:opacity-50"
                     >
-                      Publish Version
+                      {saving ? 'Publishing...' : 'Publish Version'}
                     </button>
                   )}
                 </div>
@@ -390,21 +416,24 @@ export const TermsPage: React.FC = () => {
           <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
             <button
               onClick={() => setIsEditing(false)}
-              className="px-4 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg"
+              disabled={saving}
+              className="px-4 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg disabled:opacity-50"
             >
               Cancel
             </button>
             <button
               onClick={() => handleSaveNewVersion(false)}
-              className="px-4 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 rounded-lg hover:bg-slate-200"
+              disabled={saving}
+              className="px-4 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 rounded-lg hover:bg-slate-200 disabled:opacity-50"
             >
-              Save as Draft
+              {saving ? 'Saving...' : 'Save as Draft'}
             </button>
             <button
               onClick={() => handleSaveNewVersion(true)}
-              className="px-4 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-sm"
+              disabled={saving}
+              className="px-4 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-sm disabled:opacity-50"
             >
-              Publish & Activate Version
+              {saving ? 'Publishing...' : 'Publish & Activate Version'}
             </button>
           </div>
         </div>

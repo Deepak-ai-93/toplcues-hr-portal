@@ -20,13 +20,19 @@ export const ExpenseClaimsPage: React.FC = () => {
   const [claims, setClaims] = useState<ExpenseClaim[]>([]);
   const [staffList, setStaffList] = useState<StaffProfile[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reviewingId, setReviewingId] = useState<string | null>(null);
 
   useEffect(() => {
     setIsLoading(true);
+    setLoadError(null);
     Promise.all([listExpenseClaims(), listStaff()])
       .then(([claimRows, staffRows]) => {
         setClaims(claimRows);
         setStaffList(staffRows);
+      })
+      .catch((err) => {
+        setLoadError(err instanceof Error ? err.message : 'Failed to load expense claims.');
       })
       .finally(() => setIsLoading(false));
   }, []);
@@ -34,13 +40,20 @@ export const ExpenseClaimsPage: React.FC = () => {
   const staffById = useMemo(() => new Map(staffList.map((s) => [s.id, s])), [staffList]);
 
   async function handleReview(id: string, decision: 'APPROVE' | 'REJECT') {
-    const note =
-      decision === 'REJECT' ? window.prompt('Enter rejection reason (optional):') ?? undefined : undefined;
+    let note: string | undefined;
+    if (decision === 'REJECT') {
+      const promptValue = window.prompt('Enter rejection reason (optional):');
+      if (promptValue === null) return;
+      note = promptValue.trim() || undefined;
+    }
+    setReviewingId(id);
     try {
       const updated = await reviewExpenseClaim(id, decision, note);
       setClaims((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Failed to update claim.');
+    } finally {
+      setReviewingId(null);
     }
   }
 
@@ -54,6 +67,12 @@ export const ExpenseClaimsPage: React.FC = () => {
           Review and approve petrol/fuel, food, other work reimbursements, and telecaller incentives separately from base payroll.
         </p>
       </div>
+
+      {loadError && (
+        <div className="p-3 rounded-lg border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 text-xs text-red-700 dark:text-red-300">
+          {loadError}
+        </div>
+      )}
 
       <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
         <div className="overflow-x-auto">
@@ -103,16 +122,18 @@ export const ExpenseClaimsPage: React.FC = () => {
                           <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"
+                              disabled={reviewingId === c.id}
                               onClick={() => void handleReview(c.id, 'APPROVE')}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-600 text-white hover:bg-emerald-700"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50"
                             >
                               <CheckCircle2 className="w-3.5 h-3.5" />
-                              Approve
+                              {reviewingId === c.id ? 'Saving...' : 'Approve'}
                             </button>
                             <button
                               type="button"
+                              disabled={reviewingId === c.id}
                               onClick={() => void handleReview(c.id, 'REJECT')}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-rose-600 text-white hover:bg-rose-700"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-rose-600 text-white hover:bg-rose-700 disabled:opacity-50"
                             >
                               <XCircle className="w-3.5 h-3.5" />
                               Reject

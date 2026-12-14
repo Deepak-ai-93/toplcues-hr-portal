@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { CompanySettings, PayrollPeriod, PayrollRecord, PayrollRuleConfig, TermsVersion } from '../../types';
-import { getCompanySettings, getPayrollRules, getTerm, listPayrollPeriods, listPayrollRecords } from '../../lib/api';
+import { getCompanySettings, getLatestPublishedTerms, getPayrollRules, getTerm, listPayrollPeriods, listPayrollRecords } from '../../lib/api';
 import { queueOrSendSalarySlipEmail } from '../../lib/emailService';
 import { BulkSendSlipEmailsButton } from '../../components/payroll/BulkSendSlipEmailsButton';
 import { generateSalarySlipPDF, getSalarySlipFileName } from '../../lib/pdfGenerator';
@@ -48,29 +48,32 @@ export const SalarySlipsPage: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    if (periodId) loadSlips(periodId);
-  }, [periodId]);
-
-  async function loadSlips(pId: string) {
+    if (!periodId) return;
+    let active = true;
     setLoading(true);
-    try {
-      const company = await getCompanySettings();
-      if (company) setCompanySettings(company);
-
-      const termsVersion = await getTerm('terms-v1.0');
-      if (termsVersion) setTerms(termsVersion);
-
-      const loadedRules = (await getPayrollRules(DEFAULT_PAYROLL_RULES.id)) ?? DEFAULT_PAYROLL_RULES;
-      setRules(loadedRules);
-
-      const list = await listPayrollRecords(pId);
-      setRecords(list);
-    } catch (err) {
-      console.warn('Error loading slips:', err);
-    } finally {
-      setLoading(false);
-    }
-  }
+    Promise.all([
+      getCompanySettings(),
+      getLatestPublishedTerms().then((t) => t || getTerm('terms-v1.0')),
+      getPayrollRules(DEFAULT_PAYROLL_RULES.id),
+      listPayrollRecords(periodId),
+    ])
+      .then(([companyRes, termsVersion, loadedRules, list]) => {
+        if (!active) return;
+        if (companyRes) setCompanySettings(companyRes);
+        if (termsVersion) setTerms(termsVersion);
+        setRules(loadedRules ?? DEFAULT_PAYROLL_RULES);
+        setRecords(list);
+      })
+      .catch((err) => {
+        if (active) console.warn('Error loading slips:', err);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [periodId]);
 
   function handleDownloadPDF(record: PayrollRecord) {
     if (!company) return;
@@ -110,24 +113,29 @@ export const SalarySlipsPage: React.FC = () => {
     ];
     const monthName = monthNames[parseInt(monthStr, 10) - 1] || 'Current';
 
-    const res = await queueOrSendSalarySlipEmail({
-      record,
-      monthName,
-      year: parseInt(yearStr, 10),
-      company,
-      senderUid: userProfile?.uid || 'HR',
-      senderEmail: userProfile?.email || 'hr@topclues.in',
-      senderRole: (role as 'SUPER_ADMIN' | 'HR') || 'HR',
-    });
+    try {
+      const res = await queueOrSendSalarySlipEmail({
+        record,
+        monthName,
+        year: parseInt(yearStr, 10),
+        company,
+        senderUid: userProfile?.uid || 'HR',
+        senderEmail: userProfile?.email || 'hr@topclues.in',
+        senderRole: (role as 'SUPER_ADMIN' | 'HR') || 'HR',
+      });
 
-    setSendingEmailStaffId(null);
-    if (res.success) {
-      setRecords((prev) =>
-        prev.map((r) => (r.staffId === record.staffId ? { ...r, emailStatus: 'Sent' } : r))
-      );
-      alert(`Salary slip email sent successfully to ${record.fullName}.`);
-    } else {
-      alert(`Email delivery failed: ${res.message}`);
+      if (res.success) {
+        setRecords((prev) =>
+          prev.map((r) => (r.staffId === record.staffId ? { ...r, emailStatus: 'Sent' } : r))
+        );
+        alert(`Salary slip email sent successfully to ${record.fullName}.`);
+      } else {
+        alert(`Email delivery failed: ${res.message}`);
+      }
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Failed to send salary slip email.');
+    } finally {
+      setSendingEmailStaffId(null);
     }
   }
 
@@ -199,7 +207,13 @@ export const SalarySlipsPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {records.length === 0 ? (
+              {loading ? (
+                <tr>
+                  <td colSpan={7} className="py-8 text-center text-slate-400">
+                    Loading salary slips...
+                  </td>
+                </tr>
+              ) : records.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-8 text-center text-slate-400">
                     No salary slips generated for this period yet. Click "Generate Slips" in the Payroll tab.

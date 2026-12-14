@@ -23,9 +23,10 @@ import {
 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { PwaInstallGuideCard } from '../../components/pwa/PwaInstallGuideCard';
-import { EmailJob, LeaveRequest, PayrollPeriod, PayrollRecord, StaffProfile } from '../../types';
-import { listEmailJobs, listLeaveRequests, listPayrollPeriods, listPayrollRecords, listStaff, reviewLeave } from '../../lib/api';
+import { EmailJob, LeaveRequest, PayrollPeriod, PayrollRecord, StaffProfile, UserProfile } from '../../types';
+import { listEmailJobs, listLeaveRequests, listPayrollPeriods, listPayrollRecords, listProfiles, listStaff, reviewLeave } from '../../lib/api';
 import { formatIndianCurrency, formatKolkataDate } from '../../lib/payrollCalculator';
+import { buildStaffLoginRows, summarizeStaffLogins } from '../../lib/staffLoginUtils';
 import { subscribeToLeaveRequests } from '../../lib/notificationService';
 import { useAuth } from '../../lib/authContext';
 
@@ -40,6 +41,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
   const [period, setPeriod] = useState<PayrollPeriod | null>(null);
   const [records, setRecords] = useState<PayrollRecord[]>([]);
   const [staffList, setStaffList] = useState<StaffProfile[]>([]);
+  const [profiles, setProfiles] = useState<UserProfile[]>([]);
   const [emailJobs, setEmailJobs] = useState<EmailJob[]>([]);
   const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>([]);
   const [leaveActionId, setLeaveActionId] = useState<string | null>(null);
@@ -60,15 +62,17 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
   async function loadDashboardData(requestedPeriodId?: string) {
     setLoading(true);
     try {
-      const [loadedPeriods, loadedStaff, loadedEmails, loadedLeaves] = await Promise.all([
+      const [loadedPeriods, loadedStaff, loadedProfiles, loadedEmails, loadedLeaves] = await Promise.all([
         listPayrollPeriods(),
         listStaff(),
+        listProfiles().catch(() => [] as UserProfile[]),
         listEmailJobs(),
         listLeaveRequests().catch(() => [] as LeaveRequest[]),
       ]);
 
       setPeriods(loadedPeriods);
       setStaffList(loadedStaff);
+      setProfiles(loadedProfiles);
       setEmailJobs(loadedEmails);
       setLeaveRequests(loadedLeaves);
 
@@ -96,6 +100,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
 
   const activeStaffCount = staffList.filter((s) => s.status === 'Active').length;
   const inactiveStaffCount = staffList.filter((s) => s.status !== 'Active').length;
+  const loginSummary = summarizeStaffLogins(buildStaffLoginRows(staffList, profiles));
 
   const totalBaseSalary = records.reduce((sum, r) => sum + (r.monthlySalary || 0), 0);
   const totalAdditions = records.reduce((sum, r) => sum + (r.grossAdditions || 0), 0);
@@ -205,7 +210,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
             {activeStaffCount}
           </div>
           <div className="mt-1 text-[11px] text-slate-400 flex items-center gap-1">
-            <span>{inactiveStaffCount} inactive / left</span>
+            <span>{loginSummary.activeLoggedInCount} logged in · {inactiveStaffCount} inactive</span>
           </div>
         </div>
 
@@ -261,7 +266,31 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
       </div>
 
       {/* Operational Dispatch & Execution Status */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+        <button
+          type="button"
+          onClick={() => onNavigate('staff-login-status')}
+          className="text-left bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-indigo-300 dark:hover:border-indigo-700 transition-colors flex items-center justify-between"
+        >
+          <div>
+            <div className="text-xs text-slate-500 flex items-center gap-1.5">
+              <span>Login Members</span>
+              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 tabular-nums">
+                {loginSummary.loginAdoptionPct}%
+              </span>
+            </div>
+            <div className="text-xl font-bold text-slate-900 dark:text-slate-100 mt-1 tabular-nums">
+              {loginSummary.activeLoggedInCount} / {loginSummary.activeCount}
+            </div>
+            <div className="text-[11px] text-slate-400 mt-0.5">
+              {loginSummary.activeNotLoggedInCount} pending · {loginSummary.recent7DaysCount} active (7d)
+            </div>
+          </div>
+          <div className="w-10 h-10 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 flex items-center justify-center shrink-0">
+            <UserCheck className="w-5 h-5" />
+          </div>
+        </button>
+
         <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between">
           <div>
             <div className="text-xs text-slate-500">Salary Slips Generated</div>

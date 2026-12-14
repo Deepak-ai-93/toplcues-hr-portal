@@ -6,6 +6,7 @@
 import { CheckCircle2, X, XCircle } from 'lucide-react';
 import React, { useState } from 'react';
 import { reviewSalaryRevision } from '../../lib/api';
+import { useAuth } from '../../lib/authContext';
 import { formatIndianCurrency, formatKolkataDate } from '../../lib/payrollCalculator';
 import type { SalaryRevision, StaffProfile, UserRole } from '../../types';
 
@@ -24,13 +25,16 @@ export const SalaryRevisionReviewModal: React.FC<SalaryRevisionReviewModalProps>
   onClose,
   onReviewed,
 }) => {
+  const { staffProfile } = useAuth();
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const isSelf = Boolean(staffProfile && revision.staffId === staffProfile.id);
   const canAct =
-    (revision.status === 'PENDING_HR' && (role === 'HR' || role === 'SUPER_ADMIN')) ||
-    (revision.status === 'PENDING_CEO' && role === 'SUPER_ADMIN');
+    !isSelf &&
+    ((revision.status === 'PENDING_HR' && (role === 'HR' || role === 'SUPER_ADMIN')) ||
+      (revision.status === 'PENDING_CEO' && role === 'SUPER_ADMIN'));
 
   async function handleDecision(decision: 'APPROVE' | 'REJECT') {
     if (decision === 'REJECT' && !note.trim()) {

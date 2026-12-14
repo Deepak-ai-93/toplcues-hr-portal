@@ -17,16 +17,10 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { StaffAvatar } from '../../components/staff/StaffAvatar';
 import { listProfiles, listStaff } from '../../lib/api';
 import { formatKolkataDateTime } from '../../lib/payrollCalculator';
+import { buildStaffLoginRows, StaffLoginRow } from '../../lib/staffLoginUtils';
 import type { StaffProfile, UserProfile } from '../../types';
 
 type LoginFilterTab = 'ALL' | 'ALL_ACTIVE' | 'LOGGED_IN' | 'NOT_LOGGED_IN' | 'INACTIVE';
-
-interface StaffLoginRow {
-  staff: StaffProfile;
-  profile: UserProfile | null;
-  hasLoggedIn: boolean;
-  lastLoginMs: number;
-}
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -81,40 +75,10 @@ export const StaffLoginStatusPage: React.FC = () => {
     loadData();
   }, []);
 
-  const rows: StaffLoginRow[] = useMemo(() => {
-    const byStaffId = new Map<string, UserProfile>();
-    const byEmail = new Map<string, UserProfile>();
-
-    for (const profile of profiles) {
-      if (profile.staffId) {
-        byStaffId.set(profile.staffId, profile);
-      }
-      const normalizedEmail = (profile.email || '').trim().toLowerCase();
-      if (normalizedEmail) {
-        byEmail.set(normalizedEmail, profile);
-      }
-    }
-
-    return staffList.map((staff) => {
-      const normalizedStaffEmail = (staff.googleEmail || '').trim().toLowerCase();
-      const normalizedPersonalEmail = (staff.personalEmail || '').trim().toLowerCase();
-      const matchedProfile =
-        byStaffId.get(staff.id) ??
-        (normalizedStaffEmail ? byEmail.get(normalizedStaffEmail) : undefined) ??
-        (normalizedPersonalEmail ? byEmail.get(normalizedPersonalEmail) : undefined) ??
-        null;
-      const lastLoginMs = matchedProfile?.lastLoginAt
-        ? new Date(matchedProfile.lastLoginAt).getTime()
-        : 0;
-
-      return {
-        staff,
-        profile: matchedProfile,
-        hasLoggedIn: Boolean(matchedProfile),
-        lastLoginMs: Number.isNaN(lastLoginMs) ? 0 : lastLoginMs,
-      };
-    });
-  }, [staffList, profiles]);
+  const rows: StaffLoginRow[] = useMemo(
+    () => buildStaffLoginRows(staffList, profiles),
+    [staffList, profiles]
+  );
 
   const activeRows = useMemo(
     () => rows.filter((r) => r.staff.status === 'Active'),

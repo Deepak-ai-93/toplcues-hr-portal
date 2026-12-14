@@ -79,6 +79,7 @@ export const CompanySettingsPage: React.FC = () => {
   const signatureInputRef = useRef<HTMLInputElement>(null);
 
   function safeNonNeg(raw: string, min = 0): number {
+    if (raw.trim() === '') return 0;
     const parsed = Number(raw);
     return Number.isFinite(parsed) ? Math.max(min, parsed) : min;
   }
@@ -132,6 +133,10 @@ export const CompanySettingsPage: React.FC = () => {
       setRateHistory(loadedHistory);
     } catch (err) {
       console.warn('Error loading company settings:', err);
+      setStatusBanner({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to load company settings. Please refresh before saving.',
+      });
     } finally {
       setLoading(false);
     }
@@ -193,21 +198,26 @@ export const CompanySettingsPage: React.FC = () => {
 
     try {
       const now = new Date().toISOString();
+      const normalizedRules: PayrollRuleConfig = {
+        ...updatedRules,
+        latesPerDeductionBlock: Math.max(1, updatedRules.latesPerDeductionBlock || 1),
+      };
       const updatedSettings: CompanySettings = {
         ...settings,
+        signatureMaxBytes: Math.max(64 * 1024, settings.signatureMaxBytes || 1024 * 1024),
         updatedBy: actor,
         updatedAt: now,
       };
 
       await saveCompanySettings(updatedSettings);
-      await savePayrollRules(updatedRules);
+      await savePayrollRules(normalizedRules);
       await insertPayrollRateHistory(ruleDiffs);
-      const recalculatedCount = await recalculateOpenPayrollPeriods(updatedRules);
+      const recalculatedCount = await recalculateOpenPayrollPeriods(normalizedRules);
 
       setSettings(updatedSettings);
       setSavedSettings(updatedSettings);
-      setRules(updatedRules);
-      setSavedRules(updatedRules);
+      setRules(normalizedRules);
+      setSavedRules(normalizedRules);
       setRateHistory(await listPayrollRateHistory().catch(() => rateHistory));
 
       await logAuditEvent({
@@ -920,7 +930,12 @@ export const CompanySettingsPage: React.FC = () => {
       </div>
 
       {/* Department Management */}
-      <DepartmentManagementPanel />
+      <DepartmentManagementPanel
+        onDepartmentsChanged={(nextDepartments) => {
+          setSettings((prev) => ({ ...prev, departments: nextDepartments }));
+          setSavedSettings((prev) => ({ ...prev, departments: nextDepartments }));
+        }}
+      />
 
       {/* Role Management & Rate Change History */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

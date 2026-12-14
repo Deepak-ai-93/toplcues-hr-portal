@@ -36,7 +36,7 @@ export const LeaveRequestsPage: React.FC = () => {
   const [staffList, setStaffList] = useState<StaffProfile[]>([]);
   const [rules, setRules] = useState<PayrollRuleConfig>(DEFAULT_PAYROLL_RULES);
   const [loading, setLoading] = useState<boolean>(true);
-  const [statusFilter, setStatusFilter] = useState<string>('PENDING');
+  const [statusFilter, setStatusFilter] = useState<string>(() => (isCeo ? 'HR_APPROVED' : 'PENDING'));
   const [typeFilter, setTypeFilter] = useState<string>('ALL');
   const [monthFilter, setMonthFilter] = useState<string>('ALL');
   const [searchTerm, setSearchTerm] = useState<string>('');
@@ -67,8 +67,13 @@ export const LeaveRequestsPage: React.FC = () => {
       setRequests(loadedRequests);
       setStaffList(loadedStaff);
       if (loadedRules) setRules(loadedRules);
+      setReviewing((prev) => (prev ? loadedRequests.find((r) => r.id === prev.id) ?? null : null));
     } catch (err) {
       console.warn('Error loading leave requests:', err);
+      setBanner({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to load leave requests.',
+      });
     } finally {
       setLoading(false);
     }
@@ -76,7 +81,7 @@ export const LeaveRequestsPage: React.FC = () => {
 
   const staffById = new Map(staffList.map((member) => [member.id, member]));
   const months = Array.from(new Set(requests.map((request) => request.leaveMonth))).sort().reverse();
-  const currentMonth = new Date().toISOString().slice(0, 7);
+  const currentMonth = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }).slice(0, 7);
 
   const filtered = requests.filter((request) => {
     const staff = staffById.get(request.staffId);
@@ -313,7 +318,13 @@ export const LeaveRequestsPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {filtered.length === 0 ? (
+              {loading ? (
+                <tr>
+                  <td colSpan={8} className="py-8 text-center text-slate-400">
+                    Loading leave requests...
+                  </td>
+                </tr>
+              ) : filtered.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="py-8 text-center text-slate-400">
                     No leave requests match the current filters.
@@ -353,7 +364,8 @@ export const LeaveRequestsPage: React.FC = () => {
                               <>
                                 <button
                                   onClick={() => openReview(request)}
-                                  className="px-2.5 py-1 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-900 rounded transition-colors"
+                                  disabled={quickActionId === request.id}
+                                  className="px-2.5 py-1 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-900 rounded transition-colors disabled:opacity-50"
                                 >
                                   Review
                                 </button>
@@ -370,7 +382,8 @@ export const LeaveRequestsPage: React.FC = () => {
                                 </button>
                                 <button
                                   onClick={() => openReview(request)}
-                                  className="px-2.5 py-1 text-xs font-semibold text-red-600 bg-red-50 hover:bg-red-100 dark:bg-red-950/40 dark:hover:bg-red-950/60 border border-red-200 dark:border-red-900 rounded transition-colors"
+                                  disabled={quickActionId === request.id}
+                                  className="px-2.5 py-1 text-xs font-semibold text-red-600 bg-red-50 hover:bg-red-100 dark:bg-red-950/40 dark:hover:bg-red-950/60 border border-red-200 dark:border-red-900 rounded transition-colors disabled:opacity-50"
                                 >
                                   Not Approve
                                 </button>

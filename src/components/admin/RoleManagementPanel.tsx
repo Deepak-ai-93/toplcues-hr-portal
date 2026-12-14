@@ -17,15 +17,21 @@ export const RoleManagementPanel: React.FC = () => {
   const [editingRoleEmail, setEditingRoleEmail] = useState<string | null>(null);
   const [editingRoleValue, setEditingRoleValue] = useState<'HR' | 'SUPER_ADMIN'>('HR');
   const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
+    setLoadError(null);
     listUserRoles()
       .then((entries) => {
         if (active) setUserRoles(entries);
       })
-      .catch(() => {
-        if (active) setUserRoles([]);
+      .catch((err) => {
+        if (active) {
+          setUserRoles([]);
+          setLoadError(err instanceof Error ? err.message : 'Failed to load user roles.');
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -89,6 +95,7 @@ export const RoleManagementPanel: React.FC = () => {
       if (!window.confirm(`Grant SUPER_ADMIN access to ${email}? This gives full control.`)) return;
     }
 
+    setSaving(true);
     try {
       await upsertUserRole({ email, role: newRoleType, grantedBy: userProfile?.email });
       await logAuditEvent({
@@ -105,6 +112,8 @@ export const RoleManagementPanel: React.FC = () => {
       setUserRoles(await listUserRoles());
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Could not update the role.');
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -211,12 +220,18 @@ export const RoleManagementPanel: React.FC = () => {
           <button
             type="button"
             onClick={handleGrantUserRole}
-            disabled={!normalizedNewRoleEmail.includes('@')}
+            disabled={saving || !normalizedNewRoleEmail.includes('@')}
             className="flex items-center gap-1 px-3 py-1.5 font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>{existingRoleForInput ? 'Update' : 'Grant'}</span>
+            <span>{saving ? 'Saving...' : existingRoleForInput ? 'Update' : 'Grant'}</span>
           </button>
+        </div>
+      )}
+
+      {loadError && (
+        <div className="p-2.5 rounded-lg border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 text-xs text-red-700 dark:text-red-300">
+          {loadError}
         </div>
       )}
 
@@ -283,8 +298,16 @@ export const RoleManagementPanel: React.FC = () => {
                         <div className="flex items-center justify-end gap-2">
                           <button
                             type="button"
-                            onClick={() => handleUpdateUserRole(entry)}
-                            className="text-emerald-600 hover:underline text-[11px] font-semibold"
+                            disabled={saving}
+                            onClick={async () => {
+                              setSaving(true);
+                              try {
+                                await handleUpdateUserRole(entry);
+                              } finally {
+                                setSaving(false);
+                              }
+                            }}
+                            className="text-emerald-600 hover:underline text-[11px] font-semibold disabled:opacity-50"
                           >
                             Save
                           </button>
@@ -307,8 +330,16 @@ export const RoleManagementPanel: React.FC = () => {
                           </button>
                           <button
                             type="button"
-                            onClick={() => handleRevokeUserRole(entry)}
-                            className="text-red-600 hover:underline text-[11px]"
+                            disabled={saving}
+                            onClick={async () => {
+                              setSaving(true);
+                              try {
+                                await handleRevokeUserRole(entry);
+                              } finally {
+                                setSaving(false);
+                              }
+                            }}
+                            className="text-red-600 hover:underline text-[11px] disabled:opacity-50"
                           >
                             Revoke
                           </button>

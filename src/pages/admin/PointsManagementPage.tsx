@@ -24,6 +24,7 @@ export const PointsManagementPage: React.FC = () => {
   const [staffList, setStaffList] = useState<StaffProfile[]>([]);
   const [points, setPoints] = useState<StaffPoint[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [isRecalculating, setIsRecalculating] = useState(false);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -42,25 +43,35 @@ export const PointsManagementPage: React.FC = () => {
           setSelectedPeriod(cur);
         } else if (periodRows.length > 0) {
           setSelectedPeriod(periodRows[0].id);
+        } else {
+          setIsLoading(false);
         }
         setStaffList(staffRows);
         const firstActive = staffRows.find((s) => s.status === 'Active');
         if (firstActive) setAdjStaffId(firstActive.id);
       })
-      .catch(() => undefined);
+      .catch((err) => {
+        setLoadError(err instanceof Error ? err.message : 'Failed to load periods or staff list.');
+        setIsLoading(false);
+      });
   }, []);
 
   async function loadPoints(periodId: string) {
     setIsLoading(true);
+    setLoadError(null);
     try {
       const rows = await listStaffPoints(undefined, periodId || undefined);
       setPoints(rows);
+    } catch (err) {
+      setPoints([]);
+      setLoadError(err instanceof Error ? err.message : 'Failed to load staff points.');
     } finally {
       setIsLoading(false);
     }
   }
 
   useEffect(() => {
+    if (!selectedPeriod) return;
     void loadPoints(selectedPeriod);
   }, [selectedPeriod]);
 
@@ -151,6 +162,12 @@ export const PointsManagementPage: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {loadError && (
+        <div className="p-3 rounded-lg border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 text-xs text-red-700 dark:text-red-300">
+          {loadError}
+        </div>
+      )}
 
       <PointsSummaryCard summary={summary} title="Team Net Points" />
 

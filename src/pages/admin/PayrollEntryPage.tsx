@@ -22,7 +22,7 @@ import {
   Unlock
 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
-import { CompanySettings, PayrollCalculationBreakdown, PayrollPeriod, PayrollRecord, PayrollRuleConfig, StaffProfile, TermsVersion } from '../../types';
+import { CompanySettings, LeaveRequest, PayrollCalculationBreakdown, PayrollPeriod, PayrollRecord, PayrollRuleConfig, StaffProfile, TermsVersion } from '../../types';
 import {
   calculateStaffPointsForPeriod,
   getCompanySettings,
@@ -30,6 +30,7 @@ import {
   getPayrollPeriod,
   getPayrollRules,
   getTerm,
+  listLeaveRequests,
   listPayrollRecords,
   listStaff,
   reopenPayrollPeriod,
@@ -39,6 +40,7 @@ import {
   updatePayrollPeriod,
   updatePayrollRecord
 } from '../../lib/api';
+import { subscribeToLeaveRequests } from '../../lib/notificationService';
 import { logAuditEvent } from '../../lib/auditLogger';
 import { queueOrSendSalarySlipEmail } from '../../lib/emailService';
 import { generateSalarySlipPDF, getSalarySlipFileName } from '../../lib/pdfGenerator';
@@ -93,6 +95,15 @@ export const PayrollEntryPage: React.FC = () => {
   useEffect(() => {
     loadPayrollData(periodId);
   }, [periodId]);
+
+  useEffect(() => {
+    const unsubscribe = subscribeToLeaveRequests(() => {
+      if (!hasUnsavedChanges) {
+        void loadPayrollData(periodId);
+      }
+    });
+    return () => unsubscribe();
+  }, [periodId, hasUnsavedChanges]);
 
   async function loadPayrollData(pId: string) {
     setLoading(true);
@@ -150,27 +161,50 @@ export const PayrollEntryPage: React.FC = () => {
       }
       setPeriod(currentPeriod);
 
-      // 5. Load Records
-      const existingRecords = await listPayrollRecords(pId);
+      // 5. Load Records & CEO-approved leaves for this period
+      const [existingRecords, allLeaveRequests] = await Promise.all([
+        listPayrollRecords(pId),
+        listLeaveRequests().catch(() => [] as LeaveRequest[]),
+      ]);
       const recordMap: Record<string, PayrollRecord> = {};
       existingRecords.forEach((record) => {
         recordMap[record.staffId] = record;
       });
 
+      const approvedLeavesByStaff = new Map<string, { clDays: number; elCount: number; lwpDays: number }>();
+      for (const req of allLeaveRequests) {
+        if (req.status !== 'APPROVED' || req.leaveMonth !== pId) continue;
+        const current = approvedLeavesByStaff.get(req.staffId) ?? { clDays: 0, elCount: 0, lwpDays: 0 };
+        if (req.leaveType === 'CL') current.clDays += req.days;
+        else if (req.leaveType === 'EL') current.elCount += req.days;
+        else if (req.leaveType === 'LWP') current.lwpDays += req.days;
+        approvedLeavesByStaff.set(req.staffId, current);
+      }
+
       // Synchronize with active staff. Draft/calculated periods are recomputed
-      // with the current rules so settings changes take effect immediately.
+      // with the current rules so settings changes and CEO-approved leaves take effect immediately.
       const shouldRecalculate = currentPeriod.status === 'Draft' || currentPeriod.status === 'Calculated';
+      let syncedLeavesStaffCount = 0;
       const synchedRecords: PayrollRecord[] = activeStaff.map((staff) => {
         const existing = recordMap[staff.id];
+        const approved = approvedLeavesByStaff.get(staff.id);
         if (existing) {
           if (!shouldRecalculate) return existing;
+
+          const lwpDays = Math.max(existing.lwpDays, approved?.lwpDays ?? 0);
+          const clDays = Math.max(existing.clDays, approved?.clDays ?? 0);
+          const elCount = Math.max(existing.elCount, approved?.elCount ?? 0);
+
+          if (lwpDays > existing.lwpDays || clDays > existing.clDays || elCount > existing.elCount) {
+            syncedLeavesStaffCount += 1;
+          }
 
           const recalculated = calculatePayroll(
             {
               monthlySalary: staff.monthlySalary,
-              lwpDays: existing.lwpDays,
-              clDays: existing.clDays,
-              elCount: existing.elCount,
+              lwpDays,
+              clDays,
+              elCount,
               lateCount: existing.lateCount,
               extraBreakHours: existing.extraBreakHours,
               earlyLeaveHours: existing.earlyLeaveHours,
@@ -195,17 +229,20 @@ export const PayrollEntryPage: React.FC = () => {
             accountNumberMasked: staff.accountNumberMasked,
             ifsc: staff.ifsc,
             monthlySalary: staff.monthlySalary,
+            lwpDays,
+            clDays,
+            elCount,
             ...recalculated,
             ruleVersionId: loadedRules.id,
           };
         }
 
-        // Initialize new record
+        // Initialize new record with CEO-approved leaves for the period
         const inputs = {
           monthlySalary: staff.monthlySalary,
-          lwpDays: 0,
-          clDays: 0,
-          elCount: 0,
+          lwpDays: approved?.lwpDays ?? 0,
+          clDays: approved?.clDays ?? 0,
+          elCount: approved?.elCount ?? 0,
           lateCount: 0,
           extraBreakHours: 0,
           earlyLeaveHours: 0,
@@ -243,7 +280,13 @@ export const PayrollEntryPage: React.FC = () => {
       });
 
       setRecords(synchedRecords);
-      setHasUnsavedChanges(false);
+      setHasUnsavedChanges(syncedLeavesStaffCount > 0);
+      if (syncedLeavesStaffCount > 0) {
+        setSaveStatus({
+          type: 'info',
+          text: `Synced CEO-approved leaves for ${syncedLeavesStaffCount} staff member(s) into this ${currentPeriod.status} payroll. Click "Save Draft" to persist.`,
+        });
+      }
     } catch (err) {
       console.error('Error loading payroll data:', err);
     } finally {

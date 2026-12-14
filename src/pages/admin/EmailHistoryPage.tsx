@@ -81,6 +81,7 @@ export const EmailHistoryPage: React.FC = () => {
       }
     } catch (err) {
       console.error('Retry error:', err);
+      alert(err instanceof Error ? err.message : 'Failed to retry email delivery.');
     } finally {
       setRetryingJobId(null);
     }
@@ -162,7 +163,13 @@ export const EmailHistoryPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {filteredJobs.length === 0 ? (
+              {loading ? (
+                <tr>
+                  <td colSpan={7} className="py-8 text-center text-slate-400">
+                    Loading email delivery queue...
+                  </td>
+                </tr>
+              ) : filteredJobs.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-8 text-center text-slate-400">
                     No email jobs found. Dispatch salary slips from the Payroll tab to populate queue.
@@ -194,10 +201,14 @@ export const EmailHistoryPage: React.FC = () => {
                           <CheckCircle className="w-3 h-3" />
                           <span>Sent</span>
                         </span>
+                      ) : job.status === 'Pending' || job.status === 'Processing' ? (
+                        <span className="inline-flex items-center gap-1 text-[11px] text-amber-700 bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 rounded font-medium">
+                          <span>{job.status}</span>
+                        </span>
                       ) : (
                         <span className="inline-flex items-center gap-1 text-[11px] text-red-700 bg-red-50 dark:bg-red-950/40 px-2 py-0.5 rounded font-medium">
                           <AlertCircle className="w-3 h-3" />
-                          <span>Failed</span>
+                          <span>{job.status || 'Failed'}</span>
                         </span>
                       )}
                     </td>
