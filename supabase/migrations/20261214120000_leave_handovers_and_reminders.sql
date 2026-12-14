@@ -73,6 +73,8 @@ revoke all on function public.list_active_colleagues() from public, anon;
 grant execute on function public.list_active_colleagues() to authenticated;
 
 -- 3. Update apply_leave to accept p_handovers jsonb and notify assignees + HR + CEO
+drop function if exists public.apply_leave(text, date, date, text, text, text);
+
 create or replace function public.apply_leave(
   p_leave_type text,
   p_start_date date,
@@ -676,3 +678,119 @@ begin
   end if;
 end
 $$;
+
+-- 6. Sync handover status & notify assignees when leave request is Approved / Rejected / Cancelled
+create or replace function public.sync_leave_handovers_on_status_change()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_applicant public.staff;
+  v_rec record;
+  v_profile record;
+  v_title text;
+  v_msg text;
+begin
+  if new.status is not distinct from old.status then
+    return new;
+  end if;
+
+  if new.status not in ('APPROVED', 'REJECTED', 'CANCELLED') then
+    return new;
+  end if;
+
+  select * into v_applicant from public.staff where id = new.staff_id;
+
+  if new.status in ('REJECTED', 'CANCELLED') then
+    for v_rec in
+      select h.id, h.task_summary, asg.id as assignee_id, asg.google_email, asg.personal_email
+      from public.leave_handovers h
+      join public.staff asg on asg.id = h.assignee_staff_id
+      where h.leave_request_id = new.id
+        and h.status in ('ASSIGNED', 'ACKNOWLEDGED')
+    loop
+      update public.leave_handovers
+      set status = 'CANCELLED', updated_at = now()
+      where id = v_rec.id;
+
+      v_title := 'Leave Handover Cancelled (' || initcap(lower(new.status)) || ')';
+      v_msg := coalesce(v_applicant.full_name, new.staff_id) || '''s ' || new.leave_type || ' request (' || new.start_date || ' to ' || new.end_date || ') was ' || lower(new.status) || '. Your handover task is no longer needed: ' || v_rec.task_summary;
+
+      for v_profile in
+        select p.id, p.email
+        from public.profiles p
+        where p.is_active
+          and (
+            p.staff_id = v_rec.assignee_id
+            or lower(p.email) = lower(v_rec.google_email)
+            or (
+              lower(v_rec.google_email) = 'dbagada910@gmail.com'
+              and lower(p.email) = lower(coalesce(v_rec.personal_email, ''))
+            )
+          )
+      loop
+        perform public.create_notification(
+          v_profile.id,
+          v_profile.email,
+          auth.uid(),
+          coalesce(nullif(public.jwt_email(), ''), 'SYSTEM'),
+          coalesce(public.my_role(), 'SYSTEM'),
+          'LEAVE_HANDOVER_CANCELLED',
+          'LEAVE',
+          new.id,
+          v_title,
+          v_msg
+        );
+      end loop;
+    end loop;
+  elsif new.status = 'APPROVED' then
+    for v_rec in
+      select h.id, h.task_summary, asg.id as assignee_id, asg.google_email, asg.personal_email
+      from public.leave_handovers h
+      join public.staff asg on asg.id = h.assignee_staff_id
+      where h.leave_request_id = new.id
+        and h.status in ('ASSIGNED', 'ACKNOWLEDGED')
+    loop
+      v_title := 'Leave Approved – Handover Task Confirmed';
+      v_msg := coalesce(v_applicant.full_name, new.staff_id) || '''s ' || new.leave_type || ' (' || new.start_date || ' to ' || new.end_date || ') has been final approved by CEO. Please cover your assigned handover task: ' || v_rec.task_summary;
+
+      for v_profile in
+        select p.id, p.email
+        from public.profiles p
+        where p.is_active
+          and (
+            p.staff_id = v_rec.assignee_id
+            or lower(p.email) = lower(v_rec.google_email)
+            or (
+              lower(v_rec.google_email) = 'dbagada910@gmail.com'
+              and lower(p.email) = lower(coalesce(v_rec.personal_email, ''))
+            )
+          )
+      loop
+        perform public.create_notification(
+          v_profile.id,
+          v_profile.email,
+          auth.uid(),
+          coalesce(nullif(public.jwt_email(), ''), 'SYSTEM'),
+          coalesce(public.my_role(), 'SUPER_ADMIN'),
+          'LEAVE_HANDOVER_CONFIRMED',
+          'LEAVE',
+          new.id,
+          v_title,
+          v_msg
+        );
+      end loop;
+    end loop;
+  end if;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_sync_leave_handovers_on_status on public.leave_requests;
+create trigger trg_sync_leave_handovers_on_status
+  after update of status on public.leave_requests
+  for each row
+  execute function public.sync_leave_handovers_on_status_change();

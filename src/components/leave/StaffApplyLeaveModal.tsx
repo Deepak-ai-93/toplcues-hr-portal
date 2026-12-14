@@ -40,6 +40,8 @@ export const StaffApplyLeaveModal: React.FC<StaffApplyLeaveModalProps> = ({
   const [leaveDuration, setLeaveDuration] = useState<LeaveDuration>('FULL_DAY');
   const [reason, setReason] = useState('');
   const [colleagues, setColleagues] = useState<ActiveColleague[]>([]);
+  const [colleaguesLoading, setColleaguesLoading] = useState(true);
+  const [colleaguesError, setColleaguesError] = useState<string | null>(null);
   const [selectedHandoverStaffId, setSelectedHandoverStaffId] = useState('');
   const [handovers, setHandovers] = useState<LeaveHandoverInput[]>([]);
   const [errors, setErrors] = useState<string[]>([]);
@@ -47,12 +49,20 @@ export const StaffApplyLeaveModal: React.FC<StaffApplyLeaveModalProps> = ({
 
   useEffect(() => {
     let active = true;
+    setColleaguesLoading(true);
+    setColleaguesError(null);
     listActiveColleagues()
       .then((rows) => {
         if (!active) return;
         setColleagues(rows.filter((c) => c.id !== staffProfile?.id));
       })
-      .catch(() => {});
+      .catch((err) => {
+        if (!active) return;
+        setColleaguesError(err instanceof Error ? err.message : 'Unable to load active staff list.');
+      })
+      .finally(() => {
+        if (active) setColleaguesLoading(false);
+      });
     return () => {
       active = false;
     };
@@ -283,11 +293,16 @@ export const StaffApplyLeaveModal: React.FC<StaffApplyLeaveModalProps> = ({
             <div className="flex items-center gap-2">
               <select
                 value={selectedHandoverStaffId}
+                disabled={colleaguesLoading}
                 onChange={(e) => handleAddHandoverAssignee(e.target.value)}
-                className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+                className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 disabled:opacity-60"
               >
                 <option value="">
-                  {availableColleagues.length === 0
+                  {colleaguesLoading
+                    ? 'Loading active staff members...'
+                    : colleaguesError
+                    ? 'Staff list unavailable (run DB migration)'
+                    : availableColleagues.length === 0
                     ? 'No more active staff members available'
                     : '+ Select staff member to assign handover task...'}
                 </option>
@@ -308,6 +323,12 @@ export const StaffApplyLeaveModal: React.FC<StaffApplyLeaveModalProps> = ({
                 </button>
               )}
             </div>
+
+            {colleaguesError && (
+              <div className="text-[11px] text-amber-700 dark:text-amber-300">
+                Could not load staff list: {colleaguesError}
+              </div>
+            )}
 
             {handovers.length > 0 && (
               <div className="space-y-2 max-h-44 overflow-y-auto pr-1">
