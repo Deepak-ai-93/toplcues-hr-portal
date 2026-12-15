@@ -328,9 +328,9 @@ export const LandingPage: React.FC = () => {
   };
 
   return (
-    <div ref={rootRef} className="min-h-screen overflow-x-hidden bg-white text-slate-900">
+    <div ref={rootRef} className="min-h-dvh overflow-x-clip bg-white text-slate-900">
       {/* ---------------- Header ---------------- */}
-      <header className="sticky top-0 z-40 border-b border-slate-200/70 bg-white/80 backdrop-blur-xl">
+      <header className="sticky top-0 z-40 border-b border-slate-200/70 bg-white/80 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
           <div className="nav-anim flex items-center gap-2.5">
             <img

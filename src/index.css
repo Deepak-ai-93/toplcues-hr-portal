@@ -11,6 +11,31 @@
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
 }
 
+@layer base {
+  html,
+  body {
+    overflow-x: clip;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    touch-action: manipulation;
+  }
+}
+
+/* Prevent iOS Safari auto-zoom on input focus (requires >= 16px computed font-size on touch/mobile) */
+@media (hover: none) and (pointer: coarse), (max-width: 767px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
 /* Tabular figures for all financial calculations & statistics */
 .tabular-nums {
   font-variant-numeric: tabular-nums;

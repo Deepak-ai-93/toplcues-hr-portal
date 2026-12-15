@@ -119,13 +119,13 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, isOpe
     <>
       {isOpen && (
         <div
-          className="fixed inset-0 top-16 z-30 bg-slate-900/50 backdrop-blur-xs lg:hidden"
+          className="fixed inset-0 top-[calc(4rem+env(safe-area-inset-top))] z-30 bg-slate-900/50 backdrop-blur-xs lg:hidden"
           onClick={onClose}
           aria-hidden="true"
         />
       )}
       <aside
-        className={`fixed top-16 bottom-0 left-0 z-40 flex w-72 max-w-[85vw] shrink-0 select-none flex-col justify-between overflow-y-auto bg-slate-50 py-4 transition-transform duration-200 ease-out dark:bg-slate-950 border-r border-slate-200 dark:border-slate-800 lg:static lg:z-auto lg:w-64 lg:translate-x-0 ${
+        className={`fixed top-[calc(4rem+env(safe-area-inset-top))] bottom-0 left-0 z-40 flex w-72 max-w-[85vw] shrink-0 select-none flex-col justify-between overflow-y-auto bg-slate-50 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))] transition-transform duration-200 ease-out dark:bg-slate-950 border-r border-slate-200 dark:border-slate-800 lg:static lg:z-auto lg:w-64 lg:translate-x-0 lg:py-4 ${
           isOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >

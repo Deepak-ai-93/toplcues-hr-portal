@@ -134,7 +134,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ onViewAll })
       </button>
 
       {isOpen && (
-        <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg z-50 overflow-hidden">
+        <div className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-2rem)] sm:w-96 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg z-50 overflow-hidden">
           <div className="px-3.5 py-2.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
               Notifications {unreadCount > 0 ? `(${unreadCount})` : ''}

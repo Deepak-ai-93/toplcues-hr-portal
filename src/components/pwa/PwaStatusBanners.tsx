@@ -38,7 +38,7 @@ export const PwaStatusBanners: React.FC = () => {
       {needRefresh && (
         <div
           role="status"
-          className="fixed bottom-4 left-4 z-50 max-w-sm rounded-xl border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 shadow-xl p-3.5 flex items-start gap-3"
+          className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] left-4 right-4 sm:right-auto z-50 sm:max-w-sm rounded-xl border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 shadow-xl p-3.5 flex items-start gap-3"
         >
           <div className="mt-0.5 p-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 shrink-0">
             <RefreshCw className="w-4 h-4" />

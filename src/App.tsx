@@ -109,7 +109,7 @@ const AppContent: React.FC = () => {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-slate-100 dark:bg-slate-950 flex flex-col items-center justify-center p-4">
+      <div className="min-h-dvh bg-slate-100 dark:bg-slate-950 flex flex-col items-center justify-center p-4">
         <div className="w-10 h-10 border-2 border-slate-300 dark:border-slate-700 border-t-indigo-600 rounded-full animate-spin" />
         <div className="mt-4 text-xs font-semibold text-slate-600 dark:text-slate-400">
           Loading Topclues Solutions Payroll...
@@ -124,7 +124,7 @@ const AppContent: React.FC = () => {
 
   if (role === 'STAFF' && termsCheckLoading) {
     return (
-      <div className="min-h-screen bg-slate-100 dark:bg-slate-950 flex flex-col items-center justify-center p-4">
+      <div className="min-h-dvh bg-slate-100 dark:bg-slate-950 flex flex-col items-center justify-center p-4">
         <div className="w-10 h-10 border-2 border-slate-300 dark:border-slate-700 border-t-indigo-600 rounded-full animate-spin" />
         <div className="mt-4 text-xs font-semibold text-slate-600 dark:text-slate-400">
           Verifying Terms & Conditions...
@@ -237,7 +237,7 @@ const AppContent: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+    <div className="min-h-dvh flex flex-col bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       <PwaStatusBanners />
       <Navbar
         activePeriod={activePeriodLabel}

@@ -19,7 +19,7 @@ export const Navbar: React.FC<NavbarProps> = ({ activePeriod, onToggleSidebar, o
   const { userProfile, staffProfile, role, signOutUser, simulatePersona } = useAuth();
 
   return (
-    <header className="h-16 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-3 sm:px-6 flex items-center justify-between gap-3 sm:gap-6 sticky top-0 z-30">
+    <header className="min-h-16 pt-[env(safe-area-inset-top)] bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-6 sticky top-0 z-30">
       {/* Zone 1: Single text element wordmark */}
       <div className="flex items-center gap-2 sm:gap-3 min-w-0">
         <button
