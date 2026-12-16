@@ -188,6 +188,47 @@ function buildEmailPresentation(row: NotificationEmailRow): EmailPresentation {
         signOff: 'Topclues Solutions HR Desk',
       };
 
+    case 'LEAVE_HANDOVER_ASSIGNED':
+    case 'LEAVE_HANDOVER_CONFIRMED':
+    case 'LEAVE_HANDOVER_REMINDER':
+    case 'LEAVE_HANDOVER_FOLLOWUP':
+    case 'LEAVE_HANDOVER_ACKNOWLEDGED':
+    case 'LEAVE_HANDOVER_COMPLETED':
+    case 'LEAVE_HANDOVER_CANCELLED':
+      return {
+        subject: `${row.title} — Topclues Solutions`,
+        badge:
+          row.type === 'LEAVE_HANDOVER_CANCELLED'
+            ? 'Handover Cancelled'
+            : row.type === 'LEAVE_HANDOVER_COMPLETED'
+            ? 'Handover Completed'
+            : row.type === 'LEAVE_HANDOVER_ACKNOWLEDGED'
+            ? 'Handover Acknowledged'
+            : 'Leave Handover',
+        badgeColor:
+          row.type === 'LEAVE_HANDOVER_CANCELLED'
+            ? '#475569'
+            : row.type === 'LEAVE_HANDOVER_COMPLETED'
+            ? '#047857'
+            : '#4338ca',
+        badgeBg:
+          row.type === 'LEAVE_HANDOVER_CANCELLED'
+            ? '#f1f5f9'
+            : row.type === 'LEAVE_HANDOVER_COMPLETED'
+            ? '#d1fae5'
+            : '#e0e7ff',
+        heading: row.title,
+        intro:
+          row.type === 'LEAVE_HANDOVER_ASSIGNED'
+            ? 'A colleague has assigned you a leave handover task. Please review and acknowledge it in the portal.'
+            : row.type === 'LEAVE_HANDOVER_CONFIRMED'
+            ? 'The leave request has received final approval. Please cover your assigned handover task as scheduled.'
+            : 'Here is an update regarding a leave handover task.',
+        ctaLabel: isManagement ? 'View Leave & Handovers' : 'Open My Handover Tasks',
+        ctaPath: isManagement ? '/admin/leaves' : '/staff/leave',
+        signOff: 'Topclues Solutions HR Desk',
+      };
+
     case 'RESIGNATION_SUBMITTED':
     case 'RESIGNATION_HR_APPROVED':
     case 'RESIGNATION_CEO_APPROVED':
