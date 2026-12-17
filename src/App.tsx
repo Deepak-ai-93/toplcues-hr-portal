@@ -242,7 +242,11 @@ const AppContent: React.FC = () => {
       <Navbar
         activePeriod={activePeriodLabel}
         onToggleSidebar={() => setIsSidebarOpen((open) => !open)}
-        onOpenNotifications={() => setCurrentTab(isManagement ? 'notifications' : 'staff-notifications')}
+        onOpenNotifications={
+          role !== 'SUPER_ADMIN'
+            ? () => setCurrentTab(isManagement ? 'notifications' : 'staff-notifications')
+            : undefined
+        }
       />
       <div className="flex-1 flex overflow-hidden">
         <Sidebar

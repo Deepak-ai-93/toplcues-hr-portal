@@ -152,7 +152,7 @@ export const LeaveRequestsPage: React.FC = () => {
       setBanner({
         type: 'success',
         text: isCeo
-          ? 'Leave request final approved. Notification & email sent to Staff, HR, and CEO.'
+          ? 'Leave request final approved. Notification & email sent to Staff and HR.'
           : 'Leave request approved by HR and forwarded to CEO for final approval.',
       });
       await loadRequests();

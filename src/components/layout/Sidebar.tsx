@@ -77,7 +77,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, isOpe
   const { role } = useAuth();
   const isManagement = role === 'SUPER_ADMIN' || role === 'HR';
 
-  const managementNavItems: { tab: ActiveTab; label: string; icon: React.ComponentType<{ className?: string }>; adminOnly?: boolean; isTemp?: boolean }[] = [
+  const managementNavItems: { tab: ActiveTab; label: string; icon: React.ComponentType<{ className?: string }>; adminOnly?: boolean; hrOnly?: boolean; isTemp?: boolean }[] = [
     { tab: 'dashboard', label: 'Executive Dashboard', icon: LayoutDashboard },
     { tab: 'staff', label: 'Staff Directory', icon: Users },
     { tab: 'staff-login-status', label: 'Staff Login Status', icon: LogIn, isTemp: true },
@@ -88,7 +88,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, isOpe
     { tab: 'salary-revisions', label: 'Salary Revisions', icon: TrendingUp },
     { tab: 'points-management', label: 'Points Management', icon: Award },
     { tab: 'expense-claims', label: 'Expenses & Incentives', icon: IndianRupee },
-    { tab: 'notifications', label: 'Notifications', icon: Bell },
+    { tab: 'notifications', label: 'Notifications', icon: Bell, hrOnly: true },
     { tab: 'salary-slips', label: 'Salary Slips', icon: FileText },
     { tab: 'email-history', label: 'Email Delivery Queue', icon: Mail, adminOnly: true },
     { tab: 'reports', label: 'Reports & Exports', icon: Banknote, adminOnly: true },
@@ -149,7 +149,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, isOpe
           <nav className="space-y-1">
             {isManagement
               ? managementNavItems
-                  .filter((item) => !item.adminOnly || role === 'SUPER_ADMIN')
+                  .filter((item) => (!item.adminOnly || role === 'SUPER_ADMIN') && (!item.hrOnly || role === 'HR'))
                   .map((item) => {
                   const Icon = item.icon;
                   const isActive = currentTab === item.tab;

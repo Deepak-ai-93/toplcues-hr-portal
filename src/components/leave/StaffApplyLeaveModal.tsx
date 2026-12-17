@@ -286,7 +286,7 @@ export const StaffApplyLeaveModal: React.FC<StaffApplyLeaveModalProps> = ({
                 <span>Handover Tasks to Staff (Optional / Multi-Select)</span>
               </div>
               <span className="text-[10px] text-slate-400">
-                Notifies selected staff, HR &amp; CEO
+                Notifies selected staff &amp; HR
               </span>
             </div>
 

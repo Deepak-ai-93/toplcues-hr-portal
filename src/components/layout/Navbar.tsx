@@ -126,7 +126,7 @@ export const Navbar: React.FC<NavbarProps> = ({ activePeriod, onToggleSidebar, o
 
         <PwaInstallPrompt />
 
-        <NotificationBell onViewAll={onOpenNotifications} />
+        {role !== 'SUPER_ADMIN' && <NotificationBell onViewAll={onOpenNotifications} />}
 
         <button
           onClick={signOutUser}

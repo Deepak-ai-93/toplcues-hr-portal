@@ -48,6 +48,19 @@ Deno.serve(async (req) => {
     }
 
     const admin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
+    const { data: profile } = await admin
+      .from('profiles')
+      .select('role')
+      .eq('id', record.recipient_uid)
+      .maybeSingle();
+
+    if (profile?.role === 'SUPER_ADMIN') {
+      return new Response(JSON.stringify({ skipped: 'Super Admin notifications are disabled' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
     const { data: subscriptions, error } = await admin
       .from('push_subscriptions')
       .select('id, endpoint, p256dh, auth')

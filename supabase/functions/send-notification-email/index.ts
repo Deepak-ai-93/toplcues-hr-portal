@@ -539,8 +539,14 @@ Deno.serve(async (req) => {
     }
 
     const role = (profile?.role as RecipientContext['role']) || 'STAFF';
+    if (role === 'SUPER_ADMIN') {
+      return new Response(JSON.stringify({ skipped: 'Super Admin notifications are disabled' }), {
+        status: 200,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
     const fallbackName =
-      role === 'SUPER_ADMIN' ? 'CEO' : role === 'HR' ? 'HR Team' : 'Team Member';
+      role === 'HR' ? 'HR Team' : 'Team Member';
     const recipient: RecipientContext = {
       name: staff?.full_name || profile?.display_name || fallbackName,
       role,
