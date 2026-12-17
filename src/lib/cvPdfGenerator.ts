@@ -11,8 +11,8 @@ export function buildDefaultCvData(staff: StaffProfile): StaffCvData {
   if (staff.cvData) {
     return {
       name: staff.cvData.name || staff.fullName || '',
-      address: staff.cvData.address || staff.workLocation || '',
-      cityStateZip: staff.cvData.cityStateZip || staff.workLocation || '',
+      address: staff.cvData.address || '',
+      cityStateZip: staff.cvData.cityStateZip || '',
       phone: staff.cvData.phone || staff.mobile || '',
       email: staff.cvData.email || staff.personalEmail || staff.googleEmail || '',
       linkedIn: staff.cvData.linkedIn || staff.fullName || '',
@@ -28,8 +28,8 @@ export function buildDefaultCvData(staff: StaffProfile): StaffCvData {
 
   return {
     name: staff.fullName || '',
-    address: staff.workLocation || '',
-    cityStateZip: staff.workLocation || '',
+    address: '',
+    cityStateZip: '',
     phone: staff.mobile || '',
     email: staff.personalEmail || staff.googleEmail || '',
     linkedIn: staff.fullName || '',
@@ -47,7 +47,10 @@ export function buildDefaultCvData(staff: StaffProfile): StaffCvData {
       {
         jobTitle: staff.designation || '',
         companyName: 'Topclues Solutions',
-        cityState: staff.workLocation || '',
+        cityState:
+          staff.workLocation && !staff.workLocation.toLowerCase().includes('topclues')
+            ? staff.workLocation
+            : '',
         datesOfEmployment: staff.dateOfJoining ? `${staff.dateOfJoining} to present` : '',
         responsibilities: ['', '', ''],
       },
@@ -72,11 +75,69 @@ export function buildDefaultCvData(staff: StaffProfile): StaffCvData {
 
 function safePdfStr(val: string | undefined | null): string {
   return String(val ?? '')
+    .replace(/\r\n/g, '\n')
     .replace(/₹/g, 'Rs. ')
     .replace(/[–—]/g, '-')
     .replace(/[“”]/g, '"')
     .replace(/[‘’]/g, "'")
+    .replace(/[^\S\n]+/g, ' ')
     .trim();
+}
+
+/**
+ * Wraps text strictly within maxWidthMm using the active jsPDF font/size,
+ * including breaking ultra-long unbroken tokens so text never overflows or overlaps.
+ */
+function wrapTextStrict(doc: jsPDF, rawText: string, maxWidthMm: number): string[] {
+  const cleaned = safePdfStr(rawText);
+  if (!cleaned) return ['-'];
+
+  const result: string[] = [];
+  const paragraphs = cleaned.split('\n');
+
+  for (const para of paragraphs) {
+    const trimmedPara = para.trim();
+    if (!trimmedPara) {
+      result.push('');
+      continue;
+    }
+
+    const words = trimmedPara.split(' ');
+    let currentLine = '';
+
+    for (const word of words) {
+      const candidate = currentLine ? `${currentLine} ${word}` : word;
+      if (doc.getTextWidth(candidate) <= maxWidthMm) {
+        currentLine = candidate;
+      } else {
+        if (currentLine) {
+          result.push(currentLine);
+          currentLine = '';
+        }
+        if (doc.getTextWidth(word) <= maxWidthMm) {
+          currentLine = word;
+        } else {
+          // Break overlong unbroken token character-by-character
+          let chunk = '';
+          for (const ch of word) {
+            if (doc.getTextWidth(chunk + ch) <= maxWidthMm) {
+              chunk += ch;
+            } else {
+              if (chunk) result.push(chunk);
+              chunk = ch;
+            }
+          }
+          currentLine = chunk;
+        }
+      }
+    }
+
+    if (currentLine) {
+      result.push(currentLine);
+    }
+  }
+
+  return result.length > 0 ? result : ['-'];
 }
 
 /**
@@ -102,8 +163,8 @@ export function generateReferenceCvPdf(
     }
   };
 
-  const drawSectionHeading = (title: string, withGrayBar = true) => {
-    ensureSpace(16);
+  const drawSectionHeading = (title: string, withGrayBar = true, minContentSpace = 12) => {
+    ensureSpace(16 + minContentSpace);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(11);
     doc.setTextColor(15, 23, 42);
@@ -120,16 +181,16 @@ export function generateReferenceCvPdf(
 
   const drawBorderedRow = (
     cells: { text: string; width: number; bold?: boolean }[],
-    minHeight = 6.2
+    minHeight = 6.5
   ) => {
+    const cellPadX = 2; // 2mm left + 2mm right = 4mm total horizontal padding
     doc.setFontSize(9.5);
     const wrappedPerCell = cells.map((cell) => {
       doc.setFont('helvetica', cell.bold ? 'bold' : 'normal');
-      const lines = doc.splitTextToSize(safePdfStr(cell.text) || '-', cell.width - 3) as string[];
-      return lines.length > 0 ? lines : ['-'];
+      return wrapTextStrict(doc, cell.text, cell.width - cellPadX * 2);
     });
     const maxLines = Math.max(...wrappedPerCell.map((l) => l.length), 1);
-    const rowHeight = Math.max(minHeight, maxLines * lineH + 2.2);
+    const rowHeight = Math.max(minHeight, maxLines * lineH + 2.6);
 
     ensureSpace(rowHeight + 1);
 
@@ -144,7 +205,9 @@ export function generateReferenceCvPdf(
       doc.setFontSize(9.5);
       const lines = wrappedPerCell[idx];
       lines.forEach((line, lineIdx) => {
-        doc.text(line, x + 1.5, y + 4.3 + lineIdx * lineH);
+        if (line) {
+          doc.text(line, x + cellPadX, y + 4.4 + lineIdx * lineH);
+        }
       });
       x += cell.width;
     });
@@ -164,7 +227,7 @@ export function generateReferenceCvPdf(
   y += 6;
 
   // Personal Information 2-column table
-  const labelW = 30;
+  const labelW = 34;
   const valW = contentWidth - labelW;
   const personalRows: [string, string][] = [
     ['Name:', cv.name],
@@ -184,14 +247,16 @@ export function generateReferenceCvPdf(
 
   // Objective
   if (safePdfStr(cv.objective)) {
-    drawSectionHeading('Objective');
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(10);
+    const objLines = wrapTextStrict(doc, cv.objective, contentWidth);
+    drawSectionHeading('Objective', true, Math.min(objLines.length, 3) * lineH);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(10);
     doc.setTextColor(20, 20, 20);
-    const objLines = doc.splitTextToSize(safePdfStr(cv.objective), contentWidth) as string[];
-    ensureSpace(objLines.length * lineH + 4);
     objLines.forEach((line) => {
-      doc.text(line, marginX, y);
+      ensureSpace(lineH + 1);
+      if (line) doc.text(line, marginX, y);
       y += lineH;
     });
     y += 5;
@@ -236,10 +301,10 @@ export function generateReferenceCvPdf(
     (e) => safePdfStr(e.jobTitle) || safePdfStr(e.companyName) || safePdfStr(e.datesOfEmployment)
   );
   if (expList.length > 0) {
-    drawSectionHeading('Professional Experience');
-    const e1 = 40;
+    drawSectionHeading('Professional Experience', true, 16);
+    const e1 = 44;
     const e2 = 42;
-    const e3 = 42;
+    const e3 = 40;
     const e4 = contentWidth - e1 - e2 - e3;
     drawBorderedRow([
       { text: 'Job Title', width: e1 },
@@ -257,7 +322,7 @@ export function generateReferenceCvPdf(
       const resp = (exp.responsibilities || []).filter((r) => safePdfStr(r));
       if (resp.length > 0) {
         drawBorderedRow([
-          { text: 'Responsibilities/Achievements', width: e1 },
+          { text: 'Responsibilities / Achievements', width: e1 },
           { text: resp[0] || '-', width: e2 },
           { text: resp[1] || '-', width: e3 },
           { text: resp[2] || '-', width: e4 },
@@ -267,18 +332,52 @@ export function generateReferenceCvPdf(
     y += 6;
   }
 
-  // Skills
+  // Skills (supports multi-line & "Category: details" formatting without orphaned heading)
   if (safePdfStr(cv.skills)) {
-    drawSectionHeading('Skills');
-    doc.setFont('helvetica', 'bold');
+    const rawSkillLines = safePdfStr(cv.skills).split('\n');
+    drawSectionHeading('Skills', true, 12);
     doc.setFontSize(10);
     doc.setTextColor(20, 20, 20);
-    const skillLines = doc.splitTextToSize(safePdfStr(cv.skills), contentWidth) as string[];
-    ensureSpace(skillLines.length * lineH + 4);
-    skillLines.forEach((line) => {
-      doc.text(line, marginX, y);
-      y += lineH;
-    });
+
+    for (const rawLine of rawSkillLines) {
+      const trimmed = rawLine.trim();
+      if (!trimmed) {
+        y += lineH * 0.6;
+        continue;
+      }
+
+      const colonIdx = trimmed.indexOf(':');
+      if (colonIdx > 0 && colonIdx <= 32) {
+        const keyPart = `${trimmed.slice(0, colonIdx).trim()}: `;
+        const valPart = trimmed
+          .slice(colonIdx + 1)
+          .trim()
+          .replace(/,([^\s])/g, ', $1');
+        doc.setFont('helvetica', 'bold');
+        const keyW = Math.min(doc.getTextWidth(keyPart), contentWidth * 0.48);
+        doc.setFont('helvetica', 'normal');
+        const valLines = wrapTextStrict(doc, valPart || '-', contentWidth - keyW);
+
+        ensureSpace(valLines.length * lineH + 1);
+        doc.setFont('helvetica', 'bold');
+        doc.text(keyPart, marginX, y);
+        doc.setFont('helvetica', 'normal');
+        valLines.forEach((vLine, idx) => {
+          if (idx > 0) ensureSpace(lineH + 1);
+          doc.text(vLine, idx === 0 ? marginX + keyW : marginX + keyW, y);
+          y += lineH;
+        });
+      } else {
+        const formatted = trimmed.replace(/,([^\s])/g, ', $1');
+        doc.setFont('helvetica', 'normal');
+        const lines = wrapTextStrict(doc, formatted, contentWidth);
+        lines.forEach((l) => {
+          ensureSpace(lineH + 1);
+          doc.text(l, marginX, y);
+          y += lineH;
+        });
+      }
+    }
     y += 5;
   }
 
