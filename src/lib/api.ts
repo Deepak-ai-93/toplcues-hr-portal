@@ -823,15 +823,7 @@ export async function applyLeave(input: {
   endDate: string;
   reason: string;
   staffId?: string;
-  handovers?: LeaveHandoverInput[];
 }): Promise<LeaveRequest> {
-  const handoversPayload = (input.handovers ?? [])
-    .filter((h) => h.assigneeStaffId && h.taskSummary.trim())
-    .map((h) => ({
-      assignee_staff_id: h.assigneeStaffId,
-      task_summary: h.taskSummary.trim(),
-    }));
-
   const row = await callRpc<LeaveRequest>('apply_leave', {
     p_leave_type: input.leaveType,
     p_start_date: input.startDate,
@@ -839,7 +831,7 @@ export async function applyLeave(input: {
     p_reason: input.reason,
     p_staff_id: input.staffId ?? null,
     p_leave_duration: input.leaveDuration ?? 'FULL_DAY',
-    p_handovers: handoversPayload,
+    p_handovers: [],
   });
   void dispatchNotificationEmails('LEAVE', row.id);
   return { ...row, days: num(row.days, 0) };

@@ -23,8 +23,8 @@ import {
 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { PwaInstallGuideCard } from '../../components/pwa/PwaInstallGuideCard';
-import { EmailJob, LeaveHandover, LeaveRequest, PayrollPeriod, PayrollRecord, StaffProfile, UserProfile } from '../../types';
-import { listEmailJobs, listLeaveHandovers, listLeaveRequests, listPayrollPeriods, listPayrollRecords, listProfiles, listStaff, reviewLeave } from '../../lib/api';
+import { EmailJob, LeaveRequest, PayrollPeriod, PayrollRecord, StaffProfile, UserProfile } from '../../types';
+import { listEmailJobs, listLeaveRequests, listPayrollPeriods, listPayrollRecords, listProfiles, listStaff, reviewLeave } from '../../lib/api';
 import { formatIndianCurrency, formatKolkataDate } from '../../lib/payrollCalculator';
 import { buildStaffLoginRows, summarizeStaffLogins } from '../../lib/staffLoginUtils';
 import { subscribeToLeaveRequests, subscribeToStaffLoginStatus } from '../../lib/notificationService';
@@ -44,7 +44,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
   const [profiles, setProfiles] = useState<UserProfile[]>([]);
   const [emailJobs, setEmailJobs] = useState<EmailJob[]>([]);
   const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>([]);
-  const [handoversByRequest, setHandoversByRequest] = useState<Map<string, LeaveHandover[]>>(new Map());
   const [leaveActionId, setLeaveActionId] = useState<string | null>(null);
   const [leaveBanner, setLeaveBanner] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -72,22 +71,14 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
   async function loadDashboardData(requestedPeriodId?: string) {
     setLoading(true);
     try {
-      const [loadedPeriods, loadedStaff, loadedProfiles, loadedEmails, loadedLeaves, loadedHandovers] = await Promise.all([
+      const [loadedPeriods, loadedStaff, loadedProfiles, loadedEmails, loadedLeaves] = await Promise.all([
         listPayrollPeriods(),
         listStaff(),
         listProfiles().catch(() => [] as UserProfile[]),
         listEmailJobs(),
         listLeaveRequests().catch(() => [] as LeaveRequest[]),
-        listLeaveHandovers().catch(() => [] as LeaveHandover[]),
       ]);
 
-      const groupedHandovers = new Map<string, LeaveHandover[]>();
-      for (const h of loadedHandovers) {
-        const list = groupedHandovers.get(h.leaveRequestId) ?? [];
-        list.push(h);
-        groupedHandovers.set(h.leaveRequestId, list);
-      }
-      setHandoversByRequest(groupedHandovers);
       setPeriods(loadedPeriods);
       setStaffList(loadedStaff);
       setProfiles(loadedProfiles);
@@ -403,17 +394,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
                       <span className="font-semibold">{req.leaveType}</span> · {formatKolkataDate(req.startDate)} →{' '}
                       {formatKolkataDate(req.endDate)} ({req.days}d) · {req.reason}
                     </div>
-                    {(handoversByRequest.get(req.id) ?? []).length > 0 && (
-                      <div className="text-[11px] text-indigo-700 dark:text-indigo-300 mt-1">
-                        <span className="font-semibold">Handover:</span>{' '}
-                        {(handoversByRequest.get(req.id) ?? [])
-                          .map((h) => {
-                            const assignee = staffById.get(h.assigneeStaffId);
-                            return `${assignee?.fullName || h.assigneeStaffId} (${h.taskSummary}) [${h.status}]`;
-                          })
-                          .join(' · ')}
-                      </div>
-                    )}
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <span
