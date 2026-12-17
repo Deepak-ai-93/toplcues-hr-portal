@@ -288,7 +288,11 @@ export const StaffProfilePage: React.FC<StaffProfilePageProps> = ({ onOpenBankDe
           <h3 className="text-xs font-semibold text-slate-800 dark:text-slate-200">
             My Employment Documents (Offer Letters & Letters)
           </h3>
-          <DocumentList documents={documents} />
+          <DocumentList
+            documents={documents.filter(
+              (d) => d.documentType !== 'CV_SIGNATURE' && d.documentType !== 'CV_ATTACHMENT'
+            )}
+          />
         </div>
 
         {staffProfile && (
