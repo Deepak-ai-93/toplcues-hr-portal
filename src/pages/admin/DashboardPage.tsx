@@ -198,12 +198,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
           >
             View Slips
           </button>
-          <button
-            onClick={() => onNavigate('staff-login-status')}
-            className="px-3.5 py-1.5 text-xs font-semibold text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 rounded-lg hover:bg-amber-100 dark:hover:bg-amber-950/60 transition-colors whitespace-nowrap"
-          >
-            Staff Login Status (Temp)
-          </button>
         </div>
       </div>
 
@@ -212,7 +206,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
         {/* Active Staff */}
         <button
           type="button"
-          onClick={() => onNavigate('staff-login-status')}
+          onClick={() => onNavigate('staff')}
           className="text-left bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs hover:border-indigo-300 dark:hover:border-indigo-700 transition-colors cursor-pointer"
         >
           <div className="text-[11px] font-medium text-slate-500 flex items-center justify-between">
@@ -283,7 +277,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
         <button
           type="button"
-          onClick={() => onNavigate('staff-login-status')}
+          onClick={() => onNavigate('staff')}
           className="text-left bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-indigo-300 dark:hover:border-indigo-700 transition-colors flex items-center justify-between"
         >
           <div>

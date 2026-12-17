@@ -21,9 +21,10 @@ import {
   UserCheck,
   UserPlus,
   Users,
+  UserX,
   X
 } from 'lucide-react';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   BankAccountType,
   BankChangeRequest,
@@ -32,13 +33,15 @@ import {
   STAFF_DEPARTMENTS,
   SalaryHistoryEntry,
   StaffProfile,
-  StaffStatus
+  StaffStatus,
+  UserProfile
 } from '../../types';
 import {
   addSalaryHistory,
   clearStaffBankDetails,
   getConfiguredDepartments,
   listBankChangeRequests,
+  listProfiles,
   listSalaryHistory,
   listStaff,
   reviewBankChangeRequest,
@@ -48,7 +51,8 @@ import {
 } from '../../lib/api';
 import { logAuditEvent } from '../../lib/auditLogger';
 import { supabase } from '../../lib/supabase';
-import { formatIndianCurrency, formatKolkataDate } from '../../lib/payrollCalculator';
+import { formatIndianCurrency, formatKolkataDate, formatKolkataDateTime } from '../../lib/payrollCalculator';
+import { buildStaffLoginRows, summarizeStaffLogins } from '../../lib/staffLoginUtils';
 import { useAuth } from '../../lib/authContext';
 import { DecimalInput } from '../../components/DecimalInput';
 import { DepartmentManagementPanel } from '../../components/admin/DepartmentManagementPanel';
@@ -63,12 +67,14 @@ export const StaffListPage: React.FC = () => {
   const isManagement = role === 'SUPER_ADMIN' || role === 'HR';
 
   const [staffList, setStaffList] = useState<StaffProfile[]>([]);
+  const [profiles, setProfiles] = useState<UserProfile[]>([]);
   const [bankRequests, setBankRequests] = useState<BankChangeRequest[]>([]);
   const [reviewingBankReqId, setReviewingBankReqId] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [departmentFilter, setDepartmentFilter] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
+  const [loginFilter, setLoginFilter] = useState<'ALL' | 'LOGGED_IN' | 'NOT_LOGGED_IN'>('ALL');
 
   // Add / Edit Modal State
   const [isAddModalOpen, setIsAddModalOpen] = useState<boolean>(false);
@@ -178,6 +184,13 @@ export const StaffListPage: React.FC = () => {
           listStaff().then(setStaffList).catch(() => {});
         }
       )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'profiles' },
+        () => {
+          listProfiles().then(setProfiles).catch(() => {});
+        }
+      )
       .subscribe();
 
     return () => {
@@ -188,12 +201,14 @@ export const StaffListPage: React.FC = () => {
   async function loadStaff() {
     setLoading(true);
     try {
-      const [list, requests] = await Promise.all([
+      const [list, requests, loadedProfiles] = await Promise.all([
         listStaff(),
         listBankChangeRequests().catch(() => [] as BankChangeRequest[]),
+        listProfiles().catch(() => [] as UserProfile[]),
       ]);
       setStaffList(list);
       setBankRequests(requests);
+      setProfiles(loadedProfiles);
       setSelectedStaff((prev) => (prev ? list.find((s) => s.id === prev.id) ?? prev : null));
     } catch (err) {
       console.warn('Error loading staff:', err);
@@ -238,6 +253,19 @@ export const StaffListPage: React.FC = () => {
 
   const pendingBankRequests = bankRequests.filter((r) => r.status === 'Pending');
 
+  const loginRows = useMemo(
+    () => buildStaffLoginRows(staffList, profiles),
+    [staffList, profiles]
+  );
+  const loginByStaffId = useMemo(
+    () => new Map(loginRows.map((row) => [row.staff.id, row])),
+    [loginRows]
+  );
+  const loginSummary = useMemo(
+    () => summarizeStaffLogins(loginRows),
+    [loginRows]
+  );
+
   // Filter staff list
   const viewStaff = staffList.filter((s) =>
     directoryView === 'current' ? s.status === 'Active' : s.status !== 'Active'
@@ -251,8 +279,12 @@ export const StaffListPage: React.FC = () => {
 
     const matchesDept = departmentFilter === 'ALL' || s.department === departmentFilter;
     const matchesStatus = statusFilter === 'ALL' || s.status === statusFilter;
+    const loginInfo = loginByStaffId.get(s.id);
+    const matchesLogin =
+      loginFilter === 'ALL' ||
+      (loginFilter === 'LOGGED_IN' ? Boolean(loginInfo?.hasLoggedIn) : !loginInfo?.hasLoggedIn);
 
-    return matchesSearch && matchesDept && matchesStatus;
+    return matchesSearch && matchesDept && matchesStatus && matchesLogin;
   });
 
   async function handleAddStaffSubmit(e: React.FormEvent) {
@@ -796,6 +828,86 @@ export const StaffListPage: React.FC = () => {
         </div>
       )}
 
+      {/* Real-time Login Summary Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <button
+          type="button"
+          onClick={() => {
+            setDirectoryView('current');
+            setLoginFilter('ALL');
+          }}
+          className={`text-left bg-white dark:bg-slate-900 p-3.5 rounded-xl border transition-colors cursor-pointer ${
+            loginFilter === 'ALL'
+              ? 'border-slate-400 dark:border-slate-600 shadow-xs'
+              : 'border-slate-200 dark:border-slate-800 hover:border-slate-300'
+          }`}
+        >
+          <div className="text-[11px] font-medium text-slate-500 flex items-center justify-between">
+            <span>Total Active Staff</span>
+            <Users className="w-4 h-4 text-slate-400" />
+          </div>
+          <div className="mt-1.5 text-xl font-bold text-slate-900 dark:text-slate-100 tabular-nums">
+            {loginSummary.activeCount}
+          </div>
+          <div className="text-[11px] text-slate-400 mt-0.5">
+            Click to show all active employees
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setDirectoryView('current');
+            setLoginFilter('LOGGED_IN');
+          }}
+          className={`text-left bg-white dark:bg-slate-900 p-3.5 rounded-xl border transition-colors cursor-pointer ${
+            loginFilter === 'LOGGED_IN'
+              ? 'border-emerald-500 ring-1 ring-emerald-500/30 shadow-xs'
+              : 'border-emerald-200/80 dark:border-emerald-800/50 hover:border-emerald-400'
+          }`}
+        >
+          <div className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400 flex items-center justify-between">
+            <span>Active Login (Logged In)</span>
+            <UserCheck className="w-4 h-4 text-emerald-500" />
+          </div>
+          <div className="mt-1.5 flex items-baseline gap-2">
+            <span className="text-xl font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+              {loginSummary.activeLoggedInCount}
+            </span>
+            <span className="text-xs font-semibold text-emerald-600/80 dark:text-emerald-400/80 tabular-nums">
+              ({loginSummary.loginAdoptionPct}%)
+            </span>
+          </div>
+          <div className="text-[11px] text-slate-400 mt-0.5">
+            Click to view logged-in employees
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setDirectoryView('current');
+            setLoginFilter('NOT_LOGGED_IN');
+          }}
+          className={`text-left bg-white dark:bg-slate-900 p-3.5 rounded-xl border transition-colors cursor-pointer ${
+            loginFilter === 'NOT_LOGGED_IN'
+              ? 'border-amber-500 ring-1 ring-amber-500/30 shadow-xs'
+              : 'border-amber-200/80 dark:border-amber-800/50 hover:border-amber-400'
+          }`}
+        >
+          <div className="text-[11px] font-medium text-amber-700 dark:text-amber-400 flex items-center justify-between">
+            <span>Not Active Login (Pending)</span>
+            <UserX className="w-4 h-4 text-amber-500" />
+          </div>
+          <div className="mt-1.5 text-xl font-bold text-amber-600 dark:text-amber-400 tabular-nums">
+            {loginSummary.activeNotLoggedInCount}
+          </div>
+          <div className="text-[11px] text-slate-400 mt-0.5">
+            Click to view employees not logged in yet
+          </div>
+        </button>
+      </div>
+
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <button
           onClick={() => setDirectoryView('current')}
@@ -856,6 +968,16 @@ export const StaffListPage: React.FC = () => {
             <option value="Inactive">Inactive</option>
             <option value="Left">Left</option>
           </select>
+
+          <select
+            value={loginFilter}
+            onChange={(e) => setLoginFilter(e.target.value as 'ALL' | 'LOGGED_IN' | 'NOT_LOGGED_IN')}
+            className="text-xs px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300"
+          >
+            <option value="ALL">All Logins</option>
+            <option value="LOGGED_IN">Active Login ({loginSummary.activeLoggedInCount})</option>
+            <option value="NOT_LOGGED_IN">Not Logged In ({loginSummary.activeNotLoggedInCount})</option>
+          </select>
         </div>
       </div>
 
@@ -871,6 +993,7 @@ export const StaffListPage: React.FC = () => {
                 <th className="py-3 px-4 font-semibold">Google Email</th>
                 <th className="py-3 px-4 font-semibold text-right">Monthly Salary</th>
                 <th className="py-3 px-4 font-semibold">Bank Details</th>
+                <th className="py-3 px-4 font-semibold">Portal Login</th>
                 <th className="py-3 px-4 font-semibold">Status</th>
                 {directoryView === 'old' && (
                   <>
@@ -885,7 +1008,7 @@ export const StaffListPage: React.FC = () => {
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {filteredStaff.length === 0 ? (
                 <tr>
-                  <td colSpan={directoryView === 'old' ? 11 : 8} className="py-8 text-center text-slate-400">
+                  <td colSpan={directoryView === 'old' ? 12 : 9} className="py-8 text-center text-slate-400">
                     No staff records found matching criteria.
                   </td>
                 </tr>
@@ -971,6 +1094,33 @@ export const StaffListPage: React.FC = () => {
                       ) : (
                         <span className="text-[11px] text-slate-400">Restricted</span>
                       )}
+                    </td>
+
+                    <td className="py-3 px-4 whitespace-nowrap">
+                      {(() => {
+                        const loginInfo = loginByStaffId.get(staff.id);
+                        if (loginInfo?.hasLoggedIn) {
+                          return (
+                            <div className="space-y-0.5">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
+                                <UserCheck className="w-3 h-3" />
+                                Active Login
+                              </span>
+                              {loginInfo.profile?.lastLoginAt && (
+                                <div className="text-[10px] text-slate-400 font-mono">
+                                  {formatKolkataDateTime(loginInfo.profile.lastLoginAt)}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        }
+                        return (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
+                            <UserX className="w-3 h-3" />
+                            Not Logged In
+                          </span>
+                        );
+                      })()}
                     </td>
 
                     <td className="py-3 px-4">

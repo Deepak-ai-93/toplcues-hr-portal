@@ -17,7 +17,6 @@ import {
   HelpCircle,
   History,
   LayoutDashboard,
-  LogIn,
   Mail,
   IndianRupee,
   ScrollText,
@@ -80,7 +79,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, isOpe
   const managementNavItems: { tab: ActiveTab; label: string; icon: React.ComponentType<{ className?: string }>; adminOnly?: boolean; hrOnly?: boolean; isTemp?: boolean }[] = [
     { tab: 'dashboard', label: 'Executive Dashboard', icon: LayoutDashboard },
     { tab: 'staff', label: 'Staff Directory', icon: Users },
-    { tab: 'staff-login-status', label: 'Staff Login Status', icon: LogIn, isTemp: true },
     { tab: 'payroll', label: 'Payroll & Attendance', icon: Calculator },
     { tab: 'leave-requests', label: 'Leave Requests', icon: CalendarDays },
     { tab: 'leave-calendar', label: 'Team Leave Calendar', icon: Calendar },
