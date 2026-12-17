@@ -8,6 +8,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { DocumentList } from '../../components/staff/DocumentList';
 import { formatTime12h } from '../../components/staff/ShiftTimePicker';
 import { StaffAvatar } from '../../components/staff/StaffAvatar';
+import { StaffCvAndDocsPanel } from '../../components/staff/StaffCvAndDocsPanel';
 import { listStaffDocuments, uploadStaffProfilePhoto } from '../../lib/api';
 import { formatIndianCurrency, formatKolkataDate } from '../../lib/payrollCalculator';
 import { useAuth } from '../../lib/authContext';
@@ -289,6 +290,19 @@ export const StaffProfilePage: React.FC<StaffProfilePageProps> = ({ onOpenBankDe
           </h3>
           <DocumentList documents={documents} />
         </div>
+
+        {staffProfile && (
+          <div className="pt-4 border-t border-slate-100 dark:border-slate-800">
+            <StaffCvAndDocsPanel
+              staff={staffProfile}
+              uploaderEmail={userProfile?.email || staffProfile.googleEmail}
+              canDownloadMergedPdf={true}
+              onCvSaved={() => {
+                void refreshStaffProfile();
+              }}
+            />
+          </div>
+        )}
 
         <div className="p-4 rounded-lg bg-slate-50 dark:bg-slate-800/30 border border-slate-200 dark:border-slate-800 text-xs text-slate-500">
           Note: In compliance with company governance, employee codes, roles, and salary revisions are locked from direct client modification. Contact Topclues Solutions HR for updates.

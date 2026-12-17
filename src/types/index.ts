@@ -73,6 +73,50 @@ export interface StaffProfile {
 
   createdAt: string;
   updatedAt: string;
+  cvData?: StaffCvData;
+}
+
+export interface StaffCvEducation {
+  degreeTitle: string;
+  institutionName: string;
+  datesAttended: string;
+  relevantCoursework?: string;
+  thesisProjectTitle?: string;
+}
+
+export interface StaffCvExperience {
+  jobTitle: string;
+  companyName: string;
+  cityState: string;
+  datesOfEmployment: string;
+  responsibilities: string[];
+}
+
+export interface StaffCvCertification {
+  certificationName: string;
+  issuingOrganization: string;
+  date: string;
+}
+
+export interface StaffCvProject {
+  projectTitle: string;
+  description: string;
+}
+
+export interface StaffCvData {
+  name: string;
+  address: string;
+  cityStateZip: string;
+  phone: string;
+  email: string;
+  linkedIn: string;
+  objective: string;
+  education: StaffCvEducation[];
+  experience: StaffCvExperience[];
+  skills: string;
+  certifications: StaffCvCertification[];
+  projects: StaffCvProject[];
+  referencesText: string;
 }
 
 export interface SalaryHistoryEntry {
@@ -563,6 +607,7 @@ export type DocumentType =
   | 'RESIGNATION_LETTER'
   | 'EXPERIENCE_LETTER'
   | 'RELIEVING_LETTER'
+  | 'CV_ATTACHMENT'
   | 'OTHER';
 
 export interface StaffDocument {

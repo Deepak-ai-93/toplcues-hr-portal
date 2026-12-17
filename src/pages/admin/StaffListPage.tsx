@@ -59,6 +59,7 @@ import { DepartmentManagementPanel } from '../../components/admin/DepartmentMana
 import { StaffEditModal } from '../../components/staff/StaffEditModal';
 import { RejoinStaffModal } from '../../components/staff/RejoinStaffModal';
 import { StaffAvatar } from '../../components/staff/StaffAvatar';
+import { StaffCvAndDocsPanel } from '../../components/staff/StaffCvAndDocsPanel';
 import { formatTime12h, ShiftTimePicker } from '../../components/staff/ShiftTimePicker';
 
 export const StaffListPage: React.FC = () => {
@@ -1783,6 +1784,21 @@ export const StaffListPage: React.FC = () => {
                     </tbody>
                   </table>
                 </div>
+              </div>
+
+              {/* Resume / CV & Supporting Documents (Max 4) */}
+              <div className="pt-4 border-t border-slate-100 dark:border-slate-800">
+                <StaffCvAndDocsPanel
+                  staff={selectedStaff}
+                  uploaderEmail={userProfile?.email || 'hr@topclues.in'}
+                  canDownloadMergedPdf={isManagement}
+                  onCvSaved={(savedCv) => {
+                    setSelectedStaff((prev) => (prev ? { ...prev, cvData: savedCv } : prev));
+                    setStaffList((prev) =>
+                      prev.map((s) => (s.id === selectedStaff.id ? { ...s, cvData: savedCv } : s))
+                    );
+                  }}
+                />
               </div>
             </div>
 

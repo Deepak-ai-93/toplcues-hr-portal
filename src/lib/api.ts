@@ -33,6 +33,7 @@ import type {
   ResignationRequest,
   SalaryHistoryEntry,
   SalaryRevision,
+  StaffCvData,
   StaffDocument,
   StaffPoint,
   StaffProfile,
@@ -1333,6 +1334,25 @@ export async function getDocumentSignedUrl(filePath: string, expiresInSeconds: n
     throw new Error(error?.message ?? 'Could not generate signed URL.');
   }
   return data.signedUrl;
+}
+
+export async function downloadStaffDocumentBytes(filePath: string): Promise<ArrayBuffer> {
+  const { data, error } = await supabase.storage
+    .from(STAFF_DOCUMENTS_BUCKET)
+    .download(filePath);
+  if (error || !data) {
+    throw new Error(error?.message ?? 'Could not download document file.');
+  }
+  return data.arrayBuffer();
+}
+
+export async function saveStaffCv(staffId: string, cvData: StaffCvData): Promise<StaffCvData> {
+  const { data, error } = await supabase.rpc('save_staff_cv', {
+    p_staff_id: staffId,
+    p_cv_data: cvData,
+  });
+  if (error) throw new Error(error.message);
+  return (data ?? cvData) as StaffCvData;
 }
 
 // ---------------------------------------------------------------------------
