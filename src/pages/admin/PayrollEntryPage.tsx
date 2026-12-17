@@ -10,6 +10,7 @@ import {
   Check,
   CheckCircle,
   ChevronDown,
+  ChevronUp,
   Clock,
   Download,
   Eye,
@@ -21,7 +22,7 @@ import {
   Send,
   Unlock
 } from 'lucide-react';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { CompanySettings, LeaveRequest, PayrollCalculationBreakdown, PayrollPeriod, PayrollRecord, PayrollRuleConfig, StaffProfile, TermsVersion } from '../../types';
 import {
   calculateStaffPointsForPeriod,
@@ -71,6 +72,10 @@ export const PayrollEntryPage: React.FC = () => {
   const [rules, setRules] = useState<PayrollRuleConfig>(DEFAULT_PAYROLL_RULES);
 
   const [loading, setLoading] = useState<boolean>(true);
+  const [sortConfig, setSortConfig] = useState<{
+    key: keyof PayrollRecord;
+    dir: 'asc' | 'desc';
+  } | null>(null);
   const [saving, setSaving] = useState<boolean>(false);
   const [saveStatus, setSaveStatus] = useState<{ type: 'info' | 'success' | 'error'; text: string } | null>(null);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState<boolean>(false);
@@ -555,10 +560,11 @@ export const PayrollEntryPage: React.FC = () => {
     if (records.length === 0) return;
     const days = period?.daysInMonth || getDaysInPeriod(periodId);
     const header =
-      'Employee Code,Full Name,Department,Base Salary,Present Days,LWP,CL,EL,Late,Extra Break Hrs,Early Leave Hrs,Extra Pay,OT Hrs,Hol Days,Outdoor Days,Hol Hrs,+Additions,-Deductions,Net Payout';
+      'Employee Code,Full Name,Department,Base Salary,Present Days,LWP,CL,EL,Late,Extra Break Hrs,Early Leave Hrs,Extra Pay,OT Hrs,Hol Days,Outdoor Days,Hol Hrs,+Additions,-Deductions,Net Payout,Remarks';
     const rows = records.map((r) => {
       const presentDays = Math.max(0, roundToPaise(days - (r.lwpDays || 0) - (r.clDays || 0) - (r.elCount || 0)));
-      return `"${r.employeeCode}","${r.fullName}","${r.department}",${r.monthlySalary},${presentDays},${r.lwpDays || 0},${r.clDays || 0},${r.elCount || 0},${r.lateCount || 0},${r.extraBreakHours || 0},${r.earlyLeaveHours || 0},${r.extraPayment || 0},${r.extraHours || 0},${r.holidayWorkingDays || 0},${r.outdoorWorkingDays || 0},${r.holidayWorkingHours || 0},${r.grossAdditions || 0},${r.totalDeductions || 0},${r.netSalary || 0}`;
+      const safeRemarks = (r.remarks || '').replace(/"/g, '""');
+      return `"${r.employeeCode}","${r.fullName}","${r.department}",${r.monthlySalary},${presentDays},${r.lwpDays || 0},${r.clDays || 0},${r.elCount || 0},${r.lateCount || 0},${r.extraBreakHours || 0},${r.earlyLeaveHours || 0},${r.extraPayment || 0},${r.extraHours || 0},${r.holidayWorkingDays || 0},${r.outdoorWorkingDays || 0},${r.holidayWorkingHours || 0},${r.grossAdditions || 0},${r.totalDeductions || 0},${r.netSalary || 0},"${safeRemarks}"`;
     });
     const blob = new Blob([`${header}\n${rows.join('\n')}`], { type: 'text/csv;charset=utf-8;' });
     const link = document.createElement('a');
@@ -679,6 +685,61 @@ export const PayrollEntryPage: React.FC = () => {
   }
 
   const isLocked = period?.status === 'Finalized' || period?.status === 'Closed';
+
+  function toggleSort(key: keyof PayrollRecord) {
+    setSortConfig((prev) => {
+      if (!prev || prev.key !== key) return { key, dir: 'desc' };
+      if (prev.dir === 'desc') return { key, dir: 'asc' };
+      return null;
+    });
+  }
+
+  const displayedRecords = useMemo(() => {
+    if (!sortConfig) return records;
+    const { key, dir } = sortConfig;
+    const factor = dir === 'asc' ? 1 : -1;
+    return [...records].sort((a, b) => {
+      const av = a[key];
+      const bv = b[key];
+      if (typeof av === 'number' && typeof bv === 'number') {
+        return (av - bv) * factor;
+      }
+      return String(av ?? '').localeCompare(String(bv ?? '')) * factor;
+    });
+  }, [records, sortConfig]);
+
+  function renderSortHeader(
+    label: string,
+    sortKey: keyof PayrollRecord,
+    align: 'left' | 'center' | 'right' = 'center'
+  ) {
+    const isActive = sortConfig?.key === sortKey;
+    const justify =
+      align === 'right'
+        ? 'justify-end'
+        : align === 'left'
+        ? 'justify-start'
+        : 'justify-center';
+    return (
+      <th className="py-2 px-2.5 border-r border-white/15 select-none">
+        <button
+          type="button"
+          onClick={() => toggleSort(sortKey)}
+          className={`w-full flex items-center ${justify} gap-1.5 text-[10px] font-semibold leading-tight text-white/95 hover:text-white transition-colors cursor-pointer`}
+          title={`Sort by ${label}`}
+        >
+          <span className="whitespace-normal text-center">{label}</span>
+          {isActive && sortConfig.dir === 'asc' ? (
+            <ChevronUp className="w-3 h-3 shrink-0 text-amber-300" />
+          ) : (
+            <ChevronDown
+              className={`w-3 h-3 shrink-0 ${isActive ? 'text-amber-300' : 'text-white/70'}`}
+            />
+          )}
+        </button>
+      </th>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -852,6 +913,9 @@ export const PayrollEntryPage: React.FC = () => {
                 <th colSpan={1} className="py-1.5 px-3 text-center bg-[#0b3954] text-white border-r border-white/20">
                   Payroll Result
                 </th>
+                <th colSpan={1} className="py-1.5 px-3 text-center bg-[#334155] text-white border-r border-white/20">
+                  Notes
+                </th>
                 <th
                   rowSpan={2}
                   className="py-2.5 px-3 font-semibold text-center bg-slate-800 text-white"
@@ -860,31 +924,32 @@ export const PayrollEntryPage: React.FC = () => {
                 </th>
               </tr>
               {/* Column Header Row */}
-              <tr className="bg-[#3d4d63] text-white text-[10px]">
-                <th className="py-2 px-3 text-right border-r border-white/15">Monthly Salary</th>
-                <th className="py-2 px-3 text-center border-r border-white/15">LWP Days</th>
-                <th className="py-2 px-3 text-center border-r border-white/15">CL Days (excl. EL)</th>
-                <th className="py-2 px-3 text-center border-r border-white/15">EL Days</th>
-                <th className="py-2 px-3 text-center border-r border-white/15">Late Count ≤15 min</th>
-                <th className="py-2 px-3 text-center border-r border-white/15">Extra Break Hours</th>
-                <th className="py-2 px-3 text-center border-r border-white/15">Early Leave Hours</th>
-                <th className="py-2 px-3 text-center border-r border-white/15">Extra Payment</th>
-                <th className="py-2 px-3 text-center border-r border-white/15">Extra Hours</th>
-                <th className="py-2 px-3 text-center border-r border-white/15">Holiday Work Days</th>
-                <th className="py-2 px-3 text-center border-r border-white/15">Outdoor Work Days</th>
-                <th className="py-2 px-3 text-center border-r border-white/15">Holiday Work Hours</th>
-                <th className="py-2 px-3 text-right border-r border-white/15">Net Salary</th>
+              <tr className="bg-[#4b5c73] text-white text-[10px]">
+                {renderSortHeader('Monthly Salary', 'monthlySalary', 'right')}
+                {renderSortHeader('LWP Days', 'lwpDays', 'center')}
+                {renderSortHeader('CL Days (excl. EL)', 'clDays', 'center')}
+                {renderSortHeader('EL Days', 'elCount', 'center')}
+                {renderSortHeader('Late Count ≤15 min', 'lateCount', 'center')}
+                {renderSortHeader('Extra Break Hours', 'extraBreakHours', 'center')}
+                {renderSortHeader('Early Leave Hours', 'earlyLeaveHours', 'center')}
+                {renderSortHeader('Extra Payment', 'extraPayment', 'center')}
+                {renderSortHeader('Extra Hours', 'extraHours', 'center')}
+                {renderSortHeader('Holiday Work Days', 'holidayWorkingDays', 'center')}
+                {renderSortHeader('Outdoor Work Days', 'outdoorWorkingDays', 'center')}
+                {renderSortHeader('Holiday Work Hours', 'holidayWorkingHours', 'center')}
+                {renderSortHeader('Net Salary', 'netSalary', 'right')}
+                {renderSortHeader('Remarks', 'remarks', 'center')}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {records.length === 0 ? (
+              {displayedRecords.length === 0 ? (
                 <tr>
-                  <td colSpan={15} className="py-8 text-center text-slate-400">
+                  <td colSpan={16} className="py-8 text-center text-slate-400">
                     No active staff found for this payroll cycle.
                   </td>
                 </tr>
               ) : (
-                records.map((r) => (
+                displayedRecords.map((r) => (
                   <tr key={r.staffId} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40">
                     {/* Employee Identity */}
                     <td className="py-2 px-3 sticky left-0 bg-white dark:bg-slate-900 z-10 shadow-xs">
@@ -1027,8 +1092,20 @@ export const PayrollEntryPage: React.FC = () => {
                     </td>
 
                     {/* Net Salary Payable */}
-                    <td className="py-2 px-3 text-right font-bold text-indigo-950 dark:text-indigo-200 bg-indigo-50/50 dark:bg-indigo-950/30 tabular-nums">
+                    <td className="py-2 px-3 text-right font-bold text-indigo-950 dark:text-indigo-200 bg-indigo-50/50 dark:bg-indigo-950/30 tabular-nums border-r border-slate-200/70 dark:border-slate-800">
                       {formatIndianCurrency(r.netSalary)}
+                    </td>
+
+                    {/* Remarks / Notes */}
+                    <td className="py-2 px-2 min-w-[160px]">
+                      <input
+                        type="text"
+                        value={r.remarks || ''}
+                        disabled={isLocked}
+                        onChange={(e) => handleInputChange(r.staffId, 'remarks', e.target.value)}
+                        placeholder="Add remarks..."
+                        className="w-full px-2 py-1 text-xs rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 disabled:opacity-60 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                      />
                     </td>
 
                     {/* Preview Breakdown Action */}
