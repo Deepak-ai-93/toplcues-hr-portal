@@ -608,6 +608,7 @@ export type DocumentType =
   | 'EXPERIENCE_LETTER'
   | 'RELIEVING_LETTER'
   | 'CV_ATTACHMENT'
+  | 'CV_SIGNATURE'
   | 'OTHER';
 
 export interface StaffDocument {

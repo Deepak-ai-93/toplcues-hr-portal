@@ -8,6 +8,7 @@ import {
   Download,
   ExternalLink,
   FileText,
+  PenTool,
   Plus,
   Save,
   Trash2,
@@ -37,6 +38,10 @@ interface StaffCvAndDocsPanelProps {
 }
 
 const MAX_CV_DOCS = 4;
+const MAX_DOC_SIZE_KB = 1024; // 1 MB small-size limit for supporting documents
+const MAX_DOC_SIZE_BYTES = MAX_DOC_SIZE_KB * 1024;
+const MAX_SIGNATURE_SIZE_KB = 200; // 200 KB small-size limit for PNG signature
+const MAX_SIGNATURE_SIZE_BYTES = MAX_SIGNATURE_SIZE_KB * 1024;
 
 export const StaffCvAndDocsPanel: React.FC<StaffCvAndDocsPanelProps> = ({
   staff,
@@ -46,9 +51,12 @@ export const StaffCvAndDocsPanel: React.FC<StaffCvAndDocsPanelProps> = ({
 }) => {
   const [cv, setCv] = useState<StaffCvData>(() => buildDefaultCvData(staff));
   const [docs, setDocs] = useState<StaffDocument[]>([]);
+  const [signatureDoc, setSignatureDoc] = useState<StaffDocument | null>(null);
+  const [signaturePreviewUrl, setSignaturePreviewUrl] = useState<string | null>(null);
   const [loadingDocs, setLoadingDocs] = useState<boolean>(true);
   const [savingCv, setSavingCv] = useState<boolean>(false);
   const [uploadingDoc, setUploadingDoc] = useState<boolean>(false);
+  const [uploadingSignature, setUploadingSignature] = useState<boolean>(false);
   const [downloadingPdf, setDownloadingPdf] = useState<boolean>(false);
   const [statusMsg, setStatusMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -59,12 +67,26 @@ export const StaffCvAndDocsPanel: React.FC<StaffCvAndDocsPanelProps> = ({
   useEffect(() => {
     let active = true;
     setLoadingDocs(true);
-    listStaffDocuments(staff.id, 'CV_ATTACHMENT')
-      .then((rows) => {
-        if (active) setDocs(rows);
+    setSignaturePreviewUrl(null);
+    Promise.all([
+      listStaffDocuments(staff.id, 'CV_ATTACHMENT'),
+      listStaffDocuments(staff.id, 'CV_SIGNATURE'),
+    ])
+      .then(async ([attachmentRows, sigRows]) => {
+        if (!active) return;
+        setDocs(attachmentRows);
+        const latestSig = sigRows[0] ?? null;
+        setSignatureDoc(latestSig);
+        if (latestSig) {
+          const url = await getDocumentSignedUrl(latestSig.filePath).catch(() => null);
+          if (active) setSignaturePreviewUrl(url);
+        }
       })
       .catch(() => {
-        if (active) setDocs([]);
+        if (active) {
+          setDocs([]);
+          setSignatureDoc(null);
+        }
       })
       .finally(() => {
         if (active) setLoadingDocs(false);
@@ -120,8 +142,12 @@ export const StaffCvAndDocsPanel: React.FC<StaffCvAndDocsPanelProps> = ({
       return;
     }
 
-    if (file.size > 5 * 1024 * 1024) {
-      setStatusMsg({ type: 'error', text: 'File size must be 5 MB or less.' });
+    if (file.size > MAX_DOC_SIZE_BYTES) {
+      const sizeKb = Math.round(file.size / 1024);
+      setStatusMsg({
+        type: 'error',
+        text: `Document size (${sizeKb} KB) exceeds the ${MAX_DOC_SIZE_KB} KB (1 MB) limit. Please upload a smaller file.`,
+      });
       return;
     }
 
@@ -171,6 +197,72 @@ export const StaffCvAndDocsPanel: React.FC<StaffCvAndDocsPanelProps> = ({
     }
   }
 
+  async function handleUploadSignature(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    const lowerName = file.name.toLowerCase();
+    if (file.type !== 'image/png' || !lowerName.endsWith('.png')) {
+      setStatusMsg({
+        type: 'error',
+        text: 'Signature must be a PNG file (.png only).',
+      });
+      return;
+    }
+
+    if (file.size > MAX_SIGNATURE_SIZE_BYTES) {
+      const sizeKb = Math.round(file.size / 1024);
+      setStatusMsg({
+        type: 'error',
+        text: `Signature PNG size (${sizeKb} KB) exceeds ${MAX_SIGNATURE_SIZE_KB} KB. Please upload a smaller PNG.`,
+      });
+      return;
+    }
+
+    setUploadingSignature(true);
+    setStatusMsg(null);
+    try {
+      if (signatureDoc) {
+        await deleteStaffDocument(signatureDoc).catch(() => {});
+      }
+      const created = await uploadStaffDocument({
+        staffId: staff.id,
+        file,
+        documentType: 'CV_SIGNATURE',
+        uploadedBy: uploaderEmail,
+        description: 'CV Signature PNG',
+      });
+      setSignatureDoc(created);
+      const url = await getDocumentSignedUrl(created.filePath).catch(() => null);
+      setSignaturePreviewUrl(url);
+      setStatusMsg({ type: 'success', text: 'CV signature PNG uploaded successfully.' });
+    } catch (err) {
+      setStatusMsg({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to upload signature PNG.',
+      });
+    } finally {
+      setUploadingSignature(false);
+    }
+  }
+
+  async function handleDeleteSignature() {
+    if (!signatureDoc) return;
+    setStatusMsg(null);
+    try {
+      await deleteStaffDocument(signatureDoc);
+      setSignatureDoc(null);
+      setSignaturePreviewUrl(null);
+      setStatusMsg({ type: 'success', text: 'Signature removed.' });
+    } catch (err) {
+      setStatusMsg({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to remove signature.',
+      });
+    }
+  }
+
   async function handleDownloadMergedPdf() {
     setDownloadingPdf(true);
     setStatusMsg(null);
@@ -178,7 +270,8 @@ export const StaffCvAndDocsPanel: React.FC<StaffCvAndDocsPanelProps> = ({
       const blob = await generateMergedCvAndDocumentsPdf(
         cv,
         docs,
-        downloadStaffDocumentBytes
+        downloadStaffDocumentBytes,
+        signatureDoc
       );
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
@@ -241,11 +334,83 @@ export const StaffCvAndDocsPanel: React.FC<StaffCvAndDocsPanelProps> = ({
         </div>
       )}
 
+      {/* CV Signature (PNG only, small KB) */}
+      <div className="p-3.5 rounded-xl border border-indigo-200/80 dark:border-indigo-900/60 bg-indigo-50/40 dark:bg-indigo-950/20 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+              <PenTool className="w-3.5 h-3.5 text-indigo-600" />
+              <span>CV Signature (.png only, max {MAX_SIGNATURE_SIZE_KB} KB)</span>
+            </div>
+            <p className="text-[11px] text-indigo-700 dark:text-indigo-300 mt-0.5">
+              Signature will only be used for generating CV with signature.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <label
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-lg border transition-colors ${
+                uploadingSignature
+                  ? 'opacity-50 cursor-not-allowed bg-slate-100 text-slate-400 border-slate-200'
+                  : 'cursor-pointer bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>
+                {uploadingSignature
+                  ? 'Uploading...'
+                  : signatureDoc
+                  ? 'Replace PNG'
+                  : 'Upload Signature (.png)'}
+              </span>
+              <input
+                type="file"
+                accept=".png,image/png"
+                disabled={uploadingSignature}
+                onChange={handleUploadSignature}
+                className="hidden"
+              />
+            </label>
+            {signatureDoc && (
+              <button
+                type="button"
+                onClick={handleDeleteSignature}
+                className="p-1 text-slate-500 hover:text-rose-600"
+                title="Remove signature"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {signatureDoc && (
+          <div className="flex items-center gap-3 p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+            {signaturePreviewUrl ? (
+              <img
+                src={signaturePreviewUrl}
+                alt="CV Signature"
+                className="h-10 max-w-[160px] object-contain bg-white rounded px-1"
+              />
+            ) : (
+              <span className="text-[11px] text-slate-400">Preview unavailable</span>
+            )}
+            <div className="text-[11px] text-slate-500 font-mono truncate">
+              {signatureDoc.fileName} ({Math.max(1, Math.round(signatureDoc.fileSize / 1024))} KB)
+            </div>
+          </div>
+        )}
+      </div>
+
       {/* Supporting Documents (Up to 4) */}
       <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/30 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-            Attached Documents ({docs.length} / {MAX_CV_DOCS})
+          <div>
+            <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+              Attached Documents ({docs.length} / {MAX_CV_DOCS})
+            </div>
+            <div className="text-[10px] text-slate-400">
+              PDF, PNG, or JPG only · Max {MAX_DOC_SIZE_KB} KB (1 MB) per file
+            </div>
           </div>
           <label
             className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-lg border transition-colors ${

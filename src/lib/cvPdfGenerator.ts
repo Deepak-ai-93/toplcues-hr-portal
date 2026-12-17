@@ -82,7 +82,10 @@ function safePdfStr(val: string | undefined | null): string {
 /**
  * Generates an A4 PDF formatted to match the reference CV (`1. Deepak Bagada.pdf`).
  */
-export function generateReferenceCvPdf(cv: StaffCvData): jsPDF {
+export function generateReferenceCvPdf(
+  cv: StaffCvData,
+  signaturePngBytes?: Uint8Array | null
+): jsPDF {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const pageWidth = 210;
   const pageHeight = 297;
@@ -338,6 +341,41 @@ export function generateReferenceCvPdf(cv: StaffCvData): jsPDF {
     });
   }
 
+  // Signature block (if PNG signature is uploaded)
+  if (signaturePngBytes && signaturePngBytes.length > 0) {
+    ensureSpace(30);
+    y += 8;
+    const sigBoxW = 44;
+    const sigBoxH = 16;
+    const sigX = marginX + contentWidth - sigBoxW;
+
+    try {
+      const props = doc.getImageProperties(signaturePngBytes);
+      const ratio = props.width > 0 && props.height > 0 ? props.width / props.height : 2.5;
+      let drawW = sigBoxW;
+      let drawH = drawW / ratio;
+      if (drawH > sigBoxH) {
+        drawH = sigBoxH;
+        drawW = drawH * ratio;
+      }
+      const drawX = sigX + (sigBoxW - drawW) / 2;
+      const drawY = y + (sigBoxH - drawH);
+      doc.addImage(signaturePngBytes, 'PNG', drawX, drawY, drawW, drawH);
+    } catch {
+      // Fallback: skip image if corrupt PNG
+    }
+
+    y += sigBoxH + 1.5;
+    doc.setDrawColor(120, 120, 120);
+    doc.setLineWidth(0.25);
+    doc.line(sigX, y, sigX + sigBoxW, y);
+    y += 4;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.setTextColor(40, 40, 40);
+    doc.text(safePdfStr(cv.name) || 'Signature', sigX + sigBoxW / 2, y, { align: 'center' });
+  }
+
   return doc;
 }
 
@@ -348,9 +386,20 @@ export function generateReferenceCvPdf(cv: StaffCvData): jsPDF {
 export async function generateMergedCvAndDocumentsPdf(
   cvData: StaffCvData,
   documents: StaffDocument[],
-  fetchBytes: (filePath: string) => Promise<ArrayBuffer>
+  fetchBytes: (filePath: string) => Promise<ArrayBuffer>,
+  signatureDoc?: StaffDocument | null
 ): Promise<Blob> {
-  const cvDoc = generateReferenceCvPdf(cvData);
+  let signaturePngBytes: Uint8Array | null = null;
+  if (signatureDoc) {
+    try {
+      const sigBuf = await fetchBytes(signatureDoc.filePath);
+      signaturePngBytes = new Uint8Array(sigBuf);
+    } catch {
+      signaturePngBytes = null;
+    }
+  }
+
+  const cvDoc = generateReferenceCvPdf(cvData, signaturePngBytes);
   const cvBytes = cvDoc.output('arraybuffer');
 
   const mergedPdf = await PDFDocument.load(cvBytes);
