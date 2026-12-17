@@ -4,9 +4,38 @@ import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
 import './index.css';
 
-// Register PWA service worker and auto-activate new deployments
-registerSW({
+// Register PWA service worker and auto-activate + reload on new deployments (both PWA & browser URL)
+if ('serviceWorker' in navigator) {
+  const hadController = Boolean(navigator.serviceWorker.controller);
+  let isReloading = false;
+
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || isReloading) return;
+    isReloading = true;
+    window.location.reload();
+  });
+}
+
+const updateSW = registerSW({
   immediate: true,
+  onNeedRefresh() {
+    void updateSW(true);
+  },
+  onRegisteredSW(_swUrl, registration) {
+    if (!registration) return;
+    const checkForUpdates = () => {
+      if (navigator.onLine) {
+        void registration.update().catch(() => {});
+      }
+    };
+    window.setInterval(checkForUpdates, 60_000);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        checkForUpdates();
+      }
+    });
+    window.addEventListener('focus', checkForUpdates);
+  },
   onRegisterError(error) {
     console.warn('SW registration error:', error);
   },

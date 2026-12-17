@@ -306,41 +306,6 @@ export function generateReferenceCvPdf(
     y += 6;
   }
 
-  // Projects
-  const projList = cv.projects.filter(
-    (p) => safePdfStr(p.projectTitle) || safePdfStr(p.description)
-  );
-  if (projList.length > 0) {
-    drawSectionHeading('Projects');
-    const p1 = 58;
-    const p2 = contentWidth - p1;
-    drawBorderedRow([
-      { text: 'Project Title', width: p1 },
-      { text: 'Description', width: p2 },
-    ]);
-    for (const proj of projList) {
-      drawBorderedRow([
-        { text: proj.projectTitle, width: p1, bold: true },
-        { text: proj.description, width: p2 },
-      ]);
-    }
-    y += 6;
-  }
-
-  // References
-  if (safePdfStr(cv.referencesText)) {
-    drawSectionHeading('References', false);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(10);
-    doc.setTextColor(20, 20, 20);
-    const refLines = doc.splitTextToSize(safePdfStr(cv.referencesText), contentWidth) as string[];
-    ensureSpace(refLines.length * lineH + 2);
-    refLines.forEach((line) => {
-      doc.text(line, marginX, y);
-      y += lineH;
-    });
-  }
-
   // Signature block (if PNG signature is uploaded)
   if (signaturePngBytes && signaturePngBytes.length > 0) {
     ensureSpace(30);
