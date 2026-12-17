@@ -4,7 +4,7 @@
  */
 
 import { jsPDF } from 'jspdf';
-import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
+import { PDFDocument, StandardFonts, degrees, rgb } from 'pdf-lib';
 import type { StaffCvData, StaffDocument, StaffProfile } from '../types';
 
 export function buildDefaultCvData(staff: StaffProfile): StaffCvData {
@@ -469,6 +469,10 @@ export async function generateMergedCvAndDocumentsPdf(
   const mergedPdf = await PDFDocument.load(cvBytes);
   const helvetica = await mergedPdf.embedFont(StandardFonts.HelveticaBold);
 
+  const A4_PORTRAIT: [number, number] = [595.28, 841.89];
+  const A4_LANDSCAPE: [number, number] = [841.89, 595.28];
+  const attachMargin = 16;
+
   const attached = documents.slice(0, 4);
   for (const docMeta of attached) {
     const bytes = await fetchBytes(docMeta.filePath);
@@ -477,8 +481,51 @@ export async function generateMergedCvAndDocumentsPdf(
 
     if (mime === 'application/pdf' || lowerName.endsWith('.pdf')) {
       const donorPdf = await PDFDocument.load(bytes);
-      const copiedPages = await mergedPdf.copyPages(donorPdf, donorPdf.getPageIndices());
-      copiedPages.forEach((page) => mergedPdf.addPage(page));
+      for (const donorPage of donorPdf.getPages()) {
+        const { width: rawW, height: rawH } = donorPage.getSize();
+        const rot = ((donorPage.getRotation().angle % 360) + 360) % 360;
+        const isQuarterTurn = rot === 90 || rot === 270;
+        const visualW = isQuarterTurn ? rawH : rawW;
+        const visualH = isQuarterTurn ? rawW : rawH;
+        const isLandscape = visualW > visualH * 1.05;
+
+        const page = mergedPdf.addPage(isLandscape ? A4_LANDSCAPE : A4_PORTRAIT);
+        const { width: pageW, height: pageH } = page.getSize();
+
+        const embedded = await mergedPdf.embedPage(donorPage);
+        const maxW = pageW - attachMargin * 2;
+        const maxH = pageH - attachMargin * 2;
+        const scale = Math.min(maxW / visualW, maxH / visualH);
+        const drawW = rawW * scale;
+        const drawH = rawH * scale;
+
+        if (rot === 0) {
+          page.drawPage(embedded, {
+            x: (pageW - drawW) / 2,
+            y: (pageH - drawH) / 2,
+            width: drawW,
+            height: drawH,
+          });
+        } else {
+          // Center rotated embedded page inside A4 bounds without clipping
+          const boxW = visualW * scale;
+          const boxH = visualH * scale;
+          const cx = pageW / 2;
+          const cy = pageH / 2;
+          const rad = (rot * Math.PI) / 180;
+          const offsetX = (drawW / 2) * Math.cos(rad) - (drawH / 2) * Math.sin(rad);
+          const offsetY = (drawW / 2) * Math.sin(rad) + (drawH / 2) * Math.cos(rad);
+          void boxW;
+          void boxH;
+          page.drawPage(embedded, {
+            x: cx - offsetX,
+            y: cy - offsetY,
+            width: drawW,
+            height: drawH,
+            rotate: degrees(rot),
+          });
+        }
+      }
       continue;
     }
 
@@ -490,32 +537,24 @@ export async function generateMergedCvAndDocumentsPdf(
       lowerName.endsWith('.jpg') ||
       lowerName.endsWith('.jpeg')
     ) {
-      const page = mergedPdf.addPage([595.28, 841.89]); // A4 in points
-      const { width, height } = page.getSize();
-      const margin = 36;
-      const headerLabel = `Attached Document: ${docMeta.fileName}`;
-      page.drawText(headerLabel, {
-        x: margin,
-        y: height - 32,
-        size: 11,
-        font: helvetica,
-        color: rgb(0.1, 0.14, 0.2),
-      });
-
       const image =
         mime === 'image/png' || lowerName.endsWith('.png')
           ? await mergedPdf.embedPng(bytes)
           : await mergedPdf.embedJpg(bytes);
 
-      const maxW = width - margin * 2;
-      const maxH = height - 84;
-      const scale = Math.min(maxW / image.width, maxH / image.height, 1);
+      const isLandscape = image.width > image.height * 1.05;
+      const page = mergedPdf.addPage(isLandscape ? A4_LANDSCAPE : A4_PORTRAIT);
+      const { width: pageW, height: pageH } = page.getSize();
+
+      const maxW = pageW - attachMargin * 2;
+      const maxH = pageH - attachMargin * 2;
+      const scale = Math.min(maxW / image.width, maxH / image.height);
       const drawW = image.width * scale;
       const drawH = image.height * scale;
 
       page.drawImage(image, {
-        x: (width - drawW) / 2,
-        y: height - 52 - drawH,
+        x: (pageW - drawW) / 2,
+        y: (pageH - drawH) / 2,
         width: drawW,
         height: drawH,
       });
