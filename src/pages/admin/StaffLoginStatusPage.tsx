@@ -16,6 +16,7 @@ import {
 import React, { useEffect, useMemo, useState } from 'react';
 import { StaffAvatar } from '../../components/staff/StaffAvatar';
 import { listProfiles, listStaff } from '../../lib/api';
+import { subscribeToStaffLoginStatus } from '../../lib/notificationService';
 import { formatKolkataDateTime } from '../../lib/payrollCalculator';
 import { buildStaffLoginRows, StaffLoginRow } from '../../lib/staffLoginUtils';
 import type { StaffProfile, UserProfile } from '../../types';
@@ -50,12 +51,16 @@ export const StaffLoginStatusPage: React.FC = () => {
   const [profiles, setProfiles] = useState<UserProfile[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
-  const [filterTab, setFilterTab] = useState<LoginFilterTab>('ALL');
+  const [filterTab, setFilterTab] = useState<LoginFilterTab>('ALL_ACTIVE');
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [departmentFilter, setDepartmentFilter] = useState<string>('ALL');
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<Date | null>(null);
+  const [, setClockTick] = useState<number>(0);
 
-  async function loadData() {
-    setLoading(true);
+  async function loadData(options?: { silent?: boolean }) {
+    if (!options?.silent) {
+      setLoading(true);
+    }
     setError(null);
     try {
       const [loadedStaff, loadedProfiles] = await Promise.all([
@@ -64,15 +69,31 @@ export const StaffLoginStatusPage: React.FC = () => {
       ]);
       setStaffList(loadedStaff);
       setProfiles(loadedProfiles);
+      setLastUpdatedAt(new Date());
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load staff login status');
     } finally {
-      setLoading(false);
+      if (!options?.silent) {
+        setLoading(false);
+      }
     }
   }
 
   useEffect(() => {
-    loadData();
+    void loadData();
+
+    const unsubscribe = subscribeToStaffLoginStatus(() => {
+      void loadData({ silent: true });
+    });
+
+    const intervalId = window.setInterval(() => {
+      setClockTick((t) => t + 1);
+    }, 30_000);
+
+    return () => {
+      unsubscribe();
+      window.clearInterval(intervalId);
+    };
   }, []);
 
   const rows: StaffLoginRow[] = useMemo(
@@ -233,12 +254,18 @@ export const StaffLoginStatusPage: React.FC = () => {
             <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
               Staff System Login Status
             </h1>
-            <span className="px-2 py-0.5 rounded text-[10px] font-mono font-semibold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60">
-              TEMP MENU
+            <span className="px-2 py-0.5 rounded text-[10px] font-mono font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60 inline-flex items-center gap-1">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+              LIVE
             </span>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             Track which staff members have signed into the HR portal and who has not logged in yet.
+            {lastUpdatedAt && (
+              <span className="ml-2 text-slate-400">
+                · Updated {formatKolkataDateTime(lastUpdatedAt.toISOString())}
+              </span>
+            )}
           </p>
         </div>
 
@@ -252,7 +279,7 @@ export const StaffLoginStatusPage: React.FC = () => {
             <span>Export CSV</span>
           </button>
           <button
-            onClick={loadData}
+            onClick={() => void loadData()}
             disabled={loading}
             className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-900 rounded-lg hover:bg-slate-800 dark:hover:bg-slate-200 transition-colors disabled:opacity-50"
           >
@@ -270,7 +297,11 @@ export const StaffLoginStatusPage: React.FC = () => {
 
       {/* Summary KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs">
+        <button
+          type="button"
+          onClick={() => setFilterTab('ALL_ACTIVE')}
+          className="text-left bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs hover:border-indigo-300 dark:hover:border-indigo-700 transition-colors cursor-pointer"
+        >
           <div className="text-[11px] font-medium text-slate-500 flex items-center justify-between">
             <span>Total Active Staff</span>
             <Users className="w-4 h-4 text-slate-400" />
@@ -281,9 +312,13 @@ export const StaffLoginStatusPage: React.FC = () => {
           <div className="mt-1 text-[11px] text-slate-400">
             {inactiveRows.length} inactive / left excluded
           </div>
-        </div>
+        </button>
 
-        <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-emerald-200/80 dark:border-emerald-800/50 shadow-xs">
+        <button
+          type="button"
+          onClick={() => setFilterTab('LOGGED_IN')}
+          className="text-left bg-white dark:bg-slate-900 p-4 rounded-xl border border-emerald-200/80 dark:border-emerald-800/50 shadow-xs hover:border-emerald-400 dark:hover:border-emerald-600 transition-colors cursor-pointer"
+        >
           <div className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400 flex items-center justify-between">
             <span>Logged In</span>
             <UserCheck className="w-4 h-4 text-emerald-500" />
@@ -302,9 +337,13 @@ export const StaffLoginStatusPage: React.FC = () => {
               style={{ width: `${loginAdoptionPct}%` }}
             />
           </div>
-        </div>
+        </button>
 
-        <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-amber-200/80 dark:border-amber-800/50 shadow-xs">
+        <button
+          type="button"
+          onClick={() => setFilterTab('NOT_LOGGED_IN')}
+          className="text-left bg-white dark:bg-slate-900 p-4 rounded-xl border border-amber-200/80 dark:border-amber-800/50 shadow-xs hover:border-amber-400 dark:hover:border-amber-600 transition-colors cursor-pointer"
+        >
           <div className="text-[11px] font-medium text-amber-700 dark:text-amber-400 flex items-center justify-between">
             <span>Not Logged In Yet</span>
             <UserX className="w-4 h-4 text-amber-500" />
@@ -315,7 +354,7 @@ export const StaffLoginStatusPage: React.FC = () => {
           <div className="mt-1 text-[11px] text-slate-400">
             Active staff with zero portal logins
           </div>
-        </div>
+        </button>
 
         <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs">
           <div className="text-[11px] font-medium text-slate-500 flex items-center justify-between">

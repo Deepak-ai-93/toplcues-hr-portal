@@ -74,3 +74,24 @@ export function subscribeToLeaveRequests(
     void supabase.removeChannel(channel);
   };
 }
+
+/**
+ * Subscribe to real-time changes on public.profiles and public.staff
+ * so HR/CEO dashboards reflect staff logins and status changes immediately.
+ */
+export function subscribeToStaffLoginStatus(onChange: () => void): () => void {
+  const channelName = `staff_login_status:${++channelSeq}`;
+  const channel = supabase
+    .channel(channelName)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, () => {
+      onChange();
+    })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'staff' }, () => {
+      onChange();
+    })
+    .subscribe();
+
+  return () => {
+    void supabase.removeChannel(channel);
+  };
+}

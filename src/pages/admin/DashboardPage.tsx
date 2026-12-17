@@ -27,7 +27,7 @@ import { EmailJob, LeaveHandover, LeaveRequest, PayrollPeriod, PayrollRecord, St
 import { listEmailJobs, listLeaveHandovers, listLeaveRequests, listPayrollPeriods, listPayrollRecords, listProfiles, listStaff, reviewLeave } from '../../lib/api';
 import { formatIndianCurrency, formatKolkataDate } from '../../lib/payrollCalculator';
 import { buildStaffLoginRows, summarizeStaffLogins } from '../../lib/staffLoginUtils';
-import { subscribeToLeaveRequests } from '../../lib/notificationService';
+import { subscribeToLeaveRequests, subscribeToStaffLoginStatus } from '../../lib/notificationService';
 import { useAuth } from '../../lib/authContext';
 
 interface DashboardPageProps {
@@ -54,10 +54,19 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
   }, [selectedPeriodId]);
 
   useEffect(() => {
-    const unsubscribe = subscribeToLeaveRequests(() => {
+    const unsubscribeLeaves = subscribeToLeaveRequests(() => {
       void listLeaveRequests().then(setLeaveRequests).catch(() => {});
     });
-    return () => unsubscribe();
+    const unsubscribeLogins = subscribeToStaffLoginStatus(() => {
+      void Promise.all([
+        listStaff().then(setStaffList).catch(() => {}),
+        listProfiles().then(setProfiles).catch(() => {}),
+      ]);
+    });
+    return () => {
+      unsubscribeLeaves();
+      unsubscribeLogins();
+    };
   }, []);
 
   async function loadDashboardData(requestedPeriodId?: string) {
@@ -210,7 +219,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
       {/* KPI Summary Cards Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-3">
         {/* Active Staff */}
-        <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs">
+        <button
+          type="button"
+          onClick={() => onNavigate('staff-login-status')}
+          className="text-left bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs hover:border-indigo-300 dark:hover:border-indigo-700 transition-colors cursor-pointer"
+        >
           <div className="text-[11px] font-medium text-slate-500 flex items-center justify-between">
             <span>Active Staff</span>
             <Users className="w-4 h-4 text-slate-400" />
@@ -218,10 +231,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
           <div className="mt-2 text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 tabular-nums">
             {activeStaffCount}
           </div>
-          <div className="mt-1 text-[11px] text-slate-400 flex items-center gap-1">
+          <div className="mt-1 text-[11px] text-slate-400 flex items-center justify-between gap-1">
             <span>{loginSummary.activeLoggedInCount} logged in · {inactiveStaffCount} inactive</span>
+            <span className="text-indigo-600 dark:text-indigo-400 font-medium">View list</span>
           </div>
-        </div>
+        </button>
 
         {/* Total Monthly Base */}
         <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs">
