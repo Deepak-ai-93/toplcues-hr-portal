@@ -489,6 +489,12 @@ Deno.serve(async (req) => {
     }
 
     // Mode 2: Database Webhook / Trigger on public.notifications (INSERT)
+    // Email notifications are disabled; only direct emails (e.g. salary slips) are sent.
+    return new Response(JSON.stringify({ skipped: 'Email notifications are disabled' }), {
+      status: 200,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
+
     const rawRecord: NotificationRecord | undefined = body?.record ?? body;
     if (!rawRecord?.id || !rawRecord?.recipient_uid) {
       return new Response(JSON.stringify({ skipped: 'Missing notification record id or recipient_uid' }), {

@@ -457,59 +457,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       return;
     }
 
-    // Default / dispatch_notifications mode
-    const entityType = String(body.entityType || '').trim();
-    const entityId = body.entityId ? String(body.entityId) : null;
-    const sinceSeconds = Number(body.sinceSeconds || 120);
-
-    if (!entityType) {
-      sendJson(res, 400, { error: 'Missing entityType.' });
-      return;
-    }
-
-    const { data: rows, error: rpcErr } = await supabase.rpc('get_notification_emails_for_entity', {
-      p_entity_type: entityType,
-      p_entity_id: entityId,
-      p_since_seconds: sinceSeconds,
-    });
-
-    if (rpcErr) {
-      sendJson(res, 500, { error: rpcErr.message });
-      return;
-    }
-
-    const notifications = (rows ?? []) as NotificationEmailRow[];
-    const seen = new Set<string>();
-    const originHeader = String(req.headers.origin || '');
-    const appUrl = process.env.APP_URL || originHeader || 'https://portal.topclues.in';
-
-    let sentCount = 0;
-    const errors: string[] = [];
-
-    for (const row of notifications) {
-      const email = (row.recipient_email || '').trim().toLowerCase();
-      if (!email || !email.includes('@')) continue;
-
-      const dedupKey = `${email}:${row.type}:${row.entity_id}`;
-      if (seen.has(dedupKey)) continue;
-      seen.add(dedupKey);
-
-      try {
-        const { subject, html, text } = buildEmailHtml(row, appUrl);
-        await transporter.sendMail({
-          from: smtpFrom,
-          to: email,
-          subject,
-          html,
-          text,
-        });
-        sentCount += 1;
-      } catch (mailErr) {
-        errors.push(`${email}: ${mailErr instanceof Error ? mailErr.message : 'Send failed'}`);
-      }
-    }
-
-    sendJson(res, 200, { sent: sentCount, total: seen.size, errors });
+    // Default / dispatch_notifications mode — email notifications are disabled
+    sendJson(res, 200, { sent: 0, skipped: true, reason: 'Email notifications are disabled.' });
   } catch (err) {
     sendJson(res, 500, {
       error: err instanceof Error ? err.message : 'Failed to send email via Brevo SMTP.',

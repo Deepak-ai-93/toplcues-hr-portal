@@ -4,6 +4,7 @@
  */
 
 import { jsPDF } from 'jspdf';
+import JSZip from 'jszip';
 import { CompanySettings, PayrollRecord, PayrollRuleConfig, TermsVersion } from '../types';
 import {
   amountToIndianWords,
@@ -644,4 +645,35 @@ export function generateSalarySlipPDF(data: SalarySlipPDFData): jsPDF {
   }
 
   return doc;
+}
+
+/**
+ * Generate sanitized ZIP filename for bulk salary slip downloads.
+ */
+export function getBulkSalarySlipsZipFileName(monthName: string, year: number): string {
+  return `Topclues Salary Slips - ${monthName} ${year}.zip`;
+}
+
+/**
+ * Generate a ZIP archive containing individual A4 PDF salary slips for all provided records.
+ */
+export async function generateBulkSalarySlipsZip(items: SalarySlipPDFData[]): Promise<Blob> {
+  const zip = new JSZip();
+  const usedNames = new Set<string>();
+
+  for (const item of items) {
+    const doc = generateSalarySlipPDF(item);
+    const pdfBytes = doc.output('arraybuffer');
+
+    const baseName = getSalarySlipFileName(item.record.fullName, item.monthName, item.year);
+    let fileName = baseName;
+    if (usedNames.has(fileName.toLowerCase())) {
+      const code = (item.record.employeeCode || item.record.staffId).replace(/[\\/:*?"<>|]/g, '').trim();
+      fileName = baseName.replace(/\.pdf$/i, ` (${code}).pdf`);
+    }
+    usedNames.add(fileName.toLowerCase());
+    zip.file(fileName, pdfBytes);
+  }
+
+  return zip.generateAsync({ type: 'blob' });
 }

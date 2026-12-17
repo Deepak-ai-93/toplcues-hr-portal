@@ -4,14 +4,11 @@
  */
 
 import {
+  Archive,
   CheckCircle,
   Clock,
   Download,
-  Eye,
-  FileCheck,
-  FileText,
   Mail,
-  Send,
   ShieldAlert
 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
@@ -19,7 +16,12 @@ import { CompanySettings, PayrollPeriod, PayrollRecord, PayrollRuleConfig, Terms
 import { getCompanySettings, getLatestPublishedTerms, getPayrollRules, getTerm, listPayrollPeriods, listPayrollRecords } from '../../lib/api';
 import { queueOrSendSalarySlipEmail } from '../../lib/emailService';
 import { BulkSendSlipEmailsButton } from '../../components/payroll/BulkSendSlipEmailsButton';
-import { generateSalarySlipPDF, getSalarySlipFileName } from '../../lib/pdfGenerator';
+import {
+  generateBulkSalarySlipsZip,
+  generateSalarySlipPDF,
+  getBulkSalarySlipsZipFileName,
+  getSalarySlipFileName,
+} from '../../lib/pdfGenerator';
 import { DEFAULT_PAYROLL_RULES, formatIndianCurrency } from '../../lib/payrollCalculator';
 import { useAuth } from '../../lib/authContext';
 
@@ -33,6 +35,8 @@ export const SalarySlipsPage: React.FC = () => {
   const [rules, setRules] = useState<PayrollRuleConfig>(DEFAULT_PAYROLL_RULES);
   const [loading, setLoading] = useState<boolean>(true);
   const [sendingEmailStaffId, setSendingEmailStaffId] = useState<string | null>(null);
+  const [selectedStaffIds, setSelectedStaffIds] = useState<Set<string>>(new Set());
+  const [bulkDownloading, setBulkDownloading] = useState<boolean>(false);
 
   useEffect(() => {
     listPayrollPeriods()
@@ -63,6 +67,7 @@ export const SalarySlipsPage: React.FC = () => {
         if (termsVersion) setTerms(termsVersion);
         setRules(loadedRules ?? DEFAULT_PAYROLL_RULES);
         setRecords(list);
+        setSelectedStaffIds(new Set());
       })
       .catch((err) => {
         if (active) console.warn('Error loading slips:', err);
@@ -100,6 +105,77 @@ export const SalarySlipsPage: React.FC = () => {
 
     const fileName = getSalarySlipFileName(record.fullName, monthName, year);
     doc.save(fileName);
+  }
+
+  function getPeriodMonthAndYear() {
+    const [yearStr, monthStr] = periodId.split('-');
+    const monthNames = [
+      'January', 'February', 'March', 'April', 'May', 'June',
+      'July', 'August', 'September', 'October', 'November', 'December'
+    ];
+    const monthName = monthNames[parseInt(monthStr, 10) - 1] || 'Current';
+    const year = parseInt(yearStr, 10);
+    return { monthName, year };
+  }
+
+  function toggleSelectAll() {
+    if (selectedStaffIds.size === records.length) {
+      setSelectedStaffIds(new Set());
+    } else {
+      setSelectedStaffIds(new Set(records.map((r) => r.staffId)));
+    }
+  }
+
+  function toggleSelectOne(staffId: string) {
+    setSelectedStaffIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(staffId)) {
+        next.delete(staffId);
+      } else {
+        next.add(staffId);
+      }
+      return next;
+    });
+  }
+
+  async function handleBulkDownloadZip() {
+    if (!company || records.length === 0 || bulkDownloading) return;
+
+    const targetRecords =
+      selectedStaffIds.size > 0
+        ? records.filter((r) => selectedStaffIds.has(r.staffId))
+        : records;
+    if (targetRecords.length === 0) return;
+
+    setBulkDownloading(true);
+    try {
+      const { monthName, year } = getPeriodMonthAndYear();
+      const zipBlob = await generateBulkSalarySlipsZip(
+        targetRecords.map((record) => ({
+          record,
+          monthName,
+          year,
+          company,
+          terms: terms || undefined,
+          slipNumber: `TCS-${periodId}-${record.employeeCode}-v${record.slipVersion || 1}`,
+          version: record.slipVersion || 1,
+          rules,
+        }))
+      );
+
+      const url = URL.createObjectURL(zipBlob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = getBulkSalarySlipsZipFileName(monthName, year);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Failed to generate bulk salary slips ZIP.');
+    } finally {
+      setBulkDownloading(false);
+    }
   }
 
   async function handleSendIndividualEmail(record: PayrollRecord) {
@@ -151,7 +227,22 @@ export const SalarySlipsPage: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleBulkDownloadZip}
+            disabled={loading || !company || records.length === 0 || bulkDownloading}
+            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition-colors whitespace-nowrap disabled:opacity-50"
+          >
+            <Archive className="w-3.5 h-3.5" />
+            <span>
+              {bulkDownloading
+                ? 'Preparing ZIP...'
+                : selectedStaffIds.size > 0
+                ? `Download ZIP (${selectedStaffIds.size})`
+                : `Bulk Download ZIP (${records.length})`}
+            </span>
+          </button>
           <BulkSendSlipEmailsButton
             periodId={periodId}
             records={records}
@@ -197,6 +288,16 @@ export const SalarySlipsPage: React.FC = () => {
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-slate-500 uppercase tracking-wider text-[11px]">
               <tr>
+                <th className="py-3 px-4 w-10">
+                  <input
+                    type="checkbox"
+                    aria-label="Select all salary slips"
+                    checked={records.length > 0 && selectedStaffIds.size === records.length}
+                    onChange={toggleSelectAll}
+                    disabled={records.length === 0}
+                    className="rounded border-slate-300 dark:border-slate-600"
+                  />
+                </th>
                 <th className="py-3 px-4 font-semibold">Slip Identifier</th>
                 <th className="py-3 px-4 font-semibold">Employee</th>
                 <th className="py-3 px-4 font-semibold">Department</th>
@@ -209,13 +310,13 @@ export const SalarySlipsPage: React.FC = () => {
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {loading ? (
                 <tr>
-                  <td colSpan={7} className="py-8 text-center text-slate-400">
+                  <td colSpan={8} className="py-8 text-center text-slate-400">
                     Loading salary slips...
                   </td>
                 </tr>
               ) : records.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-8 text-center text-slate-400">
+                  <td colSpan={8} className="py-8 text-center text-slate-400">
                     No salary slips generated for this period yet. Click "Generate Slips" in the Payroll tab.
                   </td>
                 </tr>
@@ -224,6 +325,15 @@ export const SalarySlipsPage: React.FC = () => {
                   const slipNumber = `TCS-${periodId}-${r.employeeCode}-v${r.slipVersion || 1}`;
                   return (
                     <tr key={r.staffId} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40">
+                      <td className="py-3 px-4">
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${r.fullName}`}
+                          checked={selectedStaffIds.has(r.staffId)}
+                          onChange={() => toggleSelectOne(r.staffId)}
+                          className="rounded border-slate-300 dark:border-slate-600"
+                        />
+                      </td>
                       <td className="py-3 px-4 font-mono text-[11px] text-slate-600 dark:text-slate-400">
                         {slipNumber}
                       </td>

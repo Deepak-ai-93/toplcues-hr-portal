@@ -140,7 +140,7 @@ export const LeaveRequestsPage: React.FC = () => {
       setBanner({
         type: 'success',
         text: isCeo
-          ? 'Leave request final approved. Notification & email sent to Staff and HR.'
+          ? 'Leave request final approved. Notification sent to Staff and HR.'
           : 'Leave request approved by HR and forwarded to CEO for final approval.',
       });
       await loadRequests();
@@ -163,7 +163,7 @@ export const LeaveRequestsPage: React.FC = () => {
         type: 'success',
         text:
           count > 0
-            ? `Re-sent ${count} leave request alert(s) & email(s) to HR and CEO.`
+            ? `Re-sent ${count} leave request alert(s) to HR.`
             : 'No open Pending or HR-Approved leave requests to resend.',
       });
     } catch (err) {

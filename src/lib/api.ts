@@ -657,29 +657,11 @@ async function getAuthBearerToken(): Promise<string | null> {
 }
 
 async function dispatchNotificationEmails(
-  entityType: NotificationEntityType,
-  entityId?: string | null,
-  sinceSeconds: number = 120
+  _entityType: NotificationEntityType,
+  _entityId?: string | null,
+  _sinceSeconds: number = 120
 ): Promise<void> {
-  try {
-    const token = await getAuthBearerToken();
-    if (!token) return;
-    await fetch('/api/send-email', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        mode: 'dispatch_notifications',
-        entityType,
-        entityId: entityId ?? null,
-        sinceSeconds,
-      }),
-    });
-  } catch (err) {
-    console.warn('Email dispatch note:', err);
-  }
+  // Email notifications are disabled; in-app and push notifications remain active.
 }
 
 export async function submitBankChangeRequest(input: {
