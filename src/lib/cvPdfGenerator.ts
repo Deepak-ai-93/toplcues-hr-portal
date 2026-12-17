@@ -80,6 +80,7 @@ function safePdfStr(val: string | undefined | null): string {
     .replace(/[–—]/g, '-')
     .replace(/[“”]/g, '"')
     .replace(/[‘’]/g, "'")
+    .replace(/([a-zA-Z0-9.])\(/g, '$1 (')
     .replace(/[^\S\n]+/g, ' ')
     .trim();
 }
@@ -181,16 +182,16 @@ export function generateReferenceCvPdf(
 
   const drawBorderedRow = (
     cells: { text: string; width: number; bold?: boolean }[],
-    minHeight = 6.5
+    minHeight = 7.2
   ) => {
-    const cellPadX = 2; // 2mm left + 2mm right = 4mm total horizontal padding
+    const cellPadX = 2.5; // 2.5mm left + 2.5mm right = 5mm total horizontal padding
     doc.setFontSize(9.5);
     const wrappedPerCell = cells.map((cell) => {
       doc.setFont('helvetica', cell.bold ? 'bold' : 'normal');
       return wrapTextStrict(doc, cell.text, cell.width - cellPadX * 2);
     });
     const maxLines = Math.max(...wrappedPerCell.map((l) => l.length), 1);
-    const rowHeight = Math.max(minHeight, maxLines * lineH + 2.6);
+    const rowHeight = Math.max(minHeight, maxLines * lineH + 3.6);
 
     ensureSpace(rowHeight + 1);
 
@@ -206,7 +207,7 @@ export function generateReferenceCvPdf(
       const lines = wrappedPerCell[idx];
       lines.forEach((line, lineIdx) => {
         if (line) {
-          doc.text(line, x + cellPadX, y + 4.4 + lineIdx * lineH);
+          doc.text(line, x + cellPadX, y + 4.8 + lineIdx * lineH);
         }
       });
       x += cell.width;
@@ -267,9 +268,9 @@ export function generateReferenceCvPdf(
     (e) => safePdfStr(e.degreeTitle) || safePdfStr(e.institutionName) || safePdfStr(e.datesAttended)
   );
   if (eduList.length > 0) {
-    drawSectionHeading('Education');
-    const c1 = 44;
-    const c2 = 66;
+    drawSectionHeading('Education', true, 16);
+    const c1 = 74;
+    const c2 = 60;
     const c3 = contentWidth - c1 - c2;
     drawBorderedRow([
       { text: 'Degree Title', width: c1 },
