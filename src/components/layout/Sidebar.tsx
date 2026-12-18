@@ -110,7 +110,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, isOpe
     { tab: 'staff-profile', label: 'My Profile', icon: UserCheck },
     { tab: 'staff-bank-details', label: 'Bank Account & Request', icon: Banknote },
     { tab: 'staff-terms', label: 'Terms & Policies', icon: BookOpen },
-    { tab: 'staff-help', label: 'Help / Contact HR', icon: HelpCircle },
+    { tab: 'staff-help', label: 'Help / Contact TL & HR', icon: HelpCircle },
   ];
 
   return (

@@ -4,44 +4,27 @@
  */
 
 import { Mail, Phone } from 'lucide-react';
-import React, { useEffect, useState } from 'react';
-import { getCompanySettings } from '../../lib/api';
+import React from 'react';
 
-const LEGACY_PLACEHOLDER_PHONE = '+91 80 4567 8900';
-const DEFAULT_HR_PHONE = '+91 96623 11895';
+const HR_PHONE = '+91 9662311895';
 
 export const StaffHelpPage: React.FC = () => {
-  const [hrPhone, setHrPhone] = useState<string>(DEFAULT_HR_PHONE);
-
-  useEffect(() => {
-    getCompanySettings()
-      .then((settings) => {
-        const phone = settings?.companyPhone?.trim() || '';
-        if (phone && phone !== LEGACY_PLACEHOLDER_PHONE) {
-          setHrPhone(phone);
-        }
-      })
-      .catch(() => {
-        // Ignore and keep default HR phone
-      });
-  }, []);
-
   return (
     <div className="space-y-6">
       <div className="pb-2 border-b border-slate-200 dark:border-slate-800">
         <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-          Help / Contact HR
+          Help / Contact TL &amp; HR
         </h1>
         <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-          Need assistance with attendance, leave, or salary slips? Reach out directly to the Topclues HR desk.
+          Need assistance with attendance, leave, or salary slips? Reach out directly to the Topclues TL &amp; HR desk.
         </p>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {/* Direct HR Contacts */}
+        {/* Direct TL & HR Contact */}
         <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-6 space-y-4 shadow-xs">
           <h2 className="text-xs font-bold uppercase tracking-wider text-slate-400">
-            Direct HR Contacts
+            Direct TL &amp; HR Contact
           </h2>
 
           <div className="space-y-3 text-xs">
@@ -56,10 +39,10 @@ export const StaffHelpPage: React.FC = () => {
             <div className="flex items-center gap-2.5 text-slate-700 dark:text-slate-300">
               <Phone className="w-4 h-4 text-slate-500 shrink-0" />
               <a
-                href={`tel:${hrPhone.replace(/\s+/g, '')}`}
+                href={`tel:${HR_PHONE.replace(/\s+/g, '')}`}
                 className="hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
               >
-                {hrPhone}
+                {HR_PHONE}
               </a>
             </div>
           </div>
