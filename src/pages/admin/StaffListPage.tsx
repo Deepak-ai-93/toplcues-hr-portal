@@ -1796,7 +1796,7 @@ export const StaffListPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* Resume / CV & Supporting Documents (Max 4) */}
+              {/* Resume / CV & Supporting Documents (Max 6) */}
               <div className="pt-4 border-t border-slate-100 dark:border-slate-800">
                 <StaffCvAndDocsPanel
                   staff={selectedStaff}

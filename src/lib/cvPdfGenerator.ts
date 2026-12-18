@@ -446,7 +446,7 @@ export function generateReferenceCvPdf(
 
 /**
  * Generates a single combined PDF containing the formatted CV followed by
- * all uploaded supporting documents (PDFs and images, up to 4).
+ * all uploaded supporting documents (PDFs and images, up to 6).
  */
 export async function generateMergedCvAndDocumentsPdf(
   cvData: StaffCvData,
@@ -474,7 +474,7 @@ export async function generateMergedCvAndDocumentsPdf(
   const A4_LANDSCAPE: [number, number] = [841.89, 595.28];
   const attachMargin = 16;
 
-  const attached = documents.slice(0, 4);
+  const attached = documents.slice(0, 6);
   for (const docMeta of attached) {
     const bytes = await fetchBytes(docMeta.filePath);
     const mime = (docMeta.mimeType || '').toLowerCase();

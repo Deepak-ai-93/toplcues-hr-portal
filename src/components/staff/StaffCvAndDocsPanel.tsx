@@ -37,7 +37,7 @@ interface StaffCvAndDocsPanelProps {
   onCvSaved?: (cv: StaffCvData) => void;
 }
 
-const MAX_CV_DOCS = 4;
+const MAX_CV_DOCS = 6;
 const MAX_DOC_SIZE_KB = 1024; // 1 MB small-size limit for supporting documents
 const MAX_DOC_SIZE_BYTES = MAX_DOC_SIZE_KB * 1024;
 const MAX_SIGNATURE_SIZE_KB = 200; // 200 KB small-size limit for PNG signature
@@ -787,7 +787,7 @@ export const StaffCvAndDocsPanel: React.FC<StaffCvAndDocsPanelProps> = ({
         )}
       </div>
 
-      {/* Supporting Documents (Up to 4) */}
+      {/* Supporting Documents (Up to 6) */}
       <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/30 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
