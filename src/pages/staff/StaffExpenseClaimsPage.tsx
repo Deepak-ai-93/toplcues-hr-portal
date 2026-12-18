@@ -33,11 +33,12 @@ export const StaffExpenseClaimsPage: React.FC = () => {
   const [saving, setSaving] = useState(false);
 
   const isOutdoorClaim = claimType === 'OUTDOOR_DAY' || claimType === 'OUTDOOR_NIGHT_STAY';
+  const effectiveOutdoorUnits = claimType === 'OUTDOOR_DAY' ? 1 : Number(outdoorUnits) || 0;
   const outdoorRate =
     claimType === 'OUTDOOR_NIGHT_STAY'
       ? rules.outstationNightStayRate ?? 500
       : rules.outdoorWorkRatePerDay;
-  const computedOutdoorAmount = Math.max(0, (Number(outdoorUnits) || 0) * outdoorRate);
+  const computedOutdoorAmount = Math.max(0, effectiveOutdoorUnits * outdoorRate);
 
   useEffect(() => {
     if (!staffProfile?.id) return;
@@ -61,9 +62,9 @@ export const StaffExpenseClaimsPage: React.FC = () => {
     try {
       const unitsLabel =
         claimType === 'OUTDOOR_DAY'
-          ? `${Number(outdoorUnits)} day(s)`
+          ? '1 day'
           : claimType === 'OUTDOOR_NIGHT_STAY'
-          ? `${Number(outdoorUnits)} night(s)`
+          ? `${effectiveOutdoorUnits} night(s)`
           : '';
       const finalDescription = isOutdoorClaim
         ? `${unitsLabel} @ ₹${outdoorRate} — ${description.trim()}`
@@ -188,16 +189,21 @@ export const StaffExpenseClaimsPage: React.FC = () => {
                 {isOutdoorClaim ? (
                   <div>
                     <label className="block font-medium mb-1">
-                      {claimType === 'OUTDOOR_NIGHT_STAY' ? 'Nights Stayed *' : 'Outdoor Days *'}
+                      {claimType === 'OUTDOOR_NIGHT_STAY' ? 'Nights Stayed *' : 'Outdoor Days (Fixed)'}
                     </label>
                     <input
                       type="number"
-                      min={claimType === 'OUTDOOR_NIGHT_STAY' ? '1' : '0.5'}
-                      step={claimType === 'OUTDOOR_NIGHT_STAY' ? '1' : '0.5'}
+                      min="1"
+                      step="1"
                       required
-                      value={outdoorUnits}
+                      disabled={claimType === 'OUTDOOR_DAY'}
+                      value={claimType === 'OUTDOOR_DAY' ? '1' : outdoorUnits}
                       onChange={(e) => setOutdoorUnits(e.target.value)}
-                      className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                      className={`w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 ${
+                        claimType === 'OUTDOOR_DAY'
+                          ? 'bg-slate-100 dark:bg-slate-800/70 text-slate-500 cursor-not-allowed'
+                          : 'bg-slate-50 dark:bg-slate-800'
+                      }`}
                     />
                   </div>
                 ) : (
@@ -218,7 +224,7 @@ export const StaffExpenseClaimsPage: React.FC = () => {
               {isOutdoorClaim && (
                 <div className="p-2.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-900/60 text-[11px] text-indigo-800 dark:text-indigo-200 flex items-center justify-between">
                   <span>
-                    {Number(outdoorUnits) || 0} {claimType === 'OUTDOOR_NIGHT_STAY' ? 'night(s)' : 'day(s)'} × ₹{outdoorRate} (Auto-added to payroll on approval)
+                    {effectiveOutdoorUnits} {claimType === 'OUTDOOR_NIGHT_STAY' ? 'night(s)' : 'day'} × ₹{outdoorRate} (Auto-added to payroll on approval)
                   </span>
                   <span className="font-bold font-mono">{formatIndianCurrency(computedOutdoorAmount)}</span>
                 </div>
