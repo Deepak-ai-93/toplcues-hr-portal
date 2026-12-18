@@ -654,7 +654,7 @@ export type ExpenseClaimType =
   | 'OUTDOOR_DAY'
   | 'OUTDOOR_NIGHT_STAY'
   | 'OTHER_EXPENSE';
-export type ExpenseClaimStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+export type ExpenseClaimStatus = 'PENDING' | 'HR_APPROVED' | 'APPROVED' | 'REJECTED';
 
 export interface ExpenseClaim {
   id: string;

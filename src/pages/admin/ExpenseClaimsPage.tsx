@@ -6,8 +6,23 @@
 import { CheckCircle2, IndianRupee, XCircle } from 'lucide-react';
 import React, { useEffect, useMemo, useState } from 'react';
 import { listExpenseClaims, listStaff, reviewExpenseClaim } from '../../lib/api';
+import { useAuth } from '../../lib/authContext';
 import { formatIndianCurrency } from '../../lib/payrollCalculator';
-import type { ExpenseClaim, ExpenseClaimType, StaffProfile } from '../../types';
+import type { ExpenseClaim, ExpenseClaimStatus, ExpenseClaimType, StaffProfile } from '../../types';
+
+const STATUS_LABELS: Record<ExpenseClaimStatus, string> = {
+  PENDING: 'Pending HR',
+  HR_APPROVED: 'HR Approved (Pending CEO)',
+  APPROVED: 'Approved',
+  REJECTED: 'Rejected',
+};
+
+const STATUS_STYLES: Record<ExpenseClaimStatus, string> = {
+  PENDING: 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300',
+  HR_APPROVED: 'bg-sky-50 text-sky-700 dark:bg-sky-950/40 dark:text-sky-300',
+  APPROVED: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300',
+  REJECTED: 'bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300',
+};
 
 const CLAIM_LABELS: Record<ExpenseClaimType, string> = {
   OUTDOOR_DAY: 'Outdoor Work (No Night Stay)',
@@ -19,6 +34,9 @@ const CLAIM_LABELS: Record<ExpenseClaimType, string> = {
 };
 
 export const ExpenseClaimsPage: React.FC = () => {
+  const { role } = useAuth();
+  const isCeo = role === 'SUPER_ADMIN';
+  const isHr = role === 'HR';
   const [claims, setClaims] = useState<ExpenseClaim[]>([]);
   const [staffList, setStaffList] = useState<StaffProfile[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -66,7 +84,7 @@ export const ExpenseClaimsPage: React.FC = () => {
           Expenses & Incentives
         </h1>
         <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-          Review and approve outdoor work pay (automatically added to payroll), petrol/fuel, food, other work reimbursements, and telecaller incentives.
+          Two-step approval: HR reviews first, then CEO final approval. Approved outdoor work pay is automatically added to payroll.
         </p>
       </div>
 
@@ -118,9 +136,13 @@ export const ExpenseClaimsPage: React.FC = () => {
                       <td className="py-3 px-4 text-right font-mono font-semibold">
                         {formatIndianCurrency(c.amount)}
                       </td>
-                      <td className="py-3 px-4 font-semibold">{c.status}</td>
+                      <td className="py-3 px-4">
+                        <span className={`inline-block px-2 py-0.5 rounded text-[11px] font-medium ${STATUS_STYLES[c.status]}`}>
+                          {STATUS_LABELS[c.status]}
+                        </span>
+                      </td>
                       <td className="py-3 px-4 text-right">
-                        {c.status === 'PENDING' ? (
+                        {(c.status === 'PENDING' && isHr) || (c.status === 'HR_APPROVED' && isCeo) ? (
                           <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"
@@ -129,7 +151,11 @@ export const ExpenseClaimsPage: React.FC = () => {
                               className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50"
                             >
                               <CheckCircle2 className="w-3.5 h-3.5" />
-                              {reviewingId === c.id ? 'Saving...' : 'Approve'}
+                              {reviewingId === c.id
+                                ? 'Saving...'
+                                : isCeo
+                                ? 'Final Approve'
+                                : 'Approve (HR)'}
                             </button>
                             <button
                               type="button"
@@ -141,6 +167,10 @@ export const ExpenseClaimsPage: React.FC = () => {
                               Reject
                             </button>
                           </div>
+                        ) : c.status === 'PENDING' && isCeo ? (
+                          <span className="text-[11px] text-amber-600 font-medium">Awaiting HR</span>
+                        ) : c.status === 'HR_APPROVED' && isHr ? (
+                          <span className="text-[11px] text-sky-600 font-medium">Awaiting CEO</span>
                         ) : (
                           <span className="text-slate-400">Reviewed</span>
                         )}

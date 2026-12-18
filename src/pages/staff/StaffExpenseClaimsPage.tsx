@@ -8,7 +8,21 @@ import React, { useEffect, useState } from 'react';
 import { getPayrollRules, listExpenseClaims, submitExpenseClaim } from '../../lib/api';
 import { useAuth } from '../../lib/authContext';
 import { DEFAULT_PAYROLL_RULES, formatIndianCurrency } from '../../lib/payrollCalculator';
-import type { ExpenseClaim, ExpenseClaimType, PayrollRuleConfig } from '../../types';
+import type { ExpenseClaim, ExpenseClaimStatus, ExpenseClaimType, PayrollRuleConfig } from '../../types';
+
+const STATUS_LABELS: Record<ExpenseClaimStatus, string> = {
+  PENDING: 'Pending HR',
+  HR_APPROVED: 'HR Approved (Pending CEO)',
+  APPROVED: 'Approved',
+  REJECTED: 'Rejected',
+};
+
+const STATUS_STYLES: Record<ExpenseClaimStatus, string> = {
+  PENDING: 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300',
+  HR_APPROVED: 'bg-sky-50 text-sky-700 dark:bg-sky-950/40 dark:text-sky-300',
+  APPROVED: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300',
+  REJECTED: 'bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300',
+};
 
 const CLAIM_LABELS: Record<ExpenseClaimType, string> = {
   OUTDOOR_DAY: 'Outdoor Work — No Night Stay (₹/day)',
@@ -140,7 +154,11 @@ export const StaffExpenseClaimsPage: React.FC = () => {
                     <td className="py-3 px-4 text-right font-mono font-semibold">
                       {formatIndianCurrency(c.amount)}
                     </td>
-                    <td className="py-3 px-4 font-semibold">{c.status}</td>
+                    <td className="py-3 px-4">
+                      <span className={`inline-block px-2 py-0.5 rounded text-[11px] font-medium ${STATUS_STYLES[c.status]}`}>
+                        {STATUS_LABELS[c.status]}
+                      </span>
+                    </td>
                   </tr>
                 ))
               )}
