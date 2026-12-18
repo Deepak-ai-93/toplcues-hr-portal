@@ -467,32 +467,6 @@ export const StaffCvAndDocsPanel: React.FC<StaffCvAndDocsPanelProps> = ({
                   )}
                 </div>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <input
-                  type="text"
-                  placeholder="Relevant Coursework / Honors (optional)"
-                  value={edu.relevantCoursework || ''}
-                  onChange={(e) =>
-                    setCv((p) => ({
-                      ...p,
-                      education: p.education.map((x, i) => (i === idx ? { ...x, relevantCoursework: e.target.value } : x)),
-                    }))
-                  }
-                  className="px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
-                />
-                <input
-                  type="text"
-                  placeholder="Thesis / Project Title (optional)"
-                  value={edu.thesisProjectTitle || ''}
-                  onChange={(e) =>
-                    setCv((p) => ({
-                      ...p,
-                      education: p.education.map((x, i) => (i === idx ? { ...x, thesisProjectTitle: e.target.value } : x)),
-                    }))
-                  }
-                  className="px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
-                />
-              </div>
             </div>
           ))}
         </div>
