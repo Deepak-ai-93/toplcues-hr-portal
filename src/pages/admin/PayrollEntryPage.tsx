@@ -884,14 +884,14 @@ export const PayrollEntryPage: React.FC = () => {
 
       {/* Main High-Density Calculation Grid */}
       <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-xs">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs whitespace-nowrap border-collapse">
-            <thead className="text-[11px] font-semibold">
+        <div className="overflow-auto max-h-[72vh]">
+          <table className="w-full text-left text-xs whitespace-nowrap border-separate border-spacing-0">
+            <thead className="text-[11px] font-semibold sticky top-0 z-20">
               {/* Group Header Row */}
               <tr>
                 <th
                   rowSpan={2}
-                  className="py-2.5 px-3 font-semibold sticky left-0 bg-slate-800 text-white z-20 border-r border-slate-700"
+                  className="py-2.5 px-3 font-semibold sticky left-0 bg-slate-800 text-white z-30 border-r border-slate-700"
                 >
                   Employee
                 </th>
@@ -952,7 +952,7 @@ export const PayrollEntryPage: React.FC = () => {
                 displayedRecords.map((r) => (
                   <tr key={r.staffId} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40">
                     {/* Employee Identity */}
-                    <td className="py-2 px-3 sticky left-0 bg-white dark:bg-slate-900 z-10 shadow-xs">
+                    <td className="py-2 px-3 sticky left-0 bg-white dark:bg-slate-900 z-10 border-r border-slate-200 dark:border-slate-800 shadow-xs">
                       <div className="font-semibold text-slate-900 dark:text-slate-100">{r.fullName}</div>
                       <div className="text-[10px] text-slate-400 font-mono">
                         {r.employeeCode} · {r.department}
