@@ -50,7 +50,6 @@ import {
   listStaff,
   reviewBankChangeRequest,
   saveStaff,
-  submitResignation,
   updateStaff
 } from '../../lib/api';
 import { logAuditEvent } from '../../lib/auditLogger';
@@ -143,11 +142,6 @@ export const StaffListPage: React.FC = () => {
   const [directoryView, setDirectoryView] = useState<'current' | 'old'>('current');
   const [editingStaff, setEditingStaff] = useState<StaffProfile | null>(null);
   const [rejoiningStaff, setRejoiningStaff] = useState<StaffProfile | null>(null);
-  const [resignationStaff, setResignationStaff] = useState<StaffProfile | null>(null);
-  const [resignationDate, setResignationDate] = useState<string>(new Date().toISOString().slice(0, 10));
-  const [resignationReason, setResignationReason] = useState<string>('');
-  const [resignationError, setResignationError] = useState<string | null>(null);
-  const [resignationSaving, setResignationSaving] = useState<boolean>(false);
 
   const [departments, setDepartments] = useState<string[]>([...STAFF_DEPARTMENTS]);
   const [isDeptModalOpen, setIsDeptModalOpen] = useState<boolean>(false);
@@ -468,9 +462,9 @@ export const StaffListPage: React.FC = () => {
     }
   }
 
-  // Soft Deactivate Staff
+  // Terminate / Soft Deactivate Staff (Super Admin / CEO only)
   async function handleSoftDeactivate() {
-    if (!selectedStaff) return;
+    if (!selectedStaff || !isSuperAdmin) return;
 
     try {
       await updateStaff(selectedStaff.id, {
@@ -499,29 +493,7 @@ export const StaffListPage: React.FC = () => {
       setDeactivateReason('');
       await loadStaff();
     } catch (err) {
-      console.error('Error deactivating staff:', err);
-    }
-  }
-
-  async function handleSubmitResignation(e: React.FormEvent) {
-    e.preventDefault();
-    if (!resignationStaff) return;
-
-    setResignationSaving(true);
-    setResignationError(null);
-    try {
-      await submitResignation({
-        lastWorkingDate: resignationDate,
-        reason: resignationReason.trim(),
-        staffId: resignationStaff.id,
-      });
-      setResignationStaff(null);
-      setResignationReason('');
-      alert('Resignation submitted. HR review is the first approval step.');
-    } catch (err) {
-      setResignationError(err instanceof Error ? err.message : 'Failed to submit resignation.');
-    } finally {
-      setResignationSaving(false);
+      console.error('Error terminating staff:', err);
     }
   }
 
@@ -1447,15 +1419,17 @@ export const StaffListPage: React.FC = () => {
                         </button>
 
                         {staff.status === 'Active' ? (
-                          <button
-                            onClick={() => {
-                              setSelectedStaff(staff);
-                              setIsDeactivateModalOpen(true);
-                            }}
-                            className="px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 rounded transition-colors"
-                          >
-                            Deactivate
-                          </button>
+                          isSuperAdmin && (
+                            <button
+                              onClick={() => {
+                                setSelectedStaff(staff);
+                                setIsDeactivateModalOpen(true);
+                              }}
+                              className="px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 rounded transition-colors"
+                            >
+                              Terminate
+                            </button>
+                          )
                         ) : (
                           <button
                             onClick={() => setRejoiningStaff(staff)}
@@ -2143,19 +2117,16 @@ export const StaffListPage: React.FC = () => {
             </div>
 
             <div className="px-6 py-3 border-t border-slate-200 dark:border-slate-800 flex flex-wrap justify-end gap-2">
-              {selectedStaff.status === 'Active' && (
+              {isSuperAdmin && selectedStaff.status === 'Active' && (
                 <button
                   onClick={() => {
                     setIsDetailModalOpen(false);
-                    setResignationStaff(selectedStaff);
-                    setResignationDate(new Date().toISOString().slice(0, 10));
-                    setResignationReason('');
-                    setResignationError(null);
+                    setIsDeactivateModalOpen(true);
                   }}
-                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg hover:bg-amber-100"
+                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-lg hover:bg-red-100"
                 >
                   <FileWarning className="w-3.5 h-3.5" />
-                  <span>Raise Resignation</span>
+                  <span>Terminate</span>
                 </button>
               )}
               <button
@@ -2310,15 +2281,15 @@ export const StaffListPage: React.FC = () => {
         </div>
       )}
 
-      {/* SOFT DEACTIVATION MODAL */}
-      {isDeactivateModalOpen && selectedStaff && (
+      {/* TERMINATION MODAL (Super Admin / CEO only) */}
+      {isSuperAdmin && isDeactivateModalOpen && selectedStaff && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white dark:bg-slate-900 w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-800 shadow-xl p-6 space-y-4 max-h-[90vh] overflow-y-auto">
             <h3 className="text-sm font-bold text-red-600">
-              Deactivate Staff Member ({selectedStaff.fullName})
+              Terminate Staff Member ({selectedStaff.fullName})
             </h3>
             <p className="text-xs text-slate-500">
-              This will perform a compliant soft deactivation. The employee will lose portal access immediately, but all past payroll records, salary slips, and audit logs are permanently preserved.
+              This will terminate the staff member and revoke portal access immediately, while preserving all past payroll records, salary slips, and audit logs.
             </p>
 
             <div className="space-y-3 text-xs">
@@ -2336,11 +2307,11 @@ export const StaffListPage: React.FC = () => {
 
               <div>
                 <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  Reason for Separation (Optional)
+                  Reason for Termination (Optional)
                 </label>
                 <textarea
                   rows={2}
-                  placeholder="e.g. Voluntary resignation / Contract ended"
+                  placeholder="e.g. Policy violation / Contract ended"
                   value={deactivateReason}
                   onChange={(e) => setDeactivateReason(e.target.value)}
                   className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100"
@@ -2359,7 +2330,7 @@ export const StaffListPage: React.FC = () => {
                 onClick={handleSoftDeactivate}
                 className="px-3 py-1.5 text-xs font-semibold text-white bg-red-600 rounded-lg hover:bg-red-700"
               >
-                Confirm Soft Deactivation
+                Confirm Termination
               </button>
             </div>
           </div>
@@ -2383,75 +2354,6 @@ export const StaffListPage: React.FC = () => {
           onClose={() => setRejoiningStaff(null)}
           onSaved={loadStaff}
         />
-      )}
-
-      {/* RESIGNATION SUBMISSION MODAL */}
-      {resignationStaff && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-800 shadow-xl p-6 space-y-4 max-h-[90vh] overflow-y-auto">
-            <div>
-              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                Raise Resignation — {resignationStaff.fullName}
-              </h3>
-              <p className="text-xs text-slate-500 mt-1">
-                The request will go to HR first, then to the CEO for final approval. Portal access is revoked when the CEO approves.
-              </p>
-            </div>
-
-            {resignationError && (
-              <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-xs text-red-700 dark:text-red-300">
-                {resignationError}
-              </div>
-            )}
-
-            <form onSubmit={handleSubmitResignation} className="space-y-3 text-xs">
-              <div>
-                <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  Last Working Date *
-                </label>
-                <input
-                  type="date"
-                  required
-                  min={new Date().toISOString().slice(0, 10)}
-                  value={resignationDate}
-                  onChange={(e) => setResignationDate(e.target.value)}
-                  className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100"
-                />
-              </div>
-              <div>
-                <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  Resignation Reason *
-                </label>
-                <textarea
-                  rows={3}
-                  required
-                  value={resignationReason}
-                  onChange={(e) => setResignationReason(e.target.value)}
-                  placeholder="e.g. Better opportunity / relocation"
-                  className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setResignationStaff(null)}
-                  className="px-3.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={resignationSaving || !resignationReason.trim()}
-                  className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-amber-600 hover:bg-amber-700 rounded-lg disabled:opacity-50"
-                >
-                  <FileWarning className="w-3.5 h-3.5" />
-                  <span>{resignationSaving ? 'Submitting...' : 'Submit for HR Review'}</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
       )}
 
       {/* MANAGE DEPARTMENTS MODAL (SUPER ADMIN) */}
