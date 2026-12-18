@@ -666,6 +666,149 @@ export const StaffCvAndDocsPanel: React.FC<StaffCvAndDocsPanelProps> = ({
           ))}
         </div>
 
+        {/* CV Signature (PNG only, small KB) */}
+        <div className="p-3.5 rounded-xl border border-indigo-200/80 dark:border-indigo-900/60 bg-indigo-50/40 dark:bg-indigo-950/20 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                <PenTool className="w-3.5 h-3.5 text-indigo-600" />
+                <span>CV Signature (.png only, max {MAX_SIGNATURE_SIZE_KB} KB)</span>
+              </div>
+              <p className="text-[11px] text-indigo-700 dark:text-indigo-300 mt-0.5">
+                Signature will only be used for generating CV with signature.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <label
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-lg border transition-colors ${
+                  uploadingSignature
+                    ? 'opacity-50 cursor-not-allowed bg-slate-100 text-slate-400 border-slate-200'
+                    : 'cursor-pointer bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <span>
+                  {uploadingSignature
+                    ? 'Uploading...'
+                    : signatureDoc
+                    ? 'Replace PNG'
+                    : 'Upload Signature (.png)'}
+                </span>
+                <input
+                  type="file"
+                  accept=".png,image/png"
+                  disabled={uploadingSignature}
+                  onChange={handleUploadSignature}
+                  className="hidden"
+                />
+              </label>
+              {signatureDoc && (
+                <button
+                  type="button"
+                  onClick={handleDeleteSignature}
+                  className="p-1 text-slate-500 hover:text-rose-600"
+                  title="Remove signature"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {signatureDoc && (
+            <div className="flex items-center gap-3 p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+              {signaturePreviewUrl ? (
+                <img
+                  src={signaturePreviewUrl}
+                  alt="CV Signature"
+                  className="h-10 max-w-[160px] object-contain bg-white rounded px-1"
+                />
+              ) : (
+                <span className="text-[11px] text-slate-400">Preview unavailable</span>
+              )}
+              <div className="text-[11px] text-slate-500 font-mono truncate">
+                {signatureDoc.fileName} ({Math.max(1, Math.round(signatureDoc.fileSize / 1024))} KB)
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Supporting Documents (Up to 6) */}
+        <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/30 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                Attached Documents ({docs.length} / {MAX_CV_DOCS})
+              </div>
+              <div className="text-[10px] text-slate-400">
+                PDF, PNG, or JPG only · Max {MAX_DOC_SIZE_KB} KB (1 MB) per file
+              </div>
+            </div>
+            <label
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-lg border transition-colors ${
+                docs.length >= MAX_CV_DOCS || uploadingDoc
+                  ? 'opacity-50 cursor-not-allowed bg-slate-100 text-slate-400 border-slate-200'
+                  : 'cursor-pointer bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>{uploadingDoc ? 'Uploading...' : 'Upload Document (PDF/Image)'}</span>
+              <input
+                type="file"
+                accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
+                disabled={docs.length >= MAX_CV_DOCS || uploadingDoc}
+                onChange={handleUploadDoc}
+                className="hidden"
+              />
+            </label>
+          </div>
+
+          {loadingDocs ? (
+            <div className="text-xs text-slate-400">Loading documents...</div>
+          ) : docs.length === 0 ? (
+            <div className="text-xs text-slate-400">
+              No supporting documents uploaded yet (up to {MAX_CV_DOCS} PDF or JPG/PNG files).
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-200 dark:divide-slate-700/60 bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800">
+              {docs.map((d, idx) => (
+                <div
+                  key={d.id}
+                  className="px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                >
+                  <div className="min-w-0 flex items-center gap-2">
+                    <span className="font-mono text-[10px] text-slate-400">{idx + 1}.</span>
+                    <span className="font-medium text-slate-800 dark:text-slate-200 truncate">
+                      {d.fileName}
+                    </span>
+                    <span className="text-[10px] text-slate-400 shrink-0">
+                      ({Math.max(1, Math.round(d.fileSize / 1024))} KB)
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenDoc(d)}
+                      className="p-1 text-slate-500 hover:text-indigo-600"
+                      title="Preview document"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteDoc(d)}
+                      className="p-1 text-slate-500 hover:text-rose-600"
+                      title="Delete document"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
         <div className="flex flex-col sm:items-end gap-2.5 pt-1">
           <button
             type="submit"
@@ -693,149 +836,6 @@ export const StaffCvAndDocsPanel: React.FC<StaffCvAndDocsPanelProps> = ({
           )}
         </div>
       </form>
-
-      {/* CV Signature (PNG only, small KB) */}
-      <div className="p-3.5 rounded-xl border border-indigo-200/80 dark:border-indigo-900/60 bg-indigo-50/40 dark:bg-indigo-950/20 space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <div className="text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-              <PenTool className="w-3.5 h-3.5 text-indigo-600" />
-              <span>CV Signature (.png only, max {MAX_SIGNATURE_SIZE_KB} KB)</span>
-            </div>
-            <p className="text-[11px] text-indigo-700 dark:text-indigo-300 mt-0.5">
-              Signature will only be used for generating CV with signature.
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <label
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-lg border transition-colors ${
-                uploadingSignature
-                  ? 'opacity-50 cursor-not-allowed bg-slate-100 text-slate-400 border-slate-200'
-                  : 'cursor-pointer bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:bg-slate-50'
-              }`}
-            >
-              <Upload className="w-3.5 h-3.5" />
-              <span>
-                {uploadingSignature
-                  ? 'Uploading...'
-                  : signatureDoc
-                  ? 'Replace PNG'
-                  : 'Upload Signature (.png)'}
-              </span>
-              <input
-                type="file"
-                accept=".png,image/png"
-                disabled={uploadingSignature}
-                onChange={handleUploadSignature}
-                className="hidden"
-              />
-            </label>
-            {signatureDoc && (
-              <button
-                type="button"
-                onClick={handleDeleteSignature}
-                className="p-1 text-slate-500 hover:text-rose-600"
-                title="Remove signature"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
-        </div>
-
-        {signatureDoc && (
-          <div className="flex items-center gap-3 p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-            {signaturePreviewUrl ? (
-              <img
-                src={signaturePreviewUrl}
-                alt="CV Signature"
-                className="h-10 max-w-[160px] object-contain bg-white rounded px-1"
-              />
-            ) : (
-              <span className="text-[11px] text-slate-400">Preview unavailable</span>
-            )}
-            <div className="text-[11px] text-slate-500 font-mono truncate">
-              {signatureDoc.fileName} ({Math.max(1, Math.round(signatureDoc.fileSize / 1024))} KB)
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Supporting Documents (Up to 6) */}
-      <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/30 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-              Attached Documents ({docs.length} / {MAX_CV_DOCS})
-            </div>
-            <div className="text-[10px] text-slate-400">
-              PDF, PNG, or JPG only · Max {MAX_DOC_SIZE_KB} KB (1 MB) per file
-            </div>
-          </div>
-          <label
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-lg border transition-colors ${
-              docs.length >= MAX_CV_DOCS || uploadingDoc
-                ? 'opacity-50 cursor-not-allowed bg-slate-100 text-slate-400 border-slate-200'
-                : 'cursor-pointer bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:bg-slate-50'
-            }`}
-          >
-            <Upload className="w-3.5 h-3.5" />
-            <span>{uploadingDoc ? 'Uploading...' : 'Upload Document (PDF/Image)'}</span>
-            <input
-              type="file"
-              accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
-              disabled={docs.length >= MAX_CV_DOCS || uploadingDoc}
-              onChange={handleUploadDoc}
-              className="hidden"
-            />
-          </label>
-        </div>
-
-        {loadingDocs ? (
-          <div className="text-xs text-slate-400">Loading documents...</div>
-        ) : docs.length === 0 ? (
-          <div className="text-xs text-slate-400">
-            No supporting documents uploaded yet (up to {MAX_CV_DOCS} PDF or JPG/PNG files).
-          </div>
-        ) : (
-          <div className="divide-y divide-slate-200 dark:divide-slate-700/60 bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800">
-            {docs.map((d, idx) => (
-              <div
-                key={d.id}
-                className="px-3 py-2 flex items-center justify-between gap-2 text-xs"
-              >
-                <div className="min-w-0 flex items-center gap-2">
-                  <span className="font-mono text-[10px] text-slate-400">{idx + 1}.</span>
-                  <span className="font-medium text-slate-800 dark:text-slate-200 truncate">
-                    {d.fileName}
-                  </span>
-                  <span className="text-[10px] text-slate-400 shrink-0">
-                    ({Math.max(1, Math.round(d.fileSize / 1024))} KB)
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => handleOpenDoc(d)}
-                    className="p-1 text-slate-500 hover:text-indigo-600"
-                    title="Preview document"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteDoc(d)}
-                    className="p-1 text-slate-500 hover:text-rose-600"
-                    title="Delete document"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
     </div>
   );
 };
