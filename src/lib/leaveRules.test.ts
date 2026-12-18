@@ -78,6 +78,14 @@ test('summarizes CL and EL balances', () => {
   assert.equal(balance.lwpDays, 3);
   assert.equal(balance.clRemaining, 4);
   assert.equal(balance.elRemaining, 0);
+
+  const oneClOnly = summarizeLeaveBalance(
+    [leave({ id: '10', leaveType: 'CL', days: 1, leaveMonth: '2026-12', startDate: '2026-12-12', endDate: '2026-12-12' })],
+    { ...rules, clAllowedPerMonth: 1, elAllowedWithinCL: 1 },
+    '2026-12'
+  );
+  assert.equal(oneClOnly.clRemaining, 0);
+  assert.equal(oneClOnly.elRemaining, 1);
 });
 
 test('rejects EL beyond the monthly allowance', () => {

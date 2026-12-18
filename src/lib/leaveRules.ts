@@ -130,7 +130,7 @@ export function summarizeLeaveBalance(
     elWithinCl,
     lwpDays: sum('LWP'),
     clRemaining,
-    elRemaining: Math.max(0, Math.min(elAllowed - elDays, clRemaining)),
+    elRemaining: Math.max(0, elAllowed - elDays),
   };
 }
 
