@@ -83,15 +83,19 @@ export function previewPayrollPoints(
     | 'chargeableLateDays'
     | 'earlyLeaveHours'
     | 'extraBreakHours'
-  > & { lateCount?: number },
+  > & { lateCount?: number; onTimeWorkingDays?: number },
   config: PointConfig = DEFAULT_POINT_CONFIG
 ): { positive: number; negative: number; net: number } {
   if (!config.pointSystemEnabled) {
     return { positive: 0, negative: 0, net: 0 };
   }
 
-  const effectiveLates = record.lateCount ?? record.chargeableLateDays;
-  const withoutLateBonus = effectiveLates === 0 ? Math.max(0, config.pointWithoutLate) : 0;
+  const withoutLateBonus =
+    record.onTimeWorkingDays !== undefined
+      ? Math.max(0, record.onTimeWorkingDays) * Math.max(0, config.pointWithoutLate)
+      : (record.lateCount ?? record.chargeableLateDays) === 0
+      ? Math.max(0, config.pointWithoutLate)
+      : 0;
 
   const positive =
     Math.max(0, record.extraHours) * config.pointPerOvertimeHour +

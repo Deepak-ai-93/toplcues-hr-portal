@@ -890,7 +890,7 @@ export const CompanySettingsPage: React.FC = () => {
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-500 mb-1">Without Late (+ / mo)</label>
+                  <label className="block text-slate-500 mb-1">Without Late (+ / day)</label>
                   <input
                     type="number"
                     step="0.25"
