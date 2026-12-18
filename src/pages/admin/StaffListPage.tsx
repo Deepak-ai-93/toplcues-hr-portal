@@ -5,6 +5,7 @@
 
 import {
   AlertTriangle,
+  Archive,
   Building2,
   CheckCircle,
   Eye,
@@ -32,6 +33,7 @@ import {
   EmploymentType,
   STAFF_DEPARTMENTS,
   SalaryHistoryEntry,
+  StaffDocument,
   StaffProfile,
   StaffStatus,
   UserProfile
@@ -39,7 +41,9 @@ import {
 import {
   addSalaryHistory,
   clearStaffBankDetails,
+  downloadStaffDocumentBytes,
   getConfiguredDepartments,
+  listAllStaffDocumentsByTypes,
   listBankChangeRequests,
   listProfiles,
   listSalaryHistory,
@@ -60,6 +64,7 @@ import { StaffEditModal } from '../../components/staff/StaffEditModal';
 import { RejoinStaffModal } from '../../components/staff/RejoinStaffModal';
 import { StaffAvatar } from '../../components/staff/StaffAvatar';
 import { StaffCvAndDocsPanel } from '../../components/staff/StaffCvAndDocsPanel';
+import { generateBulkResumesZip, getBulkResumesZipFileName } from '../../lib/cvPdfGenerator';
 import { formatTime12h, ShiftTimePicker } from '../../components/staff/ShiftTimePicker';
 
 export const StaffListPage: React.FC = () => {
@@ -72,6 +77,8 @@ export const StaffListPage: React.FC = () => {
   const [bankRequests, setBankRequests] = useState<BankChangeRequest[]>([]);
   const [reviewingBankReqId, setReviewingBankReqId] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  const [bulkDownloadingResumes, setBulkDownloadingResumes] = useState<boolean>(false);
+  const [bulkResumeProgress, setBulkResumeProgress] = useState<{ done: number; total: number } | null>(null);
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [departmentFilter, setDepartmentFilter] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
@@ -194,7 +201,58 @@ export const StaffListPage: React.FC = () => {
       )
       .subscribe();
 
-    return () => {
+    async function handleBulkDownloadResumesZip() {
+    if (!isManagement || filteredStaff.length === 0 || bulkDownloadingResumes) return;
+
+    setBulkDownloadingResumes(true);
+    setBulkResumeProgress({ done: 0, total: filteredStaff.length });
+    try {
+      const allCvDocs = await listAllStaffDocumentsByTypes(['CV_ATTACHMENT', 'CV_SIGNATURE']).catch(
+        () => [] as StaffDocument[]
+      );
+
+      const attachmentsByStaff = new Map<string, StaffDocument[]>();
+      const signatureByStaff = new Map<string, StaffDocument>();
+
+      for (const doc of allCvDocs) {
+        if (doc.documentType === 'CV_ATTACHMENT') {
+          const list = attachmentsByStaff.get(doc.staffId) ?? [];
+          list.push(doc);
+          attachmentsByStaff.set(doc.staffId, list);
+        } else if (doc.documentType === 'CV_SIGNATURE' && !signatureByStaff.has(doc.staffId)) {
+          signatureByStaff.set(doc.staffId, doc);
+        }
+      }
+
+      const items = filteredStaff.map((staff) => ({
+        staff,
+        documents: attachmentsByStaff.get(staff.id) ?? [],
+        signatureDoc: signatureByStaff.get(staff.id) ?? null,
+      }));
+
+      const zipBlob = await generateBulkResumesZip(
+        items,
+        downloadStaffDocumentBytes,
+        (done, total) => setBulkResumeProgress({ done, total })
+      );
+
+      const url = URL.createObjectURL(zipBlob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = getBulkResumesZipFileName();
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Failed to generate bulk resumes ZIP.');
+    } finally {
+      setBulkDownloadingResumes(false);
+      setBulkResumeProgress(null);
+    }
+  }
+
+  return () => {
       supabase.removeChannel(channel);
     };
   }, []);
@@ -727,6 +785,57 @@ export const StaffListPage: React.FC = () => {
     }
   }
 
+  async function handleBulkDownloadResumesZip() {
+    if (!isManagement || filteredStaff.length === 0 || bulkDownloadingResumes) return;
+
+    setBulkDownloadingResumes(true);
+    setBulkResumeProgress({ done: 0, total: filteredStaff.length });
+    try {
+      const allCvDocs = await listAllStaffDocumentsByTypes(['CV_ATTACHMENT', 'CV_SIGNATURE']).catch(
+        () => [] as StaffDocument[]
+      );
+
+      const attachmentsByStaff = new Map<string, StaffDocument[]>();
+      const signatureByStaff = new Map<string, StaffDocument>();
+
+      for (const doc of allCvDocs) {
+        if (doc.documentType === 'CV_ATTACHMENT') {
+          const list = attachmentsByStaff.get(doc.staffId) ?? [];
+          list.push(doc);
+          attachmentsByStaff.set(doc.staffId, list);
+        } else if (doc.documentType === 'CV_SIGNATURE' && !signatureByStaff.has(doc.staffId)) {
+          signatureByStaff.set(doc.staffId, doc);
+        }
+      }
+
+      const items = filteredStaff.map((staff) => ({
+        staff,
+        documents: attachmentsByStaff.get(staff.id) ?? [],
+        signatureDoc: signatureByStaff.get(staff.id) ?? null,
+      }));
+
+      const zipBlob = await generateBulkResumesZip(
+        items,
+        downloadStaffDocumentBytes,
+        (done, total) => setBulkResumeProgress({ done, total })
+      );
+
+      const url = URL.createObjectURL(zipBlob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = getBulkResumesZipFileName();
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Failed to generate bulk resumes ZIP.');
+    } finally {
+      setBulkDownloadingResumes(false);
+      setBulkResumeProgress(null);
+    }
+  }
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -740,7 +849,24 @@ export const StaffListPage: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {isManagement && (
+            <button
+              type="button"
+              onClick={handleBulkDownloadResumesZip}
+              disabled={loading || filteredStaff.length === 0 || bulkDownloadingResumes}
+              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition-colors whitespace-nowrap disabled:opacity-50"
+            >
+              <Archive className="w-3.5 h-3.5" />
+              <span>
+                {bulkDownloadingResumes
+                  ? bulkResumeProgress
+                    ? `Preparing ZIP (${bulkResumeProgress.done}/${bulkResumeProgress.total})...`
+                    : 'Preparing ZIP...'
+                  : `Bulk Download Resumes (${filteredStaff.length})`}
+              </span>
+            </button>
+          )}
           {isSuperAdmin && (
             <button
               onClick={() => setIsDeptModalOpen(true)}
@@ -787,7 +913,58 @@ export const StaffListPage: React.FC = () => {
             {pendingBankRequests.map((req) => {
               const emp = staffList.find((s) => s.id === req.staffId);
               const isBusy = reviewingBankReqId === req.id;
-              return (
+              async function handleBulkDownloadResumesZip() {
+    if (!isManagement || filteredStaff.length === 0 || bulkDownloadingResumes) return;
+
+    setBulkDownloadingResumes(true);
+    setBulkResumeProgress({ done: 0, total: filteredStaff.length });
+    try {
+      const allCvDocs = await listAllStaffDocumentsByTypes(['CV_ATTACHMENT', 'CV_SIGNATURE']).catch(
+        () => [] as StaffDocument[]
+      );
+
+      const attachmentsByStaff = new Map<string, StaffDocument[]>();
+      const signatureByStaff = new Map<string, StaffDocument>();
+
+      for (const doc of allCvDocs) {
+        if (doc.documentType === 'CV_ATTACHMENT') {
+          const list = attachmentsByStaff.get(doc.staffId) ?? [];
+          list.push(doc);
+          attachmentsByStaff.set(doc.staffId, list);
+        } else if (doc.documentType === 'CV_SIGNATURE' && !signatureByStaff.has(doc.staffId)) {
+          signatureByStaff.set(doc.staffId, doc);
+        }
+      }
+
+      const items = filteredStaff.map((staff) => ({
+        staff,
+        documents: attachmentsByStaff.get(staff.id) ?? [],
+        signatureDoc: signatureByStaff.get(staff.id) ?? null,
+      }));
+
+      const zipBlob = await generateBulkResumesZip(
+        items,
+        downloadStaffDocumentBytes,
+        (done, total) => setBulkResumeProgress({ done, total })
+      );
+
+      const url = URL.createObjectURL(zipBlob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = getBulkResumesZipFileName();
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Failed to generate bulk resumes ZIP.');
+    } finally {
+      setBulkDownloadingResumes(false);
+      setBulkResumeProgress(null);
+    }
+  }
+
+  return (
                 <div
                   key={req.id}
                   className="bg-white dark:bg-slate-900 rounded-lg border border-amber-200/80 dark:border-slate-800 p-3 flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs"
@@ -1101,7 +1278,58 @@ export const StaffListPage: React.FC = () => {
                       {(() => {
                         const loginInfo = loginByStaffId.get(staff.id);
                         if (loginInfo?.hasLoggedIn) {
-                          return (
+                          async function handleBulkDownloadResumesZip() {
+    if (!isManagement || filteredStaff.length === 0 || bulkDownloadingResumes) return;
+
+    setBulkDownloadingResumes(true);
+    setBulkResumeProgress({ done: 0, total: filteredStaff.length });
+    try {
+      const allCvDocs = await listAllStaffDocumentsByTypes(['CV_ATTACHMENT', 'CV_SIGNATURE']).catch(
+        () => [] as StaffDocument[]
+      );
+
+      const attachmentsByStaff = new Map<string, StaffDocument[]>();
+      const signatureByStaff = new Map<string, StaffDocument>();
+
+      for (const doc of allCvDocs) {
+        if (doc.documentType === 'CV_ATTACHMENT') {
+          const list = attachmentsByStaff.get(doc.staffId) ?? [];
+          list.push(doc);
+          attachmentsByStaff.set(doc.staffId, list);
+        } else if (doc.documentType === 'CV_SIGNATURE' && !signatureByStaff.has(doc.staffId)) {
+          signatureByStaff.set(doc.staffId, doc);
+        }
+      }
+
+      const items = filteredStaff.map((staff) => ({
+        staff,
+        documents: attachmentsByStaff.get(staff.id) ?? [],
+        signatureDoc: signatureByStaff.get(staff.id) ?? null,
+      }));
+
+      const zipBlob = await generateBulkResumesZip(
+        items,
+        downloadStaffDocumentBytes,
+        (done, total) => setBulkResumeProgress({ done, total })
+      );
+
+      const url = URL.createObjectURL(zipBlob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = getBulkResumesZipFileName();
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Failed to generate bulk resumes ZIP.');
+    } finally {
+      setBulkDownloadingResumes(false);
+      setBulkResumeProgress(null);
+    }
+  }
+
+  return (
                             <div className="space-y-0.5">
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
                                 <UserCheck className="w-3 h-3" />
@@ -1115,7 +1343,58 @@ export const StaffListPage: React.FC = () => {
                             </div>
                           );
                         }
-                        return (
+                        async function handleBulkDownloadResumesZip() {
+    if (!isManagement || filteredStaff.length === 0 || bulkDownloadingResumes) return;
+
+    setBulkDownloadingResumes(true);
+    setBulkResumeProgress({ done: 0, total: filteredStaff.length });
+    try {
+      const allCvDocs = await listAllStaffDocumentsByTypes(['CV_ATTACHMENT', 'CV_SIGNATURE']).catch(
+        () => [] as StaffDocument[]
+      );
+
+      const attachmentsByStaff = new Map<string, StaffDocument[]>();
+      const signatureByStaff = new Map<string, StaffDocument>();
+
+      for (const doc of allCvDocs) {
+        if (doc.documentType === 'CV_ATTACHMENT') {
+          const list = attachmentsByStaff.get(doc.staffId) ?? [];
+          list.push(doc);
+          attachmentsByStaff.set(doc.staffId, list);
+        } else if (doc.documentType === 'CV_SIGNATURE' && !signatureByStaff.has(doc.staffId)) {
+          signatureByStaff.set(doc.staffId, doc);
+        }
+      }
+
+      const items = filteredStaff.map((staff) => ({
+        staff,
+        documents: attachmentsByStaff.get(staff.id) ?? [],
+        signatureDoc: signatureByStaff.get(staff.id) ?? null,
+      }));
+
+      const zipBlob = await generateBulkResumesZip(
+        items,
+        downloadStaffDocumentBytes,
+        (done, total) => setBulkResumeProgress({ done, total })
+      );
+
+      const url = URL.createObjectURL(zipBlob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = getBulkResumesZipFileName();
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Failed to generate bulk resumes ZIP.');
+    } finally {
+      setBulkDownloadingResumes(false);
+      setBulkResumeProgress(null);
+    }
+  }
+
+  return (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
                             <UserX className="w-3 h-3" />
                             Not Logged In
@@ -1704,7 +1983,58 @@ export const StaffListPage: React.FC = () => {
                 {(() => {
                   const staffPendingReq = pendingBankRequests.find((r) => r.staffId === selectedStaff.id);
                   if (!staffPendingReq) return null;
-                  return (
+                  async function handleBulkDownloadResumesZip() {
+    if (!isManagement || filteredStaff.length === 0 || bulkDownloadingResumes) return;
+
+    setBulkDownloadingResumes(true);
+    setBulkResumeProgress({ done: 0, total: filteredStaff.length });
+    try {
+      const allCvDocs = await listAllStaffDocumentsByTypes(['CV_ATTACHMENT', 'CV_SIGNATURE']).catch(
+        () => [] as StaffDocument[]
+      );
+
+      const attachmentsByStaff = new Map<string, StaffDocument[]>();
+      const signatureByStaff = new Map<string, StaffDocument>();
+
+      for (const doc of allCvDocs) {
+        if (doc.documentType === 'CV_ATTACHMENT') {
+          const list = attachmentsByStaff.get(doc.staffId) ?? [];
+          list.push(doc);
+          attachmentsByStaff.set(doc.staffId, list);
+        } else if (doc.documentType === 'CV_SIGNATURE' && !signatureByStaff.has(doc.staffId)) {
+          signatureByStaff.set(doc.staffId, doc);
+        }
+      }
+
+      const items = filteredStaff.map((staff) => ({
+        staff,
+        documents: attachmentsByStaff.get(staff.id) ?? [],
+        signatureDoc: signatureByStaff.get(staff.id) ?? null,
+      }));
+
+      const zipBlob = await generateBulkResumesZip(
+        items,
+        downloadStaffDocumentBytes,
+        (done, total) => setBulkResumeProgress({ done, total })
+      );
+
+      const url = URL.createObjectURL(zipBlob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = getBulkResumesZipFileName();
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Failed to generate bulk resumes ZIP.');
+    } finally {
+      setBulkDownloadingResumes(false);
+      setBulkResumeProgress(null);
+    }
+  }
+
+  return (
                     <div className="mt-3 p-3 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="text-[11px] font-semibold text-amber-900 dark:text-amber-200">

@@ -4,6 +4,7 @@
  */
 
 import { jsPDF } from 'jspdf';
+import JSZip from 'jszip';
 import { PDFDocument, StandardFonts, degrees, rgb } from 'pdf-lib';
 import type { StaffCvData, StaffDocument, StaffProfile } from '../types';
 
@@ -588,4 +589,58 @@ export async function generateMergedCvAndDocumentsPdf(
 export function getMergedCvFileName(fullName: string): string {
   const safeName = (fullName || 'Employee').replace(/[\\/:*?"<>|]/g, '').trim();
   return `${safeName} - CV & Documents.pdf`;
+}
+
+export function getBulkResumesZipFileName(): string {
+  return 'Topclues Staff Resumes & CVs.zip';
+}
+
+export interface BulkResumeItem {
+  staff: StaffProfile;
+  documents: StaffDocument[];
+  signatureDoc?: StaffDocument | null;
+}
+
+/**
+ * Generate a ZIP archive containing individual merged CV + signature + supporting document PDFs
+ * for all provided staff profiles.
+ */
+export async function generateBulkResumesZip(
+  items: BulkResumeItem[],
+  fetchBytes: (filePath: string) => Promise<ArrayBuffer>,
+  onProgress?: (done: number, total: number) => void
+): Promise<Blob> {
+  const zip = new JSZip();
+  const usedNames = new Set<string>();
+
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    const cvData = buildDefaultCvData(item.staff);
+
+    let pdfBlob: Blob;
+    try {
+      pdfBlob = await generateMergedCvAndDocumentsPdf(
+        cvData,
+        item.documents,
+        fetchBytes,
+        item.signatureDoc
+      );
+    } catch {
+      // Fallback to CV + signature without attachments if any attachment fails to load/embed
+      pdfBlob = await generateMergedCvAndDocumentsPdf(cvData, [], fetchBytes, item.signatureDoc);
+    }
+
+    const pdfBytes = await pdfBlob.arrayBuffer();
+    const baseName = getMergedCvFileName(item.staff.fullName);
+    let fileName = baseName;
+    if (usedNames.has(fileName.toLowerCase())) {
+      const code = (item.staff.employeeCode || item.staff.id).replace(/[\\/:*?"<>|]/g, '').trim();
+      fileName = baseName.replace(/\.pdf$/i, ` (${code}).pdf`);
+    }
+    usedNames.add(fileName.toLowerCase());
+    zip.file(fileName, pdfBytes);
+    onProgress?.(i + 1, items.length);
+  }
+
+  return zip.generateAsync({ type: 'blob' });
 }

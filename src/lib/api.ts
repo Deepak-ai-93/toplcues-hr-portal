@@ -1271,6 +1271,22 @@ export async function listStaffDocuments(
   });
 }
 
+export async function listAllStaffDocumentsByTypes(
+  documentTypes: DocumentType[]
+): Promise<StaffDocument[]> {
+  if (documentTypes.length === 0) return [];
+  const { data, error } = await supabase
+    .from('staff_documents')
+    .select('*')
+    .in('document_type', documentTypes)
+    .order('uploaded_at', { ascending: false });
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((row) => {
+    const c = camelize<StaffDocument>(row);
+    return { ...c, fileSize: num(c.fileSize, 0) };
+  });
+}
+
 export async function getStaffDocumentById(id: string): Promise<StaffDocument | null> {
   const row = await fetchById<StaffDocument>('staff_documents', id);
   if (!row) return null;
