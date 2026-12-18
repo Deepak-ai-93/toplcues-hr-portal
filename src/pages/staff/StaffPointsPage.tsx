@@ -92,7 +92,7 @@ export const StaffPointsPage: React.FC = () => {
         <div>
           <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">My Performance Points</h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Points earned from overtime, holiday &amp; outdoor work, and deductions from leaves or lates.
+            Points earned from punctuality (without late), overtime, holiday &amp; outdoor work, and deductions from leaves or lates.
           </p>
         </div>
 

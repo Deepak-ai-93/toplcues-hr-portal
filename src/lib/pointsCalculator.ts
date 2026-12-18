@@ -10,6 +10,7 @@ export interface PointConfig {
   pointPerOvertimeHour: number;
   pointPerHolidayDay: number;
   pointPerOutdoorDay: number;
+  pointWithoutLate: number;
   pointDeductionPerLeaveDay: number;
   pointDeductionPerLate: number;
   pointDeductionPerEarlyLeave: number;
@@ -21,6 +22,7 @@ export const DEFAULT_POINT_CONFIG: PointConfig = {
   pointPerOvertimeHour: 1.0,
   pointPerHolidayDay: 2.0,
   pointPerOutdoorDay: 1.5,
+  pointWithoutLate: 0.25,
   pointDeductionPerLeaveDay: 1.0,
   pointDeductionPerLate: 0.5,
   pointDeductionPerEarlyLeave: 0.5,
@@ -33,6 +35,7 @@ export function extractPointConfig(settings?: Partial<CompanySettings> | null): 
     pointPerOvertimeHour: Number(settings?.pointPerOvertimeHour ?? DEFAULT_POINT_CONFIG.pointPerOvertimeHour),
     pointPerHolidayDay: Number(settings?.pointPerHolidayDay ?? DEFAULT_POINT_CONFIG.pointPerHolidayDay),
     pointPerOutdoorDay: Number(settings?.pointPerOutdoorDay ?? DEFAULT_POINT_CONFIG.pointPerOutdoorDay),
+    pointWithoutLate: Number(settings?.pointWithoutLate ?? DEFAULT_POINT_CONFIG.pointWithoutLate),
     pointDeductionPerLeaveDay: Number(settings?.pointDeductionPerLeaveDay ?? DEFAULT_POINT_CONFIG.pointDeductionPerLeaveDay),
     pointDeductionPerLate: Number(settings?.pointDeductionPerLate ?? DEFAULT_POINT_CONFIG.pointDeductionPerLate),
     pointDeductionPerEarlyLeave: Number(settings?.pointDeductionPerEarlyLeave ?? DEFAULT_POINT_CONFIG.pointDeductionPerEarlyLeave),
@@ -80,17 +83,21 @@ export function previewPayrollPoints(
     | 'chargeableLateDays'
     | 'earlyLeaveHours'
     | 'extraBreakHours'
-  >,
+  > & { lateCount?: number },
   config: PointConfig = DEFAULT_POINT_CONFIG
 ): { positive: number; negative: number; net: number } {
   if (!config.pointSystemEnabled) {
     return { positive: 0, negative: 0, net: 0 };
   }
 
+  const effectiveLates = record.lateCount ?? record.chargeableLateDays;
+  const withoutLateBonus = effectiveLates === 0 ? Math.max(0, config.pointWithoutLate) : 0;
+
   const positive =
     Math.max(0, record.extraHours) * config.pointPerOvertimeHour +
     Math.max(0, record.holidayWorkingDays) * config.pointPerHolidayDay +
-    Math.max(0, record.outdoorWorkingDays) * config.pointPerOutdoorDay;
+    Math.max(0, record.outdoorWorkingDays) * config.pointPerOutdoorDay +
+    withoutLateBonus;
 
   const negative =
     Math.max(0, record.clDays) * config.pointDeductionPerLeaveDay +

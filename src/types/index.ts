@@ -412,6 +412,7 @@ export interface CompanySettings {
   pointPerOvertimeHour?: number;
   pointPerHolidayDay?: number;
   pointPerOutdoorDay?: number;
+  pointWithoutLate?: number;
   pointDeductionPerLeaveDay?: number;
   pointDeductionPerLate?: number;
   pointDeductionPerEarlyLeave?: number;
@@ -549,6 +550,7 @@ export type PointCategory =
   | 'OVERTIME'
   | 'HOLIDAY_WORK'
   | 'OUTDOOR_DUTY'
+  | 'WITHOUT_LATE'
   | 'EXTRA_BREAK'
   | 'EARLY_LEAVE'
   | 'LATE_ARRIVAL'

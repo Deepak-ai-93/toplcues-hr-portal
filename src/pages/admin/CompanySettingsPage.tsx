@@ -890,6 +890,19 @@ export const CompanySettingsPage: React.FC = () => {
                   />
                 </div>
                 <div>
+                  <label className="block text-slate-500 mb-1">Without Late (+ / mo)</label>
+                  <input
+                    type="number"
+                    step="0.25"
+                    disabled={!isSuperAdmin}
+                    value={settings.pointWithoutLate ?? 0.25}
+                    onChange={(e) =>
+                      setSettings({ ...settings, pointWithoutLate: safeNonNeg(e.target.value, 0) })
+                    }
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                  />
+                </div>
+                <div>
                   <label className="block text-slate-500 mb-1">Leave (- / day)</label>
                   <input
                     type="number"

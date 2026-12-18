@@ -45,6 +45,26 @@ test('previewPayrollPoints returns zeros when disabled', () => {
   assert.deepEqual(result, { positive: 0, negative: 0, net: 0 });
 });
 
+test('previewPayrollPoints awards without-late bonus when lateCount is 0', () => {
+  const result = previewPayrollPoints(
+    {
+      extraHours: 0,
+      holidayWorkingDays: 0,
+      outdoorWorkingDays: 0,
+      clDays: 0,
+      elCount: 0,
+      lwpDays: 0,
+      lateCount: 0,
+      chargeableLateDays: 0,
+      earlyLeaveHours: 0,
+      extraBreakHours: 0,
+    },
+    DEFAULT_POINT_CONFIG
+  );
+
+  assert.deepEqual(result, { positive: 0.25, negative: 0, net: 0.25 });
+});
+
 test('summarizeStaffPoints aggregates positive, negative, and category totals', () => {
   const entries: StaffPoint[] = [
     {
