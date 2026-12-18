@@ -66,7 +66,7 @@ const TRACKED_RULE_KEYS: Array<keyof PayrollRuleConfig> = [
 
 export const CompanySettingsPage: React.FC = () => {
   const { userProfile, role } = useAuth();
-  const isSuperAdmin = role === 'SUPER_ADMIN';
+  const isSuperAdmin = role === 'SUPER_ADMIN' || role === 'HR';
 
   const [settings, setSettings] = useState<CompanySettings>(DEFAULT_COMPANY_SETTINGS);
   const [savedSettings, setSavedSettings] = useState<CompanySettings>(DEFAULT_COMPANY_SETTINGS);
@@ -152,7 +152,7 @@ export const CompanySettingsPage: React.FC = () => {
   async function handleSaveSettings(e: React.FormEvent) {
     e.preventDefault();
     if (!isSuperAdmin) {
-      alert('Only a Super Admin can update company settings or payroll rules.');
+      alert('Only HR or Super Admin can update company settings or payroll rules.');
       return;
     }
 
@@ -221,9 +221,9 @@ export const CompanySettingsPage: React.FC = () => {
       setRateHistory(await listPayrollRateHistory().catch(() => rateHistory));
 
       await logAuditEvent({
-        actorUid: userProfile?.uid || 'SUPER_ADMIN',
+        actorUid: userProfile?.uid || role || 'HR',
         actorEmail: actor,
-        actorRole: 'SUPER_ADMIN',
+        actorRole: role || 'HR',
         action: 'UPDATE_COMPANY_SETTINGS_AND_RULES',
         entityType: 'SETTINGS',
         entityId: 'main',

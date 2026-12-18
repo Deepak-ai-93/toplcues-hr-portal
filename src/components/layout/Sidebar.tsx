@@ -93,7 +93,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, isOpe
     { tab: 'excel-import', label: 'Excel/CSV Migration', icon: FileSpreadsheet, adminOnly: true },
     { tab: 'terms', label: 'Terms & Conditions', icon: ScrollText },
     { tab: 'audit-logs', label: 'Audit Trail Logs', icon: History, adminOnly: true },
-    { tab: 'settings', label: 'Company Settings', icon: Settings, adminOnly: true },
+    { tab: 'settings', label: 'Company Settings', icon: Settings },
     { tab: 'roles-permissions', label: 'Role Management', icon: ShieldCheck, adminOnly: true },
   ];
 

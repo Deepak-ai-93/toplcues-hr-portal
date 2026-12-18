@@ -21,7 +21,7 @@ export const DepartmentManagementPanel: React.FC<DepartmentManagementPanelProps>
   onDepartmentsChanged,
 }) => {
   const { userProfile, role } = useAuth();
-  const isSuperAdmin = role === 'SUPER_ADMIN';
+  const isSuperAdmin = role === 'SUPER_ADMIN' || role === 'HR';
 
   const [departments, setDepartments] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
