@@ -10,6 +10,8 @@ import { formatIndianCurrency } from '../../lib/payrollCalculator';
 import type { ExpenseClaim, ExpenseClaimType, StaffProfile } from '../../types';
 
 const CLAIM_LABELS: Record<ExpenseClaimType, string> = {
+  OUTDOOR_DAY: 'Outdoor Work (No Night Stay)',
+  OUTDOOR_NIGHT_STAY: 'Outdoor Work (Stay Per Night)',
   PETROL_FUEL: 'Petrol / Fuel',
   FOOD: 'Food Expense',
   TELECALLER_INCENTIVE: 'Telecaller Incentive',
@@ -64,7 +66,7 @@ export const ExpenseClaimsPage: React.FC = () => {
           Expenses & Incentives
         </h1>
         <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-          Review and approve petrol/fuel, food, other work reimbursements, and telecaller incentives separately from base payroll.
+          Review and approve outdoor work pay (automatically added to payroll), petrol/fuel, food, other work reimbursements, and telecaller incentives.
         </p>
       </div>
 

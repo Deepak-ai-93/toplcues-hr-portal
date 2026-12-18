@@ -645,7 +645,13 @@ export interface UnavailableStaffEntry {
   leaveType: LeaveType;
 }
 
-export type ExpenseClaimType = 'PETROL_FUEL' | 'FOOD' | 'TELECALLER_INCENTIVE' | 'OTHER_EXPENSE';
+export type ExpenseClaimType =
+  | 'PETROL_FUEL'
+  | 'FOOD'
+  | 'TELECALLER_INCENTIVE'
+  | 'OUTDOOR_DAY'
+  | 'OUTDOOR_NIGHT_STAY'
+  | 'OTHER_EXPENSE';
 export type ExpenseClaimStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
 
 export interface ExpenseClaim {

@@ -61,6 +61,7 @@ const TRACKED_RULE_KEYS: Array<keyof PayrollRuleConfig> = [
   'extraHoursRatePerHour',
   'holidayWorkingDayMultiplier',
   'outdoorWorkRatePerDay',
+  'outstationNightStayRate',
   'holidayHourlyRate',
 ];
 
@@ -170,6 +171,7 @@ export const CompanySettingsPage: React.FC = () => {
       extraHoursRatePerHour: Math.max(0, Number(rules.extraHoursRatePerHour) || 0),
       holidayWorkingDayMultiplier: Math.max(0, Number(rules.holidayWorkingDayMultiplier) || 0),
       outdoorWorkRatePerDay: Math.max(0, Number(rules.outdoorWorkRatePerDay) || 0),
+      outstationNightStayRate: Math.max(0, Number(rules.outstationNightStayRate) || 0),
       holidayHourlyRate: Math.max(0, Number(rules.holidayHourlyRate) || 0),
       updatedBy: actor,
       updatedAt: new Date().toISOString(),
@@ -685,7 +687,7 @@ export const CompanySettingsPage: React.FC = () => {
 
               <div>
                 <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  Outdoor Work Pay (₹/day)
+                  Outdoor Work Pay — No Night Stay (₹/day)
                 </label>
                 <input
                   type="number"
@@ -694,6 +696,22 @@ export const CompanySettingsPage: React.FC = () => {
                   value={rules.outdoorWorkRatePerDay}
                   onChange={(e) =>
                     setRules({ ...rules, outdoorWorkRatePerDay: safeNonNeg(e.target.value, 0) })
+                  }
+                  className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold"
+                />
+              </div>
+
+              <div>
+                <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  Outdoor Work Pay — Stay Per Night (₹/night)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  disabled={!isSuperAdmin}
+                  value={rules.outstationNightStayRate ?? 500}
+                  onChange={(e) =>
+                    setRules({ ...rules, outstationNightStayRate: safeNonNeg(e.target.value, 0) })
                   }
                   className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold"
                 />

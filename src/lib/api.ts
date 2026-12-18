@@ -134,6 +134,10 @@ function normalizeRules(raw: PayrollRuleConfig): PayrollRuleConfig {
       raw.outdoorWorkRatePerDay,
       DEFAULT_PAYROLL_RULES.outdoorWorkRatePerDay
     ),
+    outstationNightStayRate: num(
+      raw.outstationNightStayRate,
+      DEFAULT_PAYROLL_RULES.outstationNightStayRate ?? 500
+    ),
     holidayHourlyRate: num(raw.holidayHourlyRate, DEFAULT_PAYROLL_RULES.holidayHourlyRate),
   };
 }

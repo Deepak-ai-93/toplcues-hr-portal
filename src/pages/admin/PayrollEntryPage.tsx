@@ -1278,6 +1278,12 @@ export const PayrollEntryPage: React.FC = () => {
                     <span>Outdoor Field Duty ({previewRecord.outdoorWorkingDays} days × ₹{rules.outdoorWorkRatePerDay}):</span>
                     <span className="font-mono tabular-nums">+{formatIndianCurrency(previewRecord.outdoorPayment)}</span>
                   </div>
+                  {(previewRecord.outstationNightStayPayment || 0) > 0 && (
+                    <div className="p-2.5 flex justify-between">
+                      <span>Outdoor Night Stay ({previewRecord.outstationNightStayDays || 0} nights × ₹{rules.outstationNightStayRate ?? 500}):</span>
+                      <span className="font-mono tabular-nums">+{formatIndianCurrency(previewRecord.outstationNightStayPayment || 0)}</span>
+                    </div>
+                  )}
                   <div className="p-2.5 flex justify-between">
                     <span>Holiday Hourly ({previewRecord.holidayWorkingHours} hrs × ₹{rules.holidayHourlyRate}):</span>
                     <span className="font-mono tabular-nums">+{formatIndianCurrency(previewRecord.holidayHourlyPayment)}</span>

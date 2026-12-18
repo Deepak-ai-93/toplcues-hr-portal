@@ -5,12 +5,14 @@
 
 import { IndianRupee, Plus, X } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
-import { listExpenseClaims, submitExpenseClaim } from '../../lib/api';
+import { getPayrollRules, listExpenseClaims, submitExpenseClaim } from '../../lib/api';
 import { useAuth } from '../../lib/authContext';
-import { formatIndianCurrency } from '../../lib/payrollCalculator';
-import type { ExpenseClaim, ExpenseClaimType } from '../../types';
+import { DEFAULT_PAYROLL_RULES, formatIndianCurrency } from '../../lib/payrollCalculator';
+import type { ExpenseClaim, ExpenseClaimType, PayrollRuleConfig } from '../../types';
 
 const CLAIM_LABELS: Record<ExpenseClaimType, string> = {
+  OUTDOOR_DAY: 'Outdoor Work — No Night Stay (₹/day)',
+  OUTDOOR_NIGHT_STAY: 'Outdoor Work — Stay Per Night (₹/night)',
   PETROL_FUEL: 'Petrol / Fuel Reimbursement',
   FOOD: 'Food Expense',
   TELECALLER_INCENTIVE: 'Telecaller Incentive',
@@ -20,36 +22,61 @@ const CLAIM_LABELS: Record<ExpenseClaimType, string> = {
 export const StaffExpenseClaimsPage: React.FC = () => {
   const { staffProfile } = useAuth();
   const [claims, setClaims] = useState<ExpenseClaim[]>([]);
+  const [rules, setRules] = useState<PayrollRuleConfig>(DEFAULT_PAYROLL_RULES);
   const [isLoading, setIsLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [claimType, setClaimType] = useState<ExpenseClaimType>('PETROL_FUEL');
+  const [claimType, setClaimType] = useState<ExpenseClaimType>('OUTDOOR_DAY');
   const [expenseDate, setExpenseDate] = useState(new Date().toISOString().slice(0, 10));
+  const [outdoorUnits, setOutdoorUnits] = useState('1');
   const [amount, setAmount] = useState('');
   const [description, setDescription] = useState('');
   const [saving, setSaving] = useState(false);
 
+  const isOutdoorClaim = claimType === 'OUTDOOR_DAY' || claimType === 'OUTDOOR_NIGHT_STAY';
+  const outdoorRate =
+    claimType === 'OUTDOOR_NIGHT_STAY'
+      ? rules.outstationNightStayRate ?? 500
+      : rules.outdoorWorkRatePerDay;
+  const computedOutdoorAmount = Math.max(0, (Number(outdoorUnits) || 0) * outdoorRate);
+
   useEffect(() => {
     if (!staffProfile?.id) return;
     setIsLoading(true);
-    listExpenseClaims(staffProfile.id)
-      .then(setClaims)
+    Promise.all([
+      listExpenseClaims(staffProfile.id),
+      getPayrollRules(DEFAULT_PAYROLL_RULES.id).catch(() => null),
+    ])
+      .then(([claimRows, loadedRules]) => {
+        setClaims(claimRows);
+        if (loadedRules) setRules(loadedRules);
+      })
       .finally(() => setIsLoading(false));
   }, [staffProfile?.id]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const numericAmount = Number(amount);
+    const numericAmount = isOutdoorClaim ? computedOutdoorAmount : Number(amount);
     if (!Number.isFinite(numericAmount) || numericAmount <= 0 || !description.trim()) return;
     setSaving(true);
     try {
+      const unitsLabel =
+        claimType === 'OUTDOOR_DAY'
+          ? `${Number(outdoorUnits)} day(s)`
+          : claimType === 'OUTDOOR_NIGHT_STAY'
+          ? `${Number(outdoorUnits)} night(s)`
+          : '';
+      const finalDescription = isOutdoorClaim
+        ? `${unitsLabel} @ ₹${outdoorRate} — ${description.trim()}`
+        : description.trim();
       const created = await submitExpenseClaim({
         claimType,
         expenseDate,
         amount: numericAmount,
-        description: description.trim(),
+        description: finalDescription,
       });
       setClaims((prev) => [created, ...prev]);
       setIsModalOpen(false);
+      setOutdoorUnits('1');
       setAmount('');
       setDescription('');
     } catch (err) {
@@ -158,19 +185,44 @@ export const StaffExpenseClaimsPage: React.FC = () => {
                     className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
                   />
                 </div>
-                <div>
-                  <label className="block font-medium mb-1">Amount *</label>
-                  <input
-                    type="number"
-                    min="1"
-                    step="0.01"
-                    required
-                    value={amount}
-                    onChange={(e) => setAmount(e.target.value)}
-                    className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
-                  />
-                </div>
+                {isOutdoorClaim ? (
+                  <div>
+                    <label className="block font-medium mb-1">
+                      {claimType === 'OUTDOOR_NIGHT_STAY' ? 'Nights Stayed *' : 'Outdoor Days *'}
+                    </label>
+                    <input
+                      type="number"
+                      min={claimType === 'OUTDOOR_NIGHT_STAY' ? '1' : '0.5'}
+                      step={claimType === 'OUTDOOR_NIGHT_STAY' ? '1' : '0.5'}
+                      required
+                      value={outdoorUnits}
+                      onChange={(e) => setOutdoorUnits(e.target.value)}
+                      className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                    />
+                  </div>
+                ) : (
+                  <div>
+                    <label className="block font-medium mb-1">Amount *</label>
+                    <input
+                      type="number"
+                      min="1"
+                      step="0.01"
+                      required
+                      value={amount}
+                      onChange={(e) => setAmount(e.target.value)}
+                      className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                    />
+                  </div>
+                )}
               </div>
+              {isOutdoorClaim && (
+                <div className="p-2.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-900/60 text-[11px] text-indigo-800 dark:text-indigo-200 flex items-center justify-between">
+                  <span>
+                    {Number(outdoorUnits) || 0} {claimType === 'OUTDOOR_NIGHT_STAY' ? 'night(s)' : 'day(s)'} × ₹{outdoorRate} (Auto-added to payroll on approval)
+                  </span>
+                  <span className="font-bold font-mono">{formatIndianCurrency(computedOutdoorAmount)}</span>
+                </div>
+              )}
               <div>
                 <label className="block font-medium mb-1">Details / Bill Reference *</label>
                 <textarea
