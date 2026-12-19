@@ -1379,22 +1379,26 @@ export async function saveStaffCv(staffId: string, cvData: StaffCvData): Promise
 // Leave Calendar & Unavailable Staff
 // ---------------------------------------------------------------------------
 
+function mapLeaveCalendarEntry(row: unknown): LeaveCalendarEntry {
+  const c = camelize<LeaveCalendarEntry & { leaveRequestId?: string }>(row);
+  return {
+    ...c,
+    id: c.id || c.leaveRequestId || `${c.staffId ?? 'self'}-${c.startDate}-${c.leaveType}`,
+    department: c.department ?? '',
+    days: num(c.days, 0),
+  };
+}
+
 export async function getTeamLeaveCalendarMonth(month: string): Promise<LeaveCalendarEntry[]> {
   const { data, error } = await supabase.rpc('get_team_leave_calendar_month', { p_month: month });
   if (error) throw new Error(error.message);
-  return ((data as unknown[]) ?? []).map((row) => {
-    const c = camelize<LeaveCalendarEntry>(row);
-    return { ...c, days: num(c.days, 0) };
-  });
+  return ((data as unknown[]) ?? []).map(mapLeaveCalendarEntry);
 }
 
 export async function getMyLeaveCalendarMonth(month: string): Promise<LeaveCalendarEntry[]> {
   const { data, error } = await supabase.rpc('get_my_leave_calendar_month', { p_month: month });
   if (error) throw new Error(error.message);
-  return ((data as unknown[]) ?? []).map((row) => {
-    const c = camelize<LeaveCalendarEntry>(row);
-    return { ...c, days: num(c.days, 0) };
-  });
+  return ((data as unknown[]) ?? []).map(mapLeaveCalendarEntry);
 }
 
 export async function getStaffUnavailableOnDate(isoDate: string): Promise<UnavailableStaffEntry[]> {

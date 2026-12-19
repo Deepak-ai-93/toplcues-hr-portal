@@ -42,3 +42,25 @@ test('getLeavesForDate & groupLeavesByDate handle multi-day ranges', () => {
   assert.equal(grouped['2026-12-04']?.length, 1);
   assert.equal(grouped['2026-12-05']?.length, 1);
 });
+
+test('getLeavesForDate & groupLeavesByDate include HR_APPROVED entries', () => {
+  const entries: LeaveCalendarEntry[] = [
+    {
+      id: 'l2',
+      staffId: 's2',
+      fullName: 'Deepak Bagada',
+      employeeCode: 'EMP002',
+      department: 'Operations',
+      leaveType: 'EL',
+      startDate: '2026-12-21',
+      endDate: '2026-12-21',
+      days: 1,
+      status: 'HR_APPROVED',
+    },
+  ];
+
+  assert.equal(getLeavesForDate(entries, '2026-12-21').length, 1);
+  const grid = buildMonthGrid(2026, 11, '2026-12-19');
+  const grouped = groupLeavesByDate(entries, grid);
+  assert.equal(grouped['2026-12-21']?.[0]?.status, 'HR_APPROVED');
+});
