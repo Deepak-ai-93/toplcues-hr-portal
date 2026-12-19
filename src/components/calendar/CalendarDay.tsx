@@ -98,8 +98,8 @@ export const CalendarDay: React.FC<CalendarDayProps> = ({
             }`}
           >
             {showStaffNames
-              ? `${entry.fullName.split(' ')[0]} (${entry.leaveType})`
-              : `${entry.leaveType}${
+              ? `${entry.fullName.split(' ')[0]} (${entry.leaveType}${entry.days === 0.5 ? ' ½' : ''})`
+              : `${entry.leaveType}${entry.days === 0.5 ? ' (½ day)' : ''}${
                   entry.status === 'PENDING'
                     ? ' • Pending'
                     : entry.status === 'HR_APPROVED'

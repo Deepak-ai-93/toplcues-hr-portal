@@ -162,7 +162,10 @@ export const LeaveCalendar: React.FC<LeaveCalendarProps> = ({
                         {entry.fullName} ({entry.employeeCode})
                       </p>
                       <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                        {[entry.department, `${entry.startDate} to ${entry.endDate} (${entry.days}d)`]
+                        {[
+                          entry.department,
+                          `${entry.startDate} to ${entry.endDate} (${entry.days}d${entry.days === 0.5 ? ' Half' : ''})`,
+                        ]
                           .filter(Boolean)
                           .join(' • ')}
                       </p>
