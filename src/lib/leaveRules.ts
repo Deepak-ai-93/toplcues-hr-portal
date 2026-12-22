@@ -163,7 +163,7 @@ export function validateLeaveDraft(
     cutoffConfig &&
     duration !== 'SECOND_HALF' &&
     isNextDayAfterCutoff(draft.startDate, cutoffConfig) &&
-    draft.leaveType !== 'EL'
+    draft.leaveType === 'CL'
   ) {
     errors.push(NEXT_DAY_CUTOFF_BANNER);
   }
@@ -192,17 +192,17 @@ export function validateLeaveDraft(
   const clDays = existingCl + (draft.leaveType === 'CL' ? days : 0);
   const elDays = existingEl + (draft.leaveType === 'EL' ? days : 0);
   const { clAllowed, elAllowed } = getLeaveAllowance(rules);
-  const allowShortNoticeEl = isShortNotice && draft.leaveType === 'EL';
 
-  if (!allowShortNoticeEl) {
-    if (elDays > elAllowed) {
-      errors.push(`EL limit exceeded: ${elDays} of ${elAllowed} day(s) for ${month}.`);
-    }
-    if (clDays + Math.min(elDays, elAllowed) > clAllowed) {
-      errors.push(
-        `CL limit exceeded: ${clDays} CL + ${Math.min(elDays, elAllowed)} EL (within CL allowance) exceeds ${clAllowed} days for ${month}.`
-      );
-    }
+  if (draft.leaveType === 'EL' && elDays > elAllowed) {
+    errors.push(`EL limit exceeded: ${elDays} of ${elAllowed} day(s) for ${month}.`);
+  }
+  if (
+    (draft.leaveType === 'CL' || draft.leaveType === 'EL') &&
+    clDays + Math.min(elDays, elAllowed) > clAllowed
+  ) {
+    errors.push(
+      `CL limit exceeded: ${clDays} CL + ${Math.min(elDays, elAllowed)} EL (within CL allowance) exceeds ${clAllowed} days for ${month}.`
+    );
   }
 
   return errors;
@@ -227,27 +227,45 @@ export function determineAutoLeaveType(
   const month = monthOf(startDate);
   const isShortNotice = Boolean(cutoffConfig && isNextDayAfterCutoff(startDate, cutoffConfig));
 
-  if (leaveDuration === 'FIRST_HALF' && isShortNotice) {
-    return {
-      leaveType: 'EL',
-      leaveDuration,
-      effectiveDays: 1,
-      label: 'Full-Day Emergency Leave (EL — 1.0 day)',
-      explanation: 'First-half leave requested same morning or after 7 PM previous day is treated as full-day EL.',
-    };
-  }
-
   const effectiveDays =
-    leaveDuration === 'FULL_DAY' ? Math.max(1, countInclusiveDays(startDate, endDate)) : 0.5;
+    leaveDuration === 'FIRST_HALF' && isShortNotice
+      ? 1
+      : leaveDuration === 'FULL_DAY'
+      ? Math.max(1, countInclusiveDays(startDate, endDate))
+      : 0.5;
   const balance = summarizeLeaveBalance(requests, rules, month);
+  const canUseEl = effectiveDays <= balance.clRemaining && effectiveDays <= balance.elRemaining;
 
-  if (leaveDuration === 'FULL_DAY' && isShortNotice) {
+  if (isShortNotice && leaveDuration !== 'SECOND_HALF') {
+    if (canUseEl) {
+      if (leaveDuration === 'FIRST_HALF') {
+        return {
+          leaveType: 'EL',
+          leaveDuration,
+          effectiveDays: 1,
+          label: 'Full-Day Emergency Leave (EL — 1.0 day)',
+          explanation: 'First-half leave requested same morning or after 7 PM previous day is treated as full-day EL.',
+        };
+      }
+      return {
+        leaveType: 'EL',
+        leaveDuration,
+        effectiveDays,
+        label: 'Emergency Leave (EL)',
+        explanation: `Same-day or post-7 PM next-day leave is classified as Emergency Leave (${balance.clRemaining} CL/EL slot remaining).`,
+      };
+    }
+
     return {
-      leaveType: 'EL',
+      leaveType: 'LWP',
       leaveDuration,
       effectiveDays,
-      label: 'Emergency Leave (EL)',
-      explanation: 'Same-day or post-7 PM next-day leave is classified as Emergency Leave.',
+      label:
+        leaveDuration === 'FIRST_HALF'
+          ? 'Full-Day Leave Without Pay (LWP — 1.0 day)'
+          : 'Leave Without Pay (LWP)',
+      explanation:
+        'Monthly CL/EL allowance is already used (CL + EL cannot exceed monthly allowance); classified as Leave Without Pay.',
     };
   }
 

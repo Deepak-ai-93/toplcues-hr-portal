@@ -7,9 +7,10 @@ import { CalendarDays, CheckCircle2, Info, X } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { applyLeave } from '../../lib/api';
 import {
-  countInclusiveDays,
   determineAutoLeaveType,
   LeaveCutoffConfig,
+  monthOf,
+  summarizeLeaveBalance,
   validateLeaveDraft,
 } from '../../lib/leaveRules';
 import type { LeaveCalendarEntry, LeaveDuration, LeaveRequest, PayrollRuleConfig } from '../../types';
@@ -41,6 +42,10 @@ export const StaffApplyLeaveModal: React.FC<StaffApplyLeaveModalProps> = ({
   const [saving, setSaving] = useState(false);
 
   const effectiveEndDate = leaveDuration === 'FULL_DAY' ? endDate : startDate;
+  const monthBalance = useMemo(
+    () => summarizeLeaveBalance(requests, rules, monthOf(startDate)),
+    [requests, rules, startDate]
+  );
   const classification = useMemo(
     () =>
       determineAutoLeaveType(
@@ -201,6 +206,9 @@ export const StaffApplyLeaveModal: React.FC<StaffApplyLeaveModalProps> = ({
               </div>
               <p className="text-[11px] text-indigo-700 dark:text-indigo-300 mt-0.5">
                 {classification.explanation}
+              </p>
+              <p className="text-[11px] text-indigo-600/90 dark:text-indigo-400 mt-1">
+                {monthOf(startDate)} balance: {monthBalance.clRemaining} of {monthBalance.clAllowed} CL/EL slot remaining ({monthBalance.clDays} CL, {monthBalance.elDays} EL used).
               </p>
             </div>
           </div>

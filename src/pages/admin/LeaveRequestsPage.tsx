@@ -459,6 +459,12 @@ export const LeaveRequestsPage: React.FC = () => {
                     <span className="text-slate-500">LWP days</span>
                     <span className="font-mono">{reviewBalance.lwpDays}</span>
                   </div>
+                  {(reviewing.leaveType === 'CL' || reviewing.leaveType === 'EL') &&
+                    reviewBalance.clDays + reviewBalance.elWithinCl > reviewBalance.clAllowed && (
+                      <div className="mt-2 p-2 rounded bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-[11px] text-rose-700 dark:text-rose-300">
+                        Combined CL ({reviewBalance.clDays}) + EL ({reviewBalance.elWithinCl}) exceeds the monthly allowance ({reviewBalance.clAllowed}). Approval is blocked.
+                      </div>
+                    )}
                 </>
               )}
             </div>

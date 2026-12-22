@@ -220,17 +220,52 @@ test('determineAutoLeaveType classifies CL -> EL -> LWP and EL after cutoff', ()
   const afterClExhausted = determineAutoLeaveType('2026-11-15', '2026-11-15', smallRules, usedCl, cutoffCfg);
   assert.equal(afterClExhausted.leaveType, 'LWP');
 
-  // When CL is exhausted on a post-7 PM next-day request -> still EL and allowed by validation
+  // When CL is exhausted on a post-7 PM next-day request -> falls back to LWP and EL is rejected by validation
   const shortNoticeAfterCl = determineAutoLeaveType('2026-11-11', '2026-11-11', smallRules, usedCl, cutoffCfg);
-  assert.equal(shortNoticeAfterCl.leaveType, 'EL');
-  assert.deepEqual(
+  assert.equal(shortNoticeAfterCl.leaveType, 'LWP');
+  assert.ok(
     validateLeaveDraft(
       { leaveType: 'EL', startDate: '2026-11-11', endDate: '2026-11-11', reason: 'Urgent' },
       smallRules,
       usedCl,
       cutoffCfg
+    ).length > 0
+  );
+  assert.deepEqual(
+    validateLeaveDraft(
+      { leaveType: 'LWP', startDate: '2026-11-11', endDate: '2026-11-11', reason: 'Urgent' },
+      smallRules,
+      usedCl,
+      cutoffCfg
     ),
     []
+  );
+
+  // Default 1 CL / 1 EL monthly cap:
+  // 0 CL + 1 EL -> EL allowed; 1 CL + 1 EL -> EL blocked and auto-classified as LWP
+  const oneClRules: PayrollRuleConfig = { ...rules, clAllowedPerMonth: 1, elAllowedWithinCL: 1 };
+  const zeroClOneEl = determineAutoLeaveType('2026-11-11', '2026-11-11', oneClRules, [], cutoffCfg);
+  assert.equal(zeroClOneEl.leaveType, 'EL');
+  assert.deepEqual(
+    validateLeaveDraft(
+      { leaveType: 'EL', startDate: '2026-11-11', endDate: '2026-11-11', reason: 'Urgent' },
+      oneClRules,
+      [],
+      cutoffCfg
+    ),
+    []
+  );
+
+  const oneClUsed = [leave({ id: 'c-one', leaveType: 'CL', days: 1 })];
+  const oneClPlusEl = determineAutoLeaveType('2026-11-11', '2026-11-11', oneClRules, oneClUsed, cutoffCfg);
+  assert.equal(oneClPlusEl.leaveType, 'LWP');
+  assert.ok(
+    validateLeaveDraft(
+      { leaveType: 'EL', startDate: '2026-11-11', endDate: '2026-11-11', reason: 'Urgent' },
+      oneClRules,
+      oneClUsed,
+      cutoffCfg
+    ).length > 0
   );
 
   // When both CL (1) + EL (1) = 2 are used -> LWP for future dates
