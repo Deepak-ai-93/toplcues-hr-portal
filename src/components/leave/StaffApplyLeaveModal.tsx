@@ -9,6 +9,8 @@ import { applyLeave } from '../../lib/api';
 import {
   determineAutoLeaveType,
   LeaveCutoffConfig,
+  MAX_HOURLY_LEAVE_HOURS,
+  MIN_HOURLY_LEAVE_HOURS,
   monthOf,
   summarizeLeaveBalance,
   validateLeaveDraft,
@@ -37,11 +39,13 @@ export const StaffApplyLeaveModal: React.FC<StaffApplyLeaveModalProps> = ({
   const [startDate, setStartDate] = useState(initialDate);
   const [endDate, setEndDate] = useState(initialDate);
   const [leaveDuration, setLeaveDuration] = useState<LeaveDuration>('FULL_DAY');
+  const [leaveHours, setLeaveHours] = useState<string>('1');
   const [reason, setReason] = useState('');
   const [errors, setErrors] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
 
   const effectiveEndDate = leaveDuration === 'FULL_DAY' ? endDate : startDate;
+  const parsedLeaveHours = Number(leaveHours) || 0;
   const monthBalance = useMemo(
     () => summarizeLeaveBalance(requests, rules, monthOf(startDate)),
     [requests, rules, startDate]
@@ -54,9 +58,10 @@ export const StaffApplyLeaveModal: React.FC<StaffApplyLeaveModalProps> = ({
         rules,
         requests,
         cutoffConfig,
-        leaveDuration
+        leaveDuration,
+        parsedLeaveHours
       ),
-    [startDate, effectiveEndDate, rules, requests, cutoffConfig, leaveDuration]
+    [startDate, effectiveEndDate, rules, requests, cutoffConfig, leaveDuration, parsedLeaveHours]
   );
 
   async function handleSubmit(e: React.FormEvent) {
@@ -65,6 +70,7 @@ export const StaffApplyLeaveModal: React.FC<StaffApplyLeaveModalProps> = ({
       {
         leaveType: classification.leaveType,
         leaveDuration,
+        leaveHours: leaveDuration === 'HOURLY' ? parsedLeaveHours : undefined,
         startDate,
         endDate: effectiveEndDate,
         reason,
@@ -84,6 +90,7 @@ export const StaffApplyLeaveModal: React.FC<StaffApplyLeaveModalProps> = ({
       await applyLeave({
         leaveType: classification.leaveType,
         leaveDuration,
+        leaveHours: leaveDuration === 'HOURLY' ? parsedLeaveHours : undefined,
         startDate,
         endDate: effectiveEndDate,
         reason: reason.trim(),
@@ -141,12 +148,13 @@ export const StaffApplyLeaveModal: React.FC<StaffApplyLeaveModalProps> = ({
             <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
               Leave Duration *
             </label>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {(
                 [
                   { id: 'FULL_DAY', label: 'Full Day' },
                   { id: 'FIRST_HALF', label: 'First Half' },
                   { id: 'SECOND_HALF', label: 'Second Half' },
+                  { id: 'HOURLY', label: 'Hourly' },
                 ] as const
               ).map((opt) => (
                 <button
@@ -164,6 +172,24 @@ export const StaffApplyLeaveModal: React.FC<StaffApplyLeaveModalProps> = ({
               ))}
             </div>
           </div>
+
+          {leaveDuration === 'HOURLY' && (
+            <div>
+              <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
+                Leave Hours ({MIN_HOURLY_LEAVE_HOURS}–{MAX_HOURLY_LEAVE_HOURS} hrs) *
+              </label>
+              <input
+                type="number"
+                min={MIN_HOURLY_LEAVE_HOURS}
+                max={MAX_HOURLY_LEAVE_HOURS}
+                step="0.5"
+                required
+                value={leaveHours}
+                onChange={(e) => setLeaveHours(e.target.value)}
+                className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100"
+              />
+            </div>
+          )}
 
           <div className="grid grid-cols-2 gap-3">
             <div>
@@ -202,7 +228,10 @@ export const StaffApplyLeaveModal: React.FC<StaffApplyLeaveModalProps> = ({
             <Info className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
             <div>
               <div className="font-semibold text-indigo-900 dark:text-indigo-200">
-                {classification.label} • {classification.effectiveDays} day(s)
+                {classification.label} •{' '}
+                {classification.leaveDuration === 'HOURLY'
+                  ? `${classification.leaveHours ?? parsedLeaveHours} hr(s)`
+                  : `${classification.effectiveDays} day(s)`}
               </div>
               <p className="text-[11px] text-indigo-700 dark:text-indigo-300 mt-0.5">
                 {classification.explanation}

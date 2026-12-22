@@ -349,11 +349,17 @@ export const LeaveRequestsPage: React.FC = () => {
                           {staff?.employeeCode || '—'}
                         </div>
                       </td>
-                      <td className="py-3 px-4 font-mono font-semibold">{request.leaveType}</td>
+                      <td className="py-3 px-4 font-mono font-semibold">
+                        {request.leaveDuration === 'HOURLY' ? 'HOURLY' : request.leaveType}
+                      </td>
                       <td className="py-3 px-4 text-[11px] text-slate-600 dark:text-slate-400">
                         {formatKolkataDate(request.startDate)} → {formatKolkataDate(request.endDate)}
                       </td>
-                      <td className="py-3 px-4 text-right tabular-nums">{request.days}</td>
+                      <td className="py-3 px-4 text-right tabular-nums">
+                        {request.leaveDuration === 'HOURLY'
+                          ? `${request.leaveHours ?? 0} hr`
+                          : request.days}
+                      </td>
                       <td className="py-3 px-4 font-mono text-[11px]">{request.leaveMonth}</td>
                       <td className="py-3 px-4 text-[11px] text-slate-500">
                         {request.appliedOnBehalf ? 'On behalf' : 'Self'} · {request.appliedByEmail}
@@ -434,8 +440,14 @@ export const LeaveRequestsPage: React.FC = () => {
 
             <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 text-xs space-y-1">
               <div className="flex justify-between">
-                <span className="text-slate-500">Days</span>
-                <span className="font-semibold tabular-nums">{reviewing.days}</span>
+                <span className="text-slate-500">
+                  {reviewing.leaveDuration === 'HOURLY' ? 'Duration' : 'Days'}
+                </span>
+                <span className="font-semibold tabular-nums">
+                  {reviewing.leaveDuration === 'HOURLY'
+                    ? `Hourly (${reviewing.leaveHours ?? 0} hr)`
+                    : reviewing.days}
+                </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-500">Reason</span>

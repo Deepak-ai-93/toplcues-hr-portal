@@ -115,6 +115,19 @@ export function computeLiveSalaryEstimate(params: ComputeLiveSalaryParams): Live
   const elCount = isFinalized ? payrollRecord!.elCount : leaveSummary.elDays;
   const lwpDays = (isFinalized ? payrollRecord!.lwpDays : leaveSummary.lwpDays) + simExtraLeaves;
 
+  const hourlyLeavesToAdd = isFinalized
+    ? 0
+    : monthLeaves
+        .filter(
+          (req) =>
+            req.leaveDuration === 'HOURLY' &&
+            (payrollRecord
+              ? includePendingLeaves && (req.status === 'PENDING' || req.status === 'HR_APPROVED')
+              : req.status === 'APPROVED' ||
+                (includePendingLeaves && (req.status === 'PENDING' || req.status === 'HR_APPROVED')))
+        )
+        .reduce((sum, req) => sum + (Number(req.leaveHours) || 0), 0);
+
   const inputs: PayrollInputFields = {
     monthlySalary: payrollRecord?.monthlySalary ?? staffProfile.monthlySalary,
     salarySegments,
@@ -123,7 +136,7 @@ export function computeLiveSalaryEstimate(params: ComputeLiveSalaryParams): Live
     elCount,
     lateCount: (payrollRecord?.lateCount ?? 0) + simLateCount,
     extraBreakHours: payrollRecord?.extraBreakHours ?? 0,
-    earlyLeaveHours: payrollRecord?.earlyLeaveHours ?? 0,
+    earlyLeaveHours: roundToPaise((payrollRecord?.earlyLeaveHours ?? 0) + hourlyLeavesToAdd),
     extraPayment: payrollRecord?.extraPayment ?? 0,
     extraHours: (payrollRecord?.extraHours ?? 0) + simExtraHours,
     holidayWorkingDays: payrollRecord?.holidayWorkingDays ?? 0,

@@ -27,6 +27,7 @@ const STATUS_STYLES: Record<ExpenseClaimStatus, string> = {
 const CLAIM_LABELS: Record<ExpenseClaimType, string> = {
   OUTDOOR_DAY: 'Outdoor Work (No Night Stay)',
   OUTDOOR_NIGHT_STAY: 'Outdoor Work (Stay Per Night)',
+  EXTRA_HOURS: 'Extra Hours / Overtime',
   PETROL_FUEL: 'Petrol / Fuel',
   FOOD: 'Food Expense',
   TELECALLER_INCENTIVE: 'Telecaller Incentive',
@@ -84,7 +85,7 @@ export const ExpenseClaimsPage: React.FC = () => {
           Expenses & Incentives
         </h1>
         <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-          Two-step approval: HR reviews first, then CEO final approval. Approved outdoor work pay is automatically added to payroll.
+          Two-step approval: HR reviews first, then CEO final approval. Approved outdoor work and extra hours pay are automatically added to payroll.
         </p>
       </div>
 

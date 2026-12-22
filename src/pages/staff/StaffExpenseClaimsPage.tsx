@@ -7,7 +7,7 @@ import { IndianRupee, Plus, X } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { getPayrollRules, listExpenseClaims, submitExpenseClaim } from '../../lib/api';
 import { useAuth } from '../../lib/authContext';
-import { DEFAULT_PAYROLL_RULES, formatIndianCurrency } from '../../lib/payrollCalculator';
+import { DEFAULT_PAYROLL_RULES, formatIndianCurrency, roundToPaise } from '../../lib/payrollCalculator';
 import type { ExpenseClaim, ExpenseClaimStatus, ExpenseClaimType, PayrollRuleConfig } from '../../types';
 
 const STATUS_LABELS: Record<ExpenseClaimStatus, string> = {
@@ -27,11 +27,14 @@ const STATUS_STYLES: Record<ExpenseClaimStatus, string> = {
 const CLAIM_LABELS: Record<ExpenseClaimType, string> = {
   OUTDOOR_DAY: 'Outdoor Work — No Night Stay (₹/day)',
   OUTDOOR_NIGHT_STAY: 'Outdoor Work — Stay Per Night (₹/night)',
+  EXTRA_HOURS: 'Extra Hours / Overtime (Min 30 min)',
   PETROL_FUEL: 'Petrol / Fuel Reimbursement',
   FOOD: 'Food Expense',
   TELECALLER_INCENTIVE: 'Telecaller Incentive',
   OTHER_EXPENSE: 'Other Work Expense',
 };
+
+const MIN_EXTRA_MINUTES = 30;
 
 export const StaffExpenseClaimsPage: React.FC = () => {
   const { staffProfile } = useAuth();
@@ -42,17 +45,25 @@ export const StaffExpenseClaimsPage: React.FC = () => {
   const [claimType, setClaimType] = useState<ExpenseClaimType>('OUTDOOR_DAY');
   const [expenseDate, setExpenseDate] = useState(new Date().toISOString().slice(0, 10));
   const [outdoorUnits, setOutdoorUnits] = useState('1');
+  const [extraMinutes, setExtraMinutes] = useState('60');
   const [amount, setAmount] = useState('');
   const [description, setDescription] = useState('');
+  const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   const isOutdoorClaim = claimType === 'OUTDOOR_DAY' || claimType === 'OUTDOOR_NIGHT_STAY';
+  const isExtraHoursClaim = claimType === 'EXTRA_HOURS';
   const effectiveOutdoorUnits = claimType === 'OUTDOOR_DAY' ? 1 : Number(outdoorUnits) || 0;
   const outdoorRate =
     claimType === 'OUTDOOR_NIGHT_STAY'
       ? rules.outstationNightStayRate ?? 500
       : rules.outdoorWorkRatePerDay;
   const computedOutdoorAmount = Math.max(0, effectiveOutdoorUnits * outdoorRate);
+
+  const parsedExtraMinutes = Number(extraMinutes) || 0;
+  const computedExtraHours = roundToPaise(parsedExtraMinutes / 60);
+  const extraHoursRate = rules.extraHoursRatePerHour ?? 100;
+  const computedExtraHoursAmount = roundToPaise(computedExtraHours * extraHoursRate);
 
   useEffect(() => {
     if (!staffProfile?.id) return;
@@ -70,7 +81,16 @@ export const StaffExpenseClaimsPage: React.FC = () => {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const numericAmount = isOutdoorClaim ? computedOutdoorAmount : Number(amount);
+    setFormError(null);
+    if (isExtraHoursClaim && parsedExtraMinutes < MIN_EXTRA_MINUTES) {
+      setFormError('Minimum 30 minutes (0.5 hr) is required to claim extra hours. Claims below 30 minutes are not allowed.');
+      return;
+    }
+    const numericAmount = isOutdoorClaim
+      ? computedOutdoorAmount
+      : isExtraHoursClaim
+      ? computedExtraHoursAmount
+      : Number(amount);
     if (!Number.isFinite(numericAmount) || numericAmount <= 0 || !description.trim()) return;
     setSaving(true);
     try {
@@ -82,6 +102,8 @@ export const StaffExpenseClaimsPage: React.FC = () => {
           : '';
       const finalDescription = isOutdoorClaim
         ? `${unitsLabel} @ ₹${outdoorRate} — ${description.trim()}`
+        : isExtraHoursClaim
+        ? `${parsedExtraMinutes} min (${computedExtraHours} hr) @ ₹${extraHoursRate}/hr — ${description.trim()}`
         : description.trim();
       const created = await submitExpenseClaim({
         claimType,
@@ -92,10 +114,12 @@ export const StaffExpenseClaimsPage: React.FC = () => {
       setClaims((prev) => [created, ...prev]);
       setIsModalOpen(false);
       setOutdoorUnits('1');
+      setExtraMinutes('60');
       setAmount('');
       setDescription('');
+      setFormError(null);
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Failed to submit claim.');
+      setFormError(err instanceof Error ? err.message : 'Failed to submit claim.');
     } finally {
       setSaving(false);
     }
@@ -179,11 +203,19 @@ export const StaffExpenseClaimsPage: React.FC = () => {
               </button>
             </div>
             <form onSubmit={handleSubmit} className="p-4 space-y-3 text-xs">
+              {formError && (
+                <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-300">
+                  {formError}
+                </div>
+              )}
               <div>
                 <label className="block font-medium mb-1">Category *</label>
                 <select
                   value={claimType}
-                  onChange={(e) => setClaimType(e.target.value as ExpenseClaimType)}
+                  onChange={(e) => {
+                    setClaimType(e.target.value as ExpenseClaimType);
+                    setFormError(null);
+                  }}
                   className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
                 >
                   {Object.entries(CLAIM_LABELS).map(([key, label]) => (
@@ -224,6 +256,22 @@ export const StaffExpenseClaimsPage: React.FC = () => {
                       }`}
                     />
                   </div>
+                ) : isExtraHoursClaim ? (
+                  <div>
+                    <label className="block font-medium mb-1">Extra Minutes (Min 30) *</label>
+                    <input
+                      type="number"
+                      min={MIN_EXTRA_MINUTES}
+                      step="15"
+                      required
+                      value={extraMinutes}
+                      onChange={(e) => {
+                        setExtraMinutes(e.target.value);
+                        setFormError(null);
+                      }}
+                      className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                    />
+                  </div>
                 ) : (
                   <div>
                     <label className="block font-medium mb-1">Amount *</label>
@@ -239,6 +287,21 @@ export const StaffExpenseClaimsPage: React.FC = () => {
                   </div>
                 )}
               </div>
+              {isExtraHoursClaim && (
+                <div className="space-y-1.5">
+                  <div className="p-2.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-900/60 text-[11px] text-indigo-800 dark:text-indigo-200 flex items-center justify-between">
+                    <span>
+                      {parsedExtraMinutes} min ({computedExtraHours} hr) × ₹{extraHoursRate}/hr (Auto-added to payroll on approval)
+                    </span>
+                    <span className="font-bold font-mono">{formatIndianCurrency(computedExtraHoursAmount)}</span>
+                  </div>
+                  {parsedExtraMinutes > 0 && parsedExtraMinutes < MIN_EXTRA_MINUTES && (
+                    <p className="text-[11px] text-rose-600 dark:text-rose-400">
+                      Minimum 30 minutes required — claims under 30 minutes are not permitted.
+                    </p>
+                  )}
+                </div>
+              )}
               {isOutdoorClaim && (
                 <div className="p-2.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-900/60 text-[11px] text-indigo-800 dark:text-indigo-200 flex items-center justify-between">
                   <span>

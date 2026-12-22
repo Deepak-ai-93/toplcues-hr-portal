@@ -2,6 +2,8 @@ import { LeaveBalance, LeaveDuration, LeaveRequest, LeaveType, PayrollRuleConfig
 
 export const DEFAULT_CL_ALLOWANCE = 1;
 export const DEFAULT_EL_ALLOWANCE = 1;
+export const MIN_HOURLY_LEAVE_HOURS = 0.5;
+export const MAX_HOURLY_LEAVE_HOURS = 4;
 
 export interface LeaveAllowance {
   clAllowed: number;
@@ -11,6 +13,7 @@ export interface LeaveAllowance {
 export interface LeaveDraft {
   leaveType: LeaveType;
   leaveDuration?: LeaveDuration;
+  leaveHours?: number;
   startDate: string;
   endDate: string;
   reason: string;
@@ -157,7 +160,20 @@ export function validateLeaveDraft(
   }
   const duration = draft.leaveDuration ?? 'FULL_DAY';
   if (duration !== 'FULL_DAY' && draft.startDate !== draft.endDate) {
-    errors.push('Half-day leave must start and end on the same date.');
+    errors.push(
+      duration === 'HOURLY'
+        ? 'Hourly leave must start and end on the same date.'
+        : 'Half-day leave must start and end on the same date.'
+    );
+  }
+  if (duration === 'HOURLY') {
+    const hrs = Number(draft.leaveHours);
+    if (!Number.isFinite(hrs) || hrs < MIN_HOURLY_LEAVE_HOURS || hrs > MAX_HOURLY_LEAVE_HOURS) {
+      errors.push(
+        `Hourly leave must be between ${MIN_HOURLY_LEAVE_HOURS} and ${MAX_HOURLY_LEAVE_HOURS} hours.`
+      );
+    }
+    return errors;
   }
   if (
     cutoffConfig &&
@@ -211,6 +227,7 @@ export function validateLeaveDraft(
 export interface AutoLeaveClassification {
   leaveType: LeaveType;
   leaveDuration: LeaveDuration;
+  leaveHours?: number;
   effectiveDays: number;
   label: string;
   explanation: string;
@@ -222,8 +239,24 @@ export function determineAutoLeaveType(
   rules: PayrollRuleConfig,
   requests: LeaveRequest[],
   cutoffConfig?: LeaveCutoffConfig,
-  leaveDuration: LeaveDuration = 'FULL_DAY'
+  leaveDuration: LeaveDuration = 'FULL_DAY',
+  leaveHours: number = 1
 ): AutoLeaveClassification {
+  if (leaveDuration === 'HOURLY') {
+    const safeHours = Math.max(
+      MIN_HOURLY_LEAVE_HOURS,
+      Math.min(MAX_HOURLY_LEAVE_HOURS, Number.isFinite(leaveHours) ? leaveHours : 1)
+    );
+    const rate = Number.isFinite(rules.earlyLeaveRatePerHour) ? rules.earlyLeaveRatePerHour : 50;
+    return {
+      leaveType: 'LWP',
+      leaveDuration: 'HOURLY',
+      leaveHours: safeHours,
+      effectiveDays: 0,
+      label: `Hourly Leave (${safeHours} hr${safeHours === 1 ? '' : 's'})`,
+      explanation: `Deducted as ${safeHours} hr(s) at ₹${rate}/hr without using your monthly CL/EL day allowance.`,
+    };
+  }
   const month = monthOf(startDate);
   const isShortNotice = Boolean(cutoffConfig && isNextDayAfterCutoff(startDate, cutoffConfig));
 

@@ -159,7 +159,7 @@ export interface ResignationRequest {
 }
 
 export type LeaveType = 'CL' | 'EL' | 'LWP';
-export type LeaveDuration = 'FULL_DAY' | 'FIRST_HALF' | 'SECOND_HALF';
+export type LeaveDuration = 'FULL_DAY' | 'FIRST_HALF' | 'SECOND_HALF' | 'HOURLY';
 export type LeaveStatus = 'PENDING' | 'HR_APPROVED' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
 export type LeaveHandoverStatus = 'ASSIGNED' | 'ACKNOWLEDGED' | 'COMPLETED' | 'CANCELLED';
 
@@ -195,6 +195,7 @@ export interface LeaveRequest {
   staffId: string;
   leaveType: LeaveType;
   leaveDuration?: LeaveDuration;
+  leaveHours?: number;
   startDate: string;
   endDate: string;
   days: number;
@@ -653,6 +654,7 @@ export type ExpenseClaimType =
   | 'TELECALLER_INCENTIVE'
   | 'OUTDOOR_DAY'
   | 'OUTDOOR_NIGHT_STAY'
+  | 'EXTRA_HOURS'
   | 'OTHER_EXPENSE';
 export type ExpenseClaimStatus = 'PENDING' | 'HR_APPROVED' | 'APPROVED' | 'REJECTED';
 

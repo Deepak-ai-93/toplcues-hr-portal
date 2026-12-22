@@ -276,3 +276,57 @@ test('determineAutoLeaveType classifies CL -> EL -> LWP and EL after cutoff', ()
   const lwpRes = determineAutoLeaveType('2026-11-15', '2026-11-15', smallRules, usedAllPaid, cutoffCfg);
   assert.equal(lwpRes.leaveType, 'LWP');
 });
+
+test('HOURLY leave validates 0.5-4 hours and does not consume CL/EL days', () => {
+  const oneClRules: PayrollRuleConfig = { ...rules, clAllowedPerMonth: 1, elAllowedWithinCL: 1 };
+  const autoHourly = determineAutoLeaveType('2026-11-15', '2026-11-15', oneClRules, [], undefined, 'HOURLY', 2);
+  assert.equal(autoHourly.leaveDuration, 'HOURLY');
+  assert.equal(autoHourly.leaveHours, 2);
+  assert.equal(autoHourly.effectiveDays, 0);
+
+  assert.deepEqual(
+    validateLeaveDraft(
+      {
+        leaveType: 'LWP',
+        leaveDuration: 'HOURLY',
+        leaveHours: 1.5,
+        startDate: '2026-11-15',
+        endDate: '2026-11-15',
+        reason: 'Doctor appointment',
+      },
+      oneClRules,
+      []
+    ),
+    []
+  );
+
+  assert.ok(
+    validateLeaveDraft(
+      {
+        leaveType: 'LWP',
+        leaveDuration: 'HOURLY',
+        leaveHours: 0.25,
+        startDate: '2026-11-15',
+        endDate: '2026-11-15',
+        reason: 'Too short',
+      },
+      oneClRules,
+      []
+    ).length > 0
+  );
+
+  assert.ok(
+    validateLeaveDraft(
+      {
+        leaveType: 'LWP',
+        leaveDuration: 'HOURLY',
+        leaveHours: 5,
+        startDate: '2026-11-15',
+        endDate: '2026-11-15',
+        reason: 'Too long',
+      },
+      oneClRules,
+      []
+    ).length > 0
+  );
+});

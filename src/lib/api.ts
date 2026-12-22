@@ -806,6 +806,7 @@ export async function dispatchLeaveHandoverReminders(): Promise<number> {
 export async function applyLeave(input: {
   leaveType: LeaveType;
   leaveDuration?: LeaveDuration;
+  leaveHours?: number;
   startDate: string;
   endDate: string;
   reason: string;
@@ -819,9 +820,14 @@ export async function applyLeave(input: {
     p_staff_id: input.staffId ?? null,
     p_leave_duration: input.leaveDuration ?? 'FULL_DAY',
     p_handovers: [],
+    p_leave_hours: input.leaveDuration === 'HOURLY' ? (input.leaveHours ?? 1) : null,
   });
   void dispatchNotificationEmails('LEAVE', row.id);
-  return { ...row, days: num(row.days, 0) };
+  return {
+    ...row,
+    days: num(row.days, 0),
+    leaveHours: row.leaveHours != null ? num(row.leaveHours, 0) : undefined,
+  };
 }
 
 export async function reviewLeave(

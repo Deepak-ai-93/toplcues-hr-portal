@@ -210,11 +210,17 @@ export const StaffLeavePage: React.FC = () => {
               ) : (
                 requests.map((request) => (
                   <tr key={request.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
-                    <td className="py-3 px-4 font-mono font-semibold">{request.leaveType}</td>
+                    <td className="py-3 px-4 font-mono font-semibold">
+                      {request.leaveDuration === 'HOURLY' ? 'HOURLY' : request.leaveType}
+                    </td>
                     <td className="py-3 px-4 text-[11px] text-slate-600 dark:text-slate-400">
                       {formatKolkataDate(request.startDate)} → {formatKolkataDate(request.endDate)}
                     </td>
-                    <td className="py-3 px-4 text-right tabular-nums">{request.days}</td>
+                    <td className="py-3 px-4 text-right tabular-nums">
+                      {request.leaveDuration === 'HOURLY'
+                        ? `${request.leaveHours ?? 0} hr`
+                        : request.days}
+                    </td>
                     <td className="py-3 px-4">
                       <span className={`inline-block px-2 py-0.5 rounded text-[11px] font-medium ${statusStyles[request.status] || statusStyles.PENDING}`}>
                         {statusLabels[request.status] || request.status}
