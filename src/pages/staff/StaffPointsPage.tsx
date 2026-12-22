@@ -65,16 +65,18 @@ export const StaffPointsPage: React.FC = () => {
       .finally(() => setIsLoading(false));
   }, [staffProfile?.id, selectedPeriod]);
 
-  // Combine recorded staff_points with live pending leave point previews
+  // Combine recorded staff_points with live pending leave point previews (CL is neutral = 0 points)
   const combinedPoints = useMemo<StaffPoint[]>(() => {
-    if (deductionPerLeaveDay <= 0 || pendingLeaves.length === 0) return points;
-    const pendingEntries: StaffPoint[] = pendingLeaves.map((l) => ({
+    const actionablePending = pendingLeaves.filter(
+      (l) => l.leaveType !== 'CL' && l.days > 0
+    );
+    if (deductionPerLeaveDay <= 0 || actionablePending.length === 0) return points;
+    const pendingEntries: StaffPoint[] = actionablePending.map((l) => ({
       id: `pending-${l.id}`,
       staffId: l.staffId,
       periodId: l.leaveMonth,
       pointType: 'NEGATIVE',
-      category:
-        l.leaveType === 'CL' ? 'LEAVE_CL' : l.leaveType === 'EL' ? 'LEAVE_EL' : 'LEAVE_LWP',
+      category: l.leaveType === 'EL' ? 'LEAVE_EL' : 'LEAVE_LWP',
       points: roundPoints(l.days * deductionPerLeaveDay),
       referenceId: l.id,
       reason: `Pending ${l.leaveType} leave (${l.startDate} to ${l.endDate})`,

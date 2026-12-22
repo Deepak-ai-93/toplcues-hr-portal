@@ -103,8 +103,8 @@ export function previewPayrollPoints(
     Math.max(0, record.outdoorWorkingDays) * config.pointPerOutdoorDay +
     withoutLateBonus;
 
+  // CL is neutral (0 points: neither positive nor negative); EL and LWP deduct points
   const negative =
-    Math.max(0, record.clDays) * config.pointDeductionPerLeaveDay +
     Math.max(0, record.elCount) * config.pointDeductionPerLeaveDay +
     Math.max(0, record.lwpDays) * config.pointDeductionPerLeaveDay +
     Math.max(0, record.chargeableLateDays) * config.pointDeductionPerLate +

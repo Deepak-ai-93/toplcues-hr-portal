@@ -20,10 +20,10 @@ test('previewPayrollPoints computes positive and negative points accurately', ()
   );
 
   // Positive: 3*1 + 1*2 + 2*1.5 = 8.0
-  // Negative: 1*1 + 1*1 + 0*1 + 2*0.5 + 1*0.5 + 1*0.5 = 4.0
+  // Negative: (CL is neutral = 0) + 1*1 (EL) + 0*1 (LWP) + 2*0.5 (Late) + 1*0.5 (Early) + 1*0.5 (Break) = 3.0
   assert.equal(result.positive, 8);
-  assert.equal(result.negative, 4);
-  assert.equal(result.net, 4);
+  assert.equal(result.negative, 3);
+  assert.equal(result.net, 5);
 });
 
 test('previewPayrollPoints returns zeros when disabled', () => {
