@@ -37,6 +37,8 @@ function leave(partial: Partial<LeaveRequest>): LeaveRequest {
     id: partial.id ?? 'leave-1',
     staffId: partial.staffId ?? 'staff-1',
     leaveType: partial.leaveType ?? 'CL',
+    leaveDuration: partial.leaveDuration,
+    leaveHours: partial.leaveHours,
     startDate: partial.startDate ?? '2026-11-02',
     endDate: partial.endDate ?? '2026-11-02',
     days: partial.days ?? 1,
@@ -328,5 +330,45 @@ test('HOURLY leave validates 0.5-4 hours and does not consume CL/EL days', () =>
       oneClRules,
       []
     ).length > 0
+  );
+
+  // 30 minutes (0.5 hr) is acceptable
+  assert.deepEqual(
+    validateLeaveDraft(
+      {
+        leaveType: 'LWP',
+        leaveDuration: 'HOURLY',
+        leaveHours: 0.5,
+        startDate: '2026-11-15',
+        endDate: '2026-11-15',
+        reason: '30 min errand',
+      },
+      oneClRules,
+      []
+    ),
+    []
+  );
+
+  // Per month 4 times only (approved/pending/HR_approved count; rejected/cancelled do not)
+  const fourHourlyUsed: LeaveRequest[] = [
+    leave({ id: 'h1', leaveType: 'LWP', leaveDuration: 'HOURLY', days: 0, status: 'APPROVED' }),
+    leave({ id: 'h2', leaveType: 'LWP', leaveDuration: 'HOURLY', days: 0, status: 'APPROVED' }),
+    leave({ id: 'h3', leaveType: 'LWP', leaveDuration: 'HOURLY', days: 0, status: 'HR_APPROVED' }),
+    leave({ id: 'h4', leaveType: 'LWP', leaveDuration: 'HOURLY', days: 0, status: 'PENDING' }),
+    leave({ id: 'h5', leaveType: 'LWP', leaveDuration: 'HOURLY', days: 0, status: 'REJECTED' }),
+  ];
+  assert.ok(
+    validateLeaveDraft(
+      {
+        leaveType: 'LWP',
+        leaveDuration: 'HOURLY',
+        leaveHours: 0.5,
+        startDate: '2026-11-20',
+        endDate: '2026-11-20',
+        reason: '5th hourly leave',
+      },
+      oneClRules,
+      fourHourlyUsed
+    ).some((err) => err.includes('maximum 4 hourly leaves'))
   );
 });

@@ -7,9 +7,11 @@ import { CalendarDays, CheckCircle2, Info, X } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { applyLeave } from '../../lib/api';
 import {
+  countHourlyLeavesInMonth,
   determineAutoLeaveType,
   LeaveCutoffConfig,
   MAX_HOURLY_LEAVE_HOURS,
+  MAX_HOURLY_LEAVES_PER_MONTH,
   MIN_HOURLY_LEAVE_HOURS,
   monthOf,
   summarizeLeaveBalance,
@@ -50,6 +52,12 @@ export const StaffApplyLeaveModal: React.FC<StaffApplyLeaveModalProps> = ({
     () => summarizeLeaveBalance(requests, rules, monthOf(startDate)),
     [requests, rules, startDate]
   );
+  const hourlyUsedCount = useMemo(
+    () => countHourlyLeavesInMonth(requests, monthOf(startDate)),
+    [requests, startDate]
+  );
+  const hourlyLimitReached =
+    leaveDuration === 'HOURLY' && hourlyUsedCount >= MAX_HOURLY_LEAVES_PER_MONTH;
   const classification = useMemo(
     () =>
       determineAutoLeaveType(
@@ -174,20 +182,31 @@ export const StaffApplyLeaveModal: React.FC<StaffApplyLeaveModalProps> = ({
           </div>
 
           {leaveDuration === 'HOURLY' && (
-            <div>
-              <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
-                Leave Hours ({MIN_HOURLY_LEAVE_HOURS}–{MAX_HOURLY_LEAVE_HOURS} hrs) *
-              </label>
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <label className="block font-medium text-slate-700 dark:text-slate-300">
+                  Leave Hours (Min 30 min / 0.5 hr – Max {MAX_HOURLY_LEAVE_HOURS} hrs) *
+                </label>
+                <span className="text-[11px] font-medium text-slate-500">
+                  {hourlyUsedCount}/{MAX_HOURLY_LEAVES_PER_MONTH} used
+                </span>
+              </div>
               <input
                 type="number"
                 min={MIN_HOURLY_LEAVE_HOURS}
                 max={MAX_HOURLY_LEAVE_HOURS}
                 step="0.5"
                 required
+                disabled={hourlyLimitReached}
                 value={leaveHours}
                 onChange={(e) => setLeaveHours(e.target.value)}
-                className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100"
+                className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 disabled:opacity-60"
               />
+              {hourlyLimitReached && (
+                <p className="text-[11px] text-rose-600 dark:text-rose-400 font-medium">
+                  You have already used all {MAX_HOURLY_LEAVES_PER_MONTH} hourly leaves for {monthOf(startDate)}.
+                </p>
+              )}
             </div>
           )}
 
@@ -266,7 +285,7 @@ export const StaffApplyLeaveModal: React.FC<StaffApplyLeaveModalProps> = ({
             </button>
             <button
               type="submit"
-              disabled={saving || !reason.trim()}
+              disabled={saving || !reason.trim() || hourlyLimitReached}
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg font-semibold bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50"
             >
               <CheckCircle2 className="w-3.5 h-3.5" />

@@ -4,6 +4,7 @@ export const DEFAULT_CL_ALLOWANCE = 1;
 export const DEFAULT_EL_ALLOWANCE = 1;
 export const MIN_HOURLY_LEAVE_HOURS = 0.5;
 export const MAX_HOURLY_LEAVE_HOURS = 4;
+export const MAX_HOURLY_LEAVES_PER_MONTH = 4;
 
 export interface LeaveAllowance {
   clAllowed: number;
@@ -109,6 +110,10 @@ function countedRequests(requests: LeaveRequest[], month: string): LeaveRequest[
   );
 }
 
+export function countHourlyLeavesInMonth(requests: LeaveRequest[], month: string): number {
+  return countedRequests(requests, month).filter((request) => request.leaveDuration === 'HOURLY').length;
+}
+
 export function summarizeLeaveBalance(
   requests: LeaveRequest[],
   rules: PayrollRuleConfig,
@@ -170,7 +175,13 @@ export function validateLeaveDraft(
     const hrs = Number(draft.leaveHours);
     if (!Number.isFinite(hrs) || hrs < MIN_HOURLY_LEAVE_HOURS || hrs > MAX_HOURLY_LEAVE_HOURS) {
       errors.push(
-        `Hourly leave must be between ${MIN_HOURLY_LEAVE_HOURS} and ${MAX_HOURLY_LEAVE_HOURS} hours.`
+        `Hourly leave must be between ${MIN_HOURLY_LEAVE_HOURS} and ${MAX_HOURLY_LEAVE_HOURS} hours (minimum 30 minutes).`
+      );
+    }
+    const hourlyUsed = countHourlyLeavesInMonth(requests, monthOf(draft.startDate));
+    if (hourlyUsed >= MAX_HOURLY_LEAVES_PER_MONTH) {
+      errors.push(
+        `Hourly leave limit exceeded: maximum ${MAX_HOURLY_LEAVES_PER_MONTH} hourly leaves allowed per month (${hourlyUsed} already used/pending).`
       );
     }
     return errors;
@@ -248,13 +259,18 @@ export function determineAutoLeaveType(
       Math.min(MAX_HOURLY_LEAVE_HOURS, Number.isFinite(leaveHours) ? leaveHours : 1)
     );
     const rate = Number.isFinite(rules.earlyLeaveRatePerHour) ? rules.earlyLeaveRatePerHour : 50;
+    const hourlyUsed = countHourlyLeavesInMonth(requests, monthOf(startDate));
+    const hourlyRemaining = Math.max(0, MAX_HOURLY_LEAVES_PER_MONTH - hourlyUsed);
     return {
       leaveType: 'LWP',
       leaveDuration: 'HOURLY',
       leaveHours: safeHours,
       effectiveDays: 0,
       label: `Hourly Leave (${safeHours} hr${safeHours === 1 ? '' : 's'})`,
-      explanation: `Deducted as ${safeHours} hr(s) at ₹${rate}/hr without using your monthly CL/EL day allowance.`,
+      explanation:
+        hourlyRemaining > 0
+          ? `Deducted as ${safeHours} hr(s) at ₹${rate}/hr (${hourlyRemaining} of ${MAX_HOURLY_LEAVES_PER_MONTH} monthly hourly leaves remaining).`
+          : `Monthly limit reached: ${hourlyUsed} of ${MAX_HOURLY_LEAVES_PER_MONTH} hourly leaves already used/pending this month.`,
     };
   }
   const month = monthOf(startDate);
