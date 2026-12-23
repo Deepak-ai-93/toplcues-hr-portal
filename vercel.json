@@ -1,4 +1,18 @@
 {
+  "headers": [
+    {
+      "source": "/sw.js",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }
+      ]
+    },
+    {
+      "source": "/index.html",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }
+      ]
+    }
+  ],
   "rewrites": [
     {
       "source": "/((?!api/|assets/|icons/|brand/|manifest\\.webmanifest|sw\\.js|workbox-.*\\.js|favicon-64\\.png|apple-touch-icon\\.png|TCS@Logo-03\\.png).*)",
