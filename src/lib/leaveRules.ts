@@ -336,3 +336,158 @@ export function determineAutoLeaveType(
     explanation: 'Casual Leave allowance for this month is exhausted; classified as Leave Without Pay.',
   };
 }
+
+export interface FriendlyLeaveError {
+  title: string;
+  why: string;
+  steps: string[];
+  raw: string;
+}
+
+interface LeaveErrorRule {
+  test: (msg: string) => boolean;
+  build: (raw: string) => Omit<FriendlyLeaveError, 'raw'>;
+}
+
+const LEAVE_ERROR_RULES: LeaveErrorRule[] = [
+  {
+    test: (m) => m.includes('cl limit exceeded') || m.includes('monthly cl/el allowance'),
+    build: () => ({
+      title: 'Monthly Paid Leave (CL/EL) Limit Reached',
+      why: 'Company policy allows 1 paid leave day total per month (either 1 CL or 1 EL — not both). Your monthly allowance is already used.',
+      steps: [
+        'Check your monthly balance shown in the info box below.',
+        'Submit this request as Leave Without Pay (LWP) (1× per-day salary deduction), or choose a date in the next month.',
+      ],
+    }),
+  },
+  {
+    test: (m) => m.includes('el limit exceeded'),
+    build: () => ({
+      title: 'Monthly Emergency Leave (EL) Limit Reached',
+      why: 'Only 1 Emergency Leave (EL) per month is covered within your monthly paid leave allowance.',
+      steps: [
+        'Additional short-notice leaves must be submitted as Leave Without Pay (LWP).',
+        'Re-select your dates so the form classifies the request as LWP, then submit again.',
+      ],
+    }),
+  },
+  {
+    test: (m) => m.includes('7 pm cutoff') || m.includes('short-notice leave'),
+    build: () => ({
+      title: '7:00 PM Cutoff — Casual Leave (CL) Not Allowed',
+      why: 'Requests for today or for tomorrow after 7:00 PM IST are treated as short-notice leave and cannot use CL.',
+      steps: [
+        'Short-notice leave uses Emergency Leave (EL) if your 1-day monthly slot is free, or Leave Without Pay (LWP) if already used.',
+        'Note: First-Half short-notice leave counts as 1.0 full day.',
+      ],
+    }),
+  },
+  {
+    test: (m) => m.includes('hourly leave limit') || m.includes('maximum 4 hourly leaves'),
+    build: () => ({
+      title: 'Monthly Hourly Leave Limit Reached (Max 4/Month)',
+      why: 'You can take at most 4 hourly leaves per calendar month (pending and approved combined).',
+      steps: [
+        'Switch Leave Duration to Full Day, First Half, or Second Half instead of Hourly.',
+        'Or wait until next month when your 4 hourly leave slots reset.',
+      ],
+    }),
+  },
+  {
+    test: (m) => m.includes('hourly leave must be between'),
+    build: () => ({
+      title: 'Invalid Hourly Leave Duration',
+      why: 'Hourly leave must be between 0.5 hours (30 minutes) and 4.0 hours per request.',
+      steps: [
+        'Enter a duration between 0.5 and 4.0 in 0.5-hour steps (e.g. 0.5, 1, 1.5, 2).',
+        'If you need more than 4 hours, select Half Day or Full Day.',
+      ],
+    }),
+  },
+  {
+    test: (m) => m.includes('overlap'),
+    build: () => ({
+      title: 'Leave Dates Overlap an Existing Request',
+      why: 'You already have a Pending, HR-Approved, or Approved leave covering one or more of these dates.',
+      steps: [
+        'Check your Leave Calendar or the existing leave box above for those dates.',
+        'Pick non-overlapping dates, or cancel the existing pending request first.',
+      ],
+    }),
+  },
+  {
+    test: (m) => m.includes('same calendar month'),
+    build: () => ({
+      title: 'Leave Spans Across Two Months',
+      why: 'Leave requests must start and end within the same calendar month for monthly payroll calculation.',
+      steps: [
+        'Submit one request up to the last day of the first month.',
+        'Submit a second request starting from the 1st of the next month.',
+      ],
+    }),
+  },
+  {
+    test: (m) => m.includes('past leave dates') || m.includes('past dates'),
+    build: () => ({
+      title: 'Cannot Apply for Past Dates',
+      why: 'Employees can only apply for today or future dates.',
+      steps: [
+        'Select today’s date or a future date.',
+        'If you missed applying for a past leave, ask HR to submit it on your behalf.',
+      ],
+    }),
+  },
+  {
+    test: (m) => m.includes('same date') || m.includes('single date'),
+    build: () => ({
+      title: 'Single Date Required for Half-Day / Hourly Leave',
+      why: 'Half-day and hourly leaves can only be applied for one date at a time.',
+      steps: [
+        'Set Start Date and End Date to the same date, or switch Leave Duration to Full Day.',
+      ],
+    }),
+  },
+  {
+    test: (m) => m.includes('end date must be on or after') || m.includes('invalid leave date range'),
+    build: () => ({
+      title: 'Invalid Date Range',
+      why: 'End Date cannot be earlier than Start Date.',
+      steps: [
+        'Set End Date to the same day as Start Date or a later date.',
+      ],
+    }),
+  },
+  {
+    test: (m) => m.includes('reason is required'),
+    build: () => ({
+      title: 'Leave Reason Required',
+      why: 'HR and management require a brief reason before reviewing any leave request.',
+      steps: [
+        'Enter a short reason in the Reason / Message box and click Submit Leave.',
+      ],
+    }),
+  },
+];
+
+/**
+ * Converts a raw validation or RPC leave error into a plain-language,
+ * step-by-step explanation aligned with HR_RULES_AND_POLICY.md.
+ */
+export function formatLeaveError(rawError: string): FriendlyLeaveError {
+  const raw = rawError.trim();
+  const normalized = raw.toLowerCase();
+  const matched = LEAVE_ERROR_RULES.find((rule) => rule.test(normalized));
+  if (matched) {
+    return { ...matched.build(raw), raw };
+  }
+  return {
+    title: 'Unable to Submit Leave Request',
+    why: raw || 'An unexpected error occurred while submitting your leave request.',
+    steps: [
+      'Review your selected dates, leave duration, and reason, then try again.',
+      'If the issue continues, share this message with HR.',
+    ],
+    raw,
+  };
+}

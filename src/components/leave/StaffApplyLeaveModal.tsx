@@ -9,6 +9,7 @@ import { applyLeave } from '../../lib/api';
 import {
   countHourlyLeavesInMonth,
   determineAutoLeaveType,
+  formatLeaveError,
   LeaveCutoffConfig,
   MAX_HOURLY_LEAVE_HOURS,
   MAX_HOURLY_LEAVES_PER_MONTH,
@@ -145,10 +146,25 @@ export const StaffApplyLeaveModal: React.FC<StaffApplyLeaveModalProps> = ({
           )}
 
           {errors.length > 0 && (
-            <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-300 space-y-1">
-              {errors.map((err, idx) => (
-                <div key={idx}>{err}</div>
-              ))}
+            <div className="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-rose-800 dark:text-rose-200 space-y-2.5">
+              {errors.map((err, idx) => {
+                const friendly = formatLeaveError(err);
+                return (
+                  <div key={idx} className="space-y-1">
+                    <div className="font-semibold text-rose-900 dark:text-rose-100">
+                      {friendly.title}
+                    </div>
+                    <p className="text-[11px] text-rose-700 dark:text-rose-300">
+                      <span className="font-semibold">Why:</span> {friendly.why}
+                    </p>
+                    <ol className="list-decimal list-inside text-[11px] text-rose-700 dark:text-rose-300 space-y-0.5 pl-0.5">
+                      {friendly.steps.map((step, sIdx) => (
+                        <li key={sIdx}>{step}</li>
+                      ))}
+                    </ol>
+                  </div>
+                );
+              })}
             </div>
           )}
 

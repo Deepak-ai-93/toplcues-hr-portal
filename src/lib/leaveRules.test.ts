@@ -4,6 +4,7 @@ import { LeaveRequest, PayrollRuleConfig } from '../types';
 import {
   countInclusiveDays,
   determineAutoLeaveType,
+  formatLeaveError,
   isNextDayAfterCutoff,
   monthOf,
   NEXT_DAY_CUTOFF_BANNER,
@@ -371,4 +372,26 @@ test('HOURLY leave validates 0.5-4 hours and does not consume CL/EL days', () =>
       fourHourlyUsed
     ).some((err) => err.includes('maximum 4 hourly leaves'))
   );
+});
+
+test('formatLeaveError translates technical errors into plain-language why & steps', () => {
+  const clErr = formatLeaveError(
+    'CL limit exceeded: 0.5 CL + 1 EL (within CL allowance) exceeds 1 days for 2026-12.'
+  );
+  assert.equal(clErr.title, 'Monthly Paid Leave (CL/EL) Limit Reached');
+  assert.ok(clErr.why.includes('1 paid leave day'));
+  assert.ok(clErr.steps.length >= 2);
+
+  const hourlyErr = formatLeaveError('Monthly hourly leave limit (4 per month) exceeded for 2026-12.');
+  assert.equal(hourlyErr.title, 'Monthly Hourly Leave Limit Reached (Max 4/Month)');
+  assert.ok(hourlyErr.steps.length >= 2);
+
+  const overlapErr = formatLeaveError(
+    'Leave dates overlap with an existing pending or approved leave request.'
+  );
+  assert.equal(overlapErr.title, 'Leave Dates Overlap an Existing Request');
+
+  const fallbackErr = formatLeaveError('Some unexpected network error');
+  assert.equal(fallbackErr.title, 'Unable to Submit Leave Request');
+  assert.equal(fallbackErr.why, 'Some unexpected network error');
 });
