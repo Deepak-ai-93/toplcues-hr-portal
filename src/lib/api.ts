@@ -15,6 +15,7 @@ import type {
   ExpenseClaim,
   ExpenseClaimType,
   LeaveCalendarEntry,
+  LeaveCancellation,
   LeaveDuration,
   LeaveHandover,
   LeaveHandoverInput,
@@ -988,18 +989,78 @@ export async function updateLeaveRecord(input: {
   startDate: string;
   endDate: string;
   reason: string;
-  status?: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+  status?: 'PENDING' | 'HR_APPROVED' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+  leaveDuration?: LeaveDuration;
+  leaveHours?: number;
+  note?: string;
 }): Promise<LeaveRequest> {
-  const { data, error } = await supabase.rpc('update_leave_record', {
+  const row = await callRpc<LeaveRequest>('update_leave_record', {
     p_request_id: input.requestId,
     p_leave_type: input.leaveType,
     p_start_date: input.startDate,
     p_end_date: input.endDate,
     p_reason: input.reason,
     p_status: input.status ?? null,
+    p_leave_duration: input.leaveDuration ?? null,
+    p_leave_hours: input.leaveDuration === 'HOURLY' ? (input.leaveHours ?? null) : null,
+    p_note: input.note?.trim() || null,
   });
-  if (error) throw new Error(error.message);
-  return camelize<LeaveRequest>(data);
+  void dispatchNotificationEmails('LEAVE', row.id);
+  return { ...row, days: num(row.days, 0) };
+}
+
+function normalizeCancellation(row: LeaveCancellation): LeaveCancellation {
+  return {
+    ...row,
+    cancelDays: num(row.cancelDays, 0),
+    cancelHours: row.cancelHours != null ? num(row.cancelHours, 0) : undefined,
+  };
+}
+
+export async function listLeaveCancellations(staffId?: string): Promise<LeaveCancellation[]> {
+  const rows = staffId
+    ? await fetchWhere<LeaveCancellation>('leave_cancellations', 'staff_id', staffId)
+    : await fetchAll<LeaveCancellation>('leave_cancellations', { column: 'created_at', ascending: false });
+  return rows
+    .map(normalizeCancellation)
+    .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+}
+
+export async function applyLeaveCancellation(input: {
+  leaveRequestId: string;
+  cancelStartDate: string;
+  cancelEndDate: string;
+  reason: string;
+}): Promise<LeaveCancellation> {
+  const row = await callRpc<LeaveCancellation>('apply_leave_cancellation', {
+    p_leave_request_id: input.leaveRequestId,
+    p_cancel_start_date: input.cancelStartDate,
+    p_cancel_end_date: input.cancelEndDate,
+    p_reason: input.reason,
+  });
+  void dispatchNotificationEmails('LEAVE', row.leaveRequestId);
+  return normalizeCancellation(row);
+}
+
+export async function reviewLeaveCancellation(
+  id: string,
+  decision: 'APPROVE' | 'REJECT',
+  note?: string
+): Promise<LeaveCancellation> {
+  const row = await callRpc<LeaveCancellation>('review_leave_cancellation', {
+    p_cancellation_id: id,
+    p_decision: decision,
+    p_note: note ?? null,
+  });
+  void dispatchNotificationEmails('LEAVE', row.leaveRequestId);
+  return normalizeCancellation(row);
+}
+
+export async function withdrawLeaveCancellation(id: string): Promise<LeaveCancellation> {
+  const row = await callRpc<LeaveCancellation>('withdraw_leave_cancellation', {
+    p_cancellation_id: id,
+  });
+  return normalizeCancellation(row);
 }
 
 export async function listPayrollRateHistory(): Promise<PayrollRateHistoryEntry[]> {

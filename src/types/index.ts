@@ -162,6 +162,32 @@ export type LeaveType = 'CL' | 'EL' | 'LWP';
 export type LeaveDuration = 'FULL_DAY' | 'FIRST_HALF' | 'SECOND_HALF' | 'HOURLY';
 export type LeaveStatus = 'PENDING' | 'HR_APPROVED' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
 export type LeaveHandoverStatus = 'ASSIGNED' | 'ACKNOWLEDGED' | 'COMPLETED' | 'CANCELLED';
+export type LeaveCancellationStatus = 'PENDING' | 'HR_APPROVED' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN';
+
+export interface LeaveCancellation {
+  id: string;
+  leaveRequestId: string;
+  staffId: string;
+  leaveType: LeaveType;
+  leaveDuration?: LeaveDuration;
+  leaveHours?: number;
+  cancelStartDate: string;
+  cancelEndDate: string;
+  cancelDays: number;
+  cancelHours?: number;
+  reason: string;
+  status: LeaveCancellationStatus;
+  requestedByUid?: string;
+  requestedByEmail: string;
+  hrReviewedBy?: string;
+  hrReviewedAt?: string;
+  hrReviewNote?: string;
+  ceoReviewedBy?: string;
+  ceoReviewedAt?: string;
+  ceoReviewNote?: string;
+  createdAt: string;
+  updatedAt: string;
+}
 
 export interface ActiveColleague {
   id: string;
@@ -507,6 +533,12 @@ export type NotificationType =
   | 'LEAVE_HANDOVER_FOLLOWUP'
   | 'LEAVE_HANDOVER_CANCELLED'
   | 'LEAVE_HANDOVER_CONFIRMED'
+  | 'LEAVE_EDITED'
+  | 'LEAVE_CANCELLATION_REQUESTED'
+  | 'LEAVE_CANCELLATION_HR_APPROVED'
+  | 'LEAVE_CANCELLATION_APPROVED'
+  | 'LEAVE_CANCELLATION_REJECTED'
+  | 'LEAVE_CANCELLATION_WITHDRAWN'
   | 'RESIGNATION_SUBMITTED'
   | 'RESIGNATION_HR_APPROVED'
   | 'RESIGNATION_CEO_APPROVED'

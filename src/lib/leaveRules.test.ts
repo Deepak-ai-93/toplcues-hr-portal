@@ -374,6 +374,19 @@ test('HOURLY leave validates 0.5-4 hours and does not consume CL/EL days', () =>
   );
 });
 
+test('Dec 26-30 full-day range stores all 5 inclusive days (not a single day)', () => {
+  assert.equal(countInclusiveDays('2026-12-26', '2026-12-30'), 5);
+  assert.equal(monthOf('2026-12-26'), '2026-12');
+  assert.deepEqual(
+    validateLeaveDraft(
+      { leaveType: 'LWP', startDate: '2026-12-26', endDate: '2026-12-30', reason: 'Year-end travel' },
+      rules,
+      []
+    ),
+    []
+  );
+});
+
 test('formatLeaveError translates technical errors into plain-language why & steps', () => {
   const clErr = formatLeaveError(
     'CL limit exceeded: 0.5 CL + 1 EL (within CL allowance) exceeds 1 days for 2026-12.'

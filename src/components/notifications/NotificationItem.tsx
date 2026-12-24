@@ -17,20 +17,27 @@ function getNotificationIcon(type: Notification['type']) {
   switch (type) {
     case 'LEAVE_APPLIED':
     case 'LEAVE_CANCELLED':
+    case 'LEAVE_EDITED':
+    case 'LEAVE_CANCELLATION_REQUESTED':
       return <CalendarDays className="w-4 h-4 text-blue-600 dark:text-blue-400" />;
     case 'LEAVE_APPROVED':
     case 'LEAVE_HR_APPROVED':
     case 'LEAVE_CEO_APPROVED':
+    case 'LEAVE_CANCELLATION_HR_APPROVED':
+    case 'LEAVE_CANCELLATION_APPROVED':
     case 'RESIGNATION_HR_APPROVED':
     case 'RESIGNATION_CEO_APPROVED':
     case 'SALARY_REVISION_APPROVED':
     case 'BANK_CHANGE_APPROVED':
       return <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />;
     case 'LEAVE_REJECTED':
+    case 'LEAVE_CANCELLATION_REJECTED':
     case 'RESIGNATION_REJECTED':
     case 'SALARY_REVISION_REJECTED':
     case 'BANK_CHANGE_REJECTED':
       return <XCircle className="w-4 h-4 text-rose-600 dark:text-rose-400" />;
+    case 'LEAVE_CANCELLATION_WITHDRAWN':
+      return <Bell className="w-4 h-4 text-slate-600 dark:text-slate-400" />;
     case 'RESIGNATION_SUBMITTED':
     case 'BANK_CHANGE_SUBMITTED':
       return <UserMinus className="w-4 h-4 text-amber-600 dark:text-amber-400" />;

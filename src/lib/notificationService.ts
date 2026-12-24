@@ -76,6 +76,30 @@ export function subscribeToLeaveRequests(
 }
 
 /**
+ * Subscribe to real-time changes on public.leave_cancellations (optionally scoped to one staffId).
+ */
+export function subscribeToLeaveCancellations(
+  onChange: () => void,
+  staffId?: string
+): () => void {
+  const channelName = `leave_cancellations:${staffId || 'all'}:${++channelSeq}`;
+  const filterConfig = staffId
+    ? { event: '*' as const, schema: 'public', table: 'leave_cancellations', filter: `staff_id=eq.${staffId}` }
+    : { event: '*' as const, schema: 'public', table: 'leave_cancellations' };
+
+  const channel = supabase
+    .channel(channelName)
+    .on('postgres_changes', filterConfig, () => {
+      onChange();
+    })
+    .subscribe();
+
+  return () => {
+    void supabase.removeChannel(channel);
+  };
+}
+
+/**
  * Subscribe to real-time changes on public.profiles and public.staff
  * so HR/CEO dashboards reflect staff logins and status changes immediately.
  */

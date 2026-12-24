@@ -3,16 +3,19 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { CheckCircle, Clock, RefreshCw, Search, Send, XCircle } from 'lucide-react';
+import { CalendarX2, CheckCircle, Clock, Pencil, RefreshCw, Search, Send, XCircle } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
-import { LeaveRequest, PayrollRuleConfig, StaffProfile } from '../../types';
+import { LeaveCancellation, LeaveRequest, PayrollRuleConfig, StaffProfile } from '../../types';
 import {
   getPayrollRules,
+  listLeaveCancellations,
   listLeaveRequests,
   listStaff,
   resendPendingLeaveNotifications,
   reviewLeave,
+  reviewLeaveCancellation,
 } from '../../lib/api';
+import { EditLeaveModal } from '../../components/leave/EditLeaveModal';
 import { useAuth } from '../../lib/authContext';
 import { subscribeToLeaveRequests } from '../../lib/notificationService';
 import { DEFAULT_PAYROLL_RULES, formatKolkataDate } from '../../lib/payrollCalculator';
@@ -39,6 +42,13 @@ export const LeaveRequestsPage: React.FC = () => {
   const isHr = role === 'HR';
   const isCeo = role === 'SUPER_ADMIN';
   const [requests, setRequests] = useState<LeaveRequest[]>([]);
+  const [cancellations, setCancellations] = useState<LeaveCancellation[]>([]);
+  const [view, setView] = useState<'requests' | 'cancellations'>('requests');
+  const [editing, setEditing] = useState<LeaveRequest | null>(null);
+  const [reviewingCancel, setReviewingCancel] = useState<LeaveCancellation | null>(null);
+  const [cancelReviewNote, setCancelReviewNote] = useState<string>('');
+  const [cancelReviewError, setCancelReviewError] = useState<string | null>(null);
+  const [cancelReviewSaving, setCancelReviewSaving] = useState<boolean>(false);
   const [staffList, setStaffList] = useState<StaffProfile[]>([]);
   const [rules, setRules] = useState<PayrollRuleConfig>(DEFAULT_PAYROLL_RULES);
   const [loading, setLoading] = useState<boolean>(true);
@@ -65,12 +75,14 @@ export const LeaveRequestsPage: React.FC = () => {
   async function loadRequests() {
     setLoading(true);
     try {
-      const [loadedRequests, loadedStaff, loadedRules] = await Promise.all([
+      const [loadedRequests, loadedStaff, loadedRules, loadedCancellations] = await Promise.all([
         listLeaveRequests(),
         listStaff(),
         getPayrollRules(DEFAULT_PAYROLL_RULES.id),
+        listLeaveCancellations(),
       ]);
       setRequests(loadedRequests);
+      setCancellations(loadedCancellations);
       setStaffList(loadedStaff);
       if (loadedRules) setRules(loadedRules);
       setReviewing((prev) => (prev ? loadedRequests.find((r) => r.id === prev.id) ?? null : null));
@@ -154,6 +166,54 @@ export const LeaveRequestsPage: React.FC = () => {
     }
   }
 
+  const isSelfLeave = (staffId: string) => !!staffProfile && staffId === staffProfile.id;
+  const canEditRequest = (request: LeaveRequest) =>
+    !isSelfLeave(request.staffId) &&
+    ((isHr && (request.status === 'PENDING' || request.status === 'HR_APPROVED')) ||
+      (isCeo && request.status !== 'CANCELLED'));
+  const canReviewCancellation = (row: LeaveCancellation) =>
+    !isSelfLeave(row.staffId) &&
+    ((row.status === 'PENDING' && isHr) || (row.status === 'HR_APPROVED' && isCeo));
+  const openCancellations = cancellations.filter(
+    (row) => row.status === 'PENDING' || row.status === 'HR_APPROVED'
+  );
+  const pendingCancelCount = openCancellations.filter((row) => row.status === 'PENDING').length;
+  const hrApprovedCancelCount = openCancellations.filter((row) => row.status === 'HR_APPROVED').length;
+
+  function openCancelReview(row: LeaveCancellation) {
+    setReviewingCancel(row);
+    setCancelReviewNote('');
+    setCancelReviewError(null);
+  }
+
+  async function handleCancelDecision(decision: 'APPROVE' | 'REJECT') {
+    if (!reviewingCancel) return;
+    if (decision === 'REJECT' && !cancelReviewNote.trim()) {
+      setCancelReviewError('A rejection note is required.');
+      return;
+    }
+    setCancelReviewSaving(true);
+    setCancelReviewError(null);
+    try {
+      await reviewLeaveCancellation(reviewingCancel.id, decision, cancelReviewNote.trim() || undefined);
+      setReviewingCancel(null);
+      setBanner({
+        type: 'success',
+        text:
+          decision === 'REJECT'
+            ? 'Leave cancellation rejected. Staff notified.'
+            : isCeo
+            ? 'Leave cancellation final approved. Leave dates/balance/points adjusted and Staff notified.'
+            : 'Leave cancellation approved by HR and forwarded to CEO for final approval.',
+      });
+      await loadRequests();
+    } catch (err) {
+      setCancelReviewError(err instanceof Error ? err.message : 'Failed to review cancellation.');
+    } finally {
+      setCancelReviewSaving(false);
+    }
+  }
+
   async function handleResendAlerts() {
     setResending(true);
     setBanner(null);
@@ -232,6 +292,35 @@ export const LeaveRequestsPage: React.FC = () => {
         </div>
       )}
 
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          onClick={() => setView('requests')}
+          className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors ${
+            view === 'requests'
+              ? 'bg-indigo-600 text-white border-indigo-600'
+              : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50'
+          }`}
+        >
+          Leave Requests
+        </button>
+        <button
+          onClick={() => setView('cancellations')}
+          className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors ${
+            view === 'cancellations'
+              ? 'bg-indigo-600 text-white border-indigo-600'
+              : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50'
+          }`}
+        >
+          <CalendarX2 className="w-3.5 h-3.5" />
+          <span>Cancellations</span>
+          {openCancellations.length > 0 && (
+            <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] leading-none">
+              {openCancellations.length}
+            </span>
+          )}
+        </button>
+      </div>
+
       <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
         <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
           <div className="text-[11px] text-slate-500 flex items-center gap-1.5">
@@ -259,6 +348,8 @@ export const LeaveRequestsPage: React.FC = () => {
         </div>
       </div>
 
+      {view === 'requests' ? (
+        <>
       <div className="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200 dark:border-slate-800">
         <div className="relative flex-1 min-w-[200px] sm:min-w-[240px]">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -401,6 +492,16 @@ export const LeaveRequestsPage: React.FC = () => {
                                 </button>
                               </>
                             )}
+                          {canEditRequest(request) && (
+                            <button
+                              onClick={() => setEditing(request)}
+                              disabled={quickActionId === request.id}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-sky-700 bg-sky-50 hover:bg-sky-100 dark:bg-sky-950/40 dark:text-sky-300 border border-sky-200 dark:border-sky-900 rounded transition-colors disabled:opacity-50"
+                            >
+                              <Pencil className="w-3 h-3" />
+                              Edit
+                            </button>
+                          )}
                           {!(((request.status === 'PENDING' && isHr) || (request.status === 'HR_APPROVED' && isCeo)) &&
                             !(staffProfile && request.staffId === staffProfile.id)) && (
                             <button
@@ -420,6 +521,282 @@ export const LeaveRequestsPage: React.FC = () => {
           </table>
         </div>
       </div>
+        </>
+      ) : (
+        <>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
+              <div className="text-[11px] text-slate-500 flex items-center gap-1.5">
+                <Clock className="w-3.5 h-3.5 text-amber-500" /> Pending HR
+              </div>
+              <div className="mt-1 text-2xl font-bold tabular-nums">{pendingCancelCount}</div>
+            </div>
+            <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
+              <div className="text-[11px] text-slate-500 flex items-center gap-1.5">
+                <Clock className="w-3.5 h-3.5 text-sky-500" /> HR Approved (Pending CEO)
+              </div>
+              <div className="mt-1 text-2xl font-bold tabular-nums">{hrApprovedCancelCount}</div>
+            </div>
+            <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
+              <div className="text-[11px] text-slate-500 flex items-center gap-1.5">
+                <CalendarX2 className="w-3.5 h-3.5 text-rose-500" /> Total Cancellations
+              </div>
+              <div className="mt-1 text-2xl font-bold tabular-nums">{cancellations.length}</div>
+            </div>
+          </div>
+
+          <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-xs">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs whitespace-nowrap">
+                <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-slate-500 uppercase tracking-wider text-[11px]">
+                  <tr>
+                    <th className="py-3 px-4 font-semibold">Staff</th>
+                    <th className="py-3 px-4 font-semibold">Leave</th>
+                    <th className="py-3 px-4 font-semibold">Cancel Dates</th>
+                    <th className="py-3 px-4 font-semibold text-right">Cancelling</th>
+                    <th className="py-3 px-4 font-semibold">Reason</th>
+                    <th className="py-3 px-4 font-semibold">Status</th>
+                    <th className="py-3 px-4 font-semibold text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {loading ? (
+                    <tr>
+                      <td colSpan={7} className="py-8 text-center text-slate-400">
+                        Loading cancellation requests...
+                      </td>
+                    </tr>
+                  ) : cancellations.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="py-8 text-center text-slate-400">
+                        No leave cancellation requests yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    cancellations.map((row) => {
+                      const staff = staffById.get(row.staffId);
+                      const source = requests.find((r) => r.id === row.leaveRequestId);
+                      return (
+                        <tr key={row.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
+                          <td className="py-3 px-4">
+                            <div className="font-semibold text-slate-900 dark:text-slate-100">
+                              {staff?.fullName || row.staffId}
+                            </div>
+                            <div className="text-[11px] font-mono text-slate-400">
+                              {staff?.employeeCode || '—'}
+                            </div>
+                          </td>
+                          <td className="py-3 px-4 text-[11px] text-slate-600 dark:text-slate-400">
+                            <span className="font-mono font-semibold">
+                              {row.leaveDuration === 'HOURLY' ? 'HOURLY' : row.leaveType}
+                            </span>
+                            {source && (
+                              <div>
+                                {formatKolkataDate(source.startDate)} → {formatKolkataDate(source.endDate)}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-3 px-4 text-[11px] text-slate-600 dark:text-slate-400">
+                            {formatKolkataDate(row.cancelStartDate)} → {formatKolkataDate(row.cancelEndDate)}
+                          </td>
+                          <td className="py-3 px-4 text-right tabular-nums">
+                            {row.leaveDuration === 'HOURLY'
+                              ? `${row.cancelHours ?? row.leaveHours ?? 0} hr`
+                              : `${row.cancelDays} day(s)`}
+                          </td>
+                          <td className="py-3 px-4 text-[11px] text-slate-600 dark:text-slate-400 max-w-[220px] truncate" title={row.reason}>
+                            {row.reason}
+                          </td>
+                          <td className="py-3 px-4">
+                            <span className={`inline-block px-2 py-0.5 rounded text-[11px] font-medium ${statusStyles[row.status] || statusStyles.PENDING}`}>
+                              {statusLabels[row.status] || row.status}
+                            </span>
+                            {(row.hrReviewedBy || row.ceoReviewedBy) && (
+                              <div className="text-[10px] text-slate-400 mt-0.5">
+                                {row.hrReviewedBy ? `HR: ${row.hrReviewedBy}` : ''}
+                                {row.ceoReviewedBy ? ` · CEO: ${row.ceoReviewedBy}` : ''}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              <button
+                                onClick={() => openCancelReview(row)}
+                                className="px-2.5 py-1 text-xs font-medium text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 rounded transition-colors"
+                              >
+                                {canReviewCancellation(row) ? 'Review' : 'View'}
+                              </button>
+                              {canReviewCancellation(row) && (
+                                <button
+                                  onClick={async () => {
+                                    setQuickActionId(row.id);
+                                    setBanner(null);
+                                    try {
+                                      await reviewLeaveCancellation(row.id, 'APPROVE');
+                                      setBanner({
+                                        type: 'success',
+                                        text: isCeo
+                                          ? 'Cancellation final approved. Leave dates/balance/points adjusted and Staff notified.'
+                                          : 'Cancellation approved by HR and forwarded to CEO for final approval.',
+                                      });
+                                      await loadRequests();
+                                    } catch (err) {
+                                      setBanner({
+                                        type: 'error',
+                                        text: err instanceof Error ? err.message : 'Failed to approve cancellation.',
+                                      });
+                                    } finally {
+                                      setQuickActionId(null);
+                                    }
+                                  }}
+                                  disabled={quickActionId === row.id}
+                                  className="px-2.5 py-1 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded transition-colors disabled:opacity-50"
+                                >
+                                  {quickActionId === row.id
+                                    ? 'Saving...'
+                                    : isCeo
+                                    ? 'Final Approve'
+                                    : 'Approve'}
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </>
+      )}
+
+      {editing && (
+        <EditLeaveModal
+          request={editing}
+          staffName={staffById.get(editing.staffId)?.fullName || editing.staffId}
+          actorRole={isCeo ? 'SUPER_ADMIN' : 'HR'}
+          onClose={() => setEditing(null)}
+          onSaved={(message) => {
+            setEditing(null);
+            setBanner({ type: 'success', text: message });
+            void loadRequests();
+          }}
+        />
+      )}
+
+      {reviewingCancel && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 w-full max-w-lg rounded-xl border border-slate-200 dark:border-slate-800 shadow-xl p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                {canReviewCancellation(reviewingCancel)
+                  ? isCeo
+                    ? 'Final CEO Cancellation Approval'
+                    : 'HR Cancellation Review (Step 1)'
+                  : 'Leave Cancellation Request'}
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {staffById.get(reviewingCancel.staffId)?.fullName || reviewingCancel.staffId} ·{' '}
+                {reviewingCancel.leaveDuration === 'HOURLY' ? 'HOURLY' : reviewingCancel.leaveType} ·{' '}
+                {formatKolkataDate(reviewingCancel.cancelStartDate)} →{' '}
+                {formatKolkataDate(reviewingCancel.cancelEndDate)}
+              </p>
+            </div>
+
+            <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 text-xs space-y-1">
+              <div className="flex justify-between">
+                <span className="text-slate-500">Cancelling</span>
+                <span className="font-semibold tabular-nums">
+                  {reviewingCancel.leaveDuration === 'HOURLY'
+                    ? `${reviewingCancel.cancelHours ?? reviewingCancel.leaveHours ?? 0} hr`
+                    : `${reviewingCancel.cancelDays} day(s)`}
+                </span>
+              </div>
+              <div className="flex justify-between gap-4">
+                <span className="text-slate-500">Reason</span>
+                <span className="text-right">{reviewingCancel.reason}</span>
+              </div>
+              {reviewingCancel.hrReviewedBy && (
+                <div className="pt-2 mt-1 border-t border-slate-200 dark:border-slate-700 text-[11px] text-sky-700 dark:text-sky-300">
+                  HR approved by {reviewingCancel.hrReviewedBy}
+                  {reviewingCancel.hrReviewNote ? ` — "${reviewingCancel.hrReviewNote}"` : ''}
+                </div>
+              )}
+            </div>
+
+            {cancelReviewError && (
+              <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-xs text-red-700 dark:text-red-300">
+                {cancelReviewError}
+              </div>
+            )}
+
+            {isSelfLeave(reviewingCancel.staffId) ? (
+              <div className="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 text-xs text-amber-800 dark:text-amber-300">
+                You cannot review your own leave cancellation. Another HR member or the Super Admin must decide it.
+              </div>
+            ) : (
+              <div className="space-y-2 text-xs">
+                {!canReviewCancellation(reviewingCancel) &&
+                  (reviewingCancel.status === 'PENDING' || reviewingCancel.status === 'HR_APPROVED') && (
+                    <div className="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 text-[11px] text-amber-800 dark:text-amber-300">
+                      {reviewingCancel.status === 'PENDING'
+                        ? 'Waiting for HR approval (Step 1) before CEO final approval.'
+                        : 'Approved by HR. Waiting for CEO final approval (Step 2).'}
+                    </div>
+                  )}
+                <label className="block font-medium text-slate-700 dark:text-slate-300">
+                  Review Note {canReviewCancellation(reviewingCancel) ? '' : '(read-only)'}
+                </label>
+                <textarea
+                  rows={2}
+                  value={cancelReviewNote}
+                  disabled={!canReviewCancellation(reviewingCancel)}
+                  onChange={(e) => setCancelReviewNote(e.target.value)}
+                  placeholder="Reason required when not approving"
+                  className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 disabled:opacity-75"
+                />
+              </div>
+            )}
+
+            <div className="flex flex-wrap justify-end gap-2 pt-2">
+              <button
+                onClick={() => setReviewingCancel(null)}
+                className="px-3.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg"
+              >
+                Close
+              </button>
+              {canReviewCancellation(reviewingCancel) && (
+                <>
+                  <button
+                    onClick={() => handleCancelDecision('REJECT')}
+                    disabled={cancelReviewSaving}
+                    className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-red-600 bg-red-50 border border-red-200 rounded-lg hover:bg-red-100 disabled:opacity-50"
+                  >
+                    <XCircle className="w-3.5 h-3.5" />
+                    <span>Not Approve</span>
+                  </button>
+                  <button
+                    onClick={() => handleCancelDecision('APPROVE')}
+                    disabled={cancelReviewSaving}
+                    className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 disabled:opacity-50"
+                  >
+                    <CheckCircle className="w-3.5 h-3.5" />
+                    <span>
+                      {cancelReviewSaving
+                        ? 'Saving...'
+                        : isCeo
+                        ? 'Final Approve (CEO)'
+                        : 'Approve (HR Step 1)'}
+                    </span>
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {reviewing && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
