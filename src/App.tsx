@@ -134,11 +134,19 @@ const AppContent: React.FC = () => {
     setIsWorkTimeMode(false);
   };
 
+  useEffect(() => {
+    const onPopState = () => {
+      setIsWorkTimeMode(window.location.pathname.startsWith('/worktime'));
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
   if (!currentUser || !role) {
     if (isWorkTimeMode) {
       return <WorkTimeSignInPage onBack={closeWorkTime} />;
     }
-    return <LandingPage />;
+    return <LandingPage onOpenWorkTime={openWorkTime} />;
   }
 
   // Dedicated locked device experience for WORKTIME role OR /worktime route

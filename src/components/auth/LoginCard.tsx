@@ -2,6 +2,7 @@ import {
   AlertCircle,
   Building2,
   Lock,
+  ScanFace,
   ShieldCheck,
   UserCheck,
   X,
@@ -16,10 +17,15 @@ import {
 
 interface LoginCardProps {
   onClose?: () => void;
+  onOpenWorkTime?: () => void;
   showBrand?: boolean;
 }
 
-export const LoginCard: React.FC<LoginCardProps> = ({ onClose, showBrand = false }) => {
+export const LoginCard: React.FC<LoginCardProps> = ({
+  onClose,
+  onOpenWorkTime,
+  showBrand = false,
+}) => {
   const {
     signIn,
     signInDemo,
@@ -103,6 +109,20 @@ export const LoginCard: React.FC<LoginCardProps> = ({ onClose, showBrand = false
           </svg>
           <span>{isLoading ? 'Verifying…' : 'Continue with Google'}</span>
         </button>
+
+        {onOpenWorkTime && (
+          <div className="border-t border-slate-100 pt-3">
+            <button
+              type="button"
+              onClick={onOpenWorkTime}
+              disabled={isLoading}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50/70 px-4 py-2.5 text-xs font-semibold text-indigo-700 transition-colors hover:bg-indigo-100 disabled:opacity-50"
+            >
+              <ScanFace className="h-4 w-4" />
+              <span>Topclues WorkTime Device Login</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {IS_DEMO_LOGIN_ENABLED && (

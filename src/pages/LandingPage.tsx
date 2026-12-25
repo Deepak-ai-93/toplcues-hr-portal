@@ -10,6 +10,7 @@ import {
   Lock,
   Menu,
   Play,
+  ScanFace,
   ScrollText,
   ShieldCheck,
   Sparkles,
@@ -109,7 +110,11 @@ const SECURITY_POINTS = [
   'Every sensitive action written to an immutable audit log',
 ];
 
-export const LandingPage: React.FC = () => {
+interface LandingPageProps {
+  onOpenWorkTime?: () => void;
+}
+
+export const LandingPage: React.FC<LandingPageProps> = ({ onOpenWorkTime }) => {
   const rootRef = useRef<HTMLDivElement>(null);
   const { unauthorizedMessage } = useAuth();
   const [loginOpen, setLoginOpen] = useState(false);
@@ -898,7 +903,7 @@ export const LandingPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex items-center gap-5 text-xs font-medium text-slate-500">
+          <div className="flex flex-wrap items-center justify-center gap-5 text-xs font-medium text-slate-500">
             {NAV_LINKS.map((link) => (
               <button
                 key={link.id}
@@ -908,6 +913,16 @@ export const LandingPage: React.FC = () => {
                 {link.label}
               </button>
             ))}
+            {onOpenWorkTime && (
+              <button
+                type="button"
+                onClick={onOpenWorkTime}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 transition-colors hover:bg-indigo-100"
+              >
+                <ScanFace className="h-3.5 w-3.5" />
+                WorkTime Login
+              </button>
+            )}
           </div>
 
           <div className="text-[11px] text-slate-400">
@@ -925,7 +940,18 @@ export const LandingPage: React.FC = () => {
             onClick={() => setLoginOpen(false)}
           />
           <div className="modal-pop relative my-auto w-full max-w-md">
-            <LoginCard onClose={() => setLoginOpen(false)} showBrand />
+            <LoginCard
+              onClose={() => setLoginOpen(false)}
+              onOpenWorkTime={
+                onOpenWorkTime
+                  ? () => {
+                      setLoginOpen(false);
+                      onOpenWorkTime();
+                    }
+                  : undefined
+              }
+              showBrand
+            />
           </div>
         </div>
       )}
