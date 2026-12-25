@@ -6,6 +6,9 @@
 import { STAFF_DEPARTMENTS } from '../types';
 import type {
   ActiveColleague,
+  AttendanceDailyRecord,
+  AttendancePunch,
+  AttendancePunchType,
   AuditLogEntry,
   BankAccountType,
   BankChangeRequest,
@@ -21,6 +24,7 @@ import type {
   LeaveHandoverInput,
   LeaveRequest,
   LeaveType,
+  MonthlyAttendanceSummaryRow,
   Notification,
   NotificationEntityType,
   NotificationType,
@@ -36,13 +40,15 @@ import type {
   SalaryRevision,
   StaffCvData,
   StaffDocument,
+  StaffFaceProfile,
   StaffPoint,
   StaffProfile,
   StaffTermsAcceptance,
   TermsVersion,
   UnavailableStaffEntry,
   UserProfile,
-  UserRoleEntry
+  UserRoleEntry,
+  WorkTimeRosterResponse
 } from '../types';
 import { amountToIndianWords, calculatePayroll, DEFAULT_PAYROLL_RULES } from './payrollCalculator';
 import { summarizeStaffPoints } from './pointsCalculator';
@@ -1107,7 +1113,7 @@ export async function listUserRoles(): Promise<UserRoleEntry[]> {
 
 export async function upsertUserRole(entry: {
   email: string;
-  role: 'SUPER_ADMIN' | 'HR';
+  role: 'SUPER_ADMIN' | 'HR' | 'WORKTIME';
   grantedBy?: string;
 }): Promise<void> {
   await upsertRow(
@@ -1725,4 +1731,232 @@ export async function getMyLiveSalaryData(staffId: string, periodId: string): Pr
     salaryHistory,
     rules: loadedRules ?? DEFAULT_PAYROLL_RULES,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Topclues WorkTime — Face-Scan Attendance API
+// ---------------------------------------------------------------------------
+
+export async function getWorkTimeRoster(): Promise<WorkTimeRosterResponse> {
+  const { data, error } = await supabase.rpc('worktime_get_active_roster');
+  ensure(data, error, 'load WorkTime roster');
+  return data as WorkTimeRosterResponse;
+}
+
+export async function uploadAttendanceSelfie(
+  staffId: string,
+  blob: Blob,
+  kind: 'punch' | 'ref' = 'punch'
+): Promise<string> {
+  const dateFolder = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const filePath = `${dateFolder}/${staffId}/${kind}_${Date.now()}.jpg`;
+  const { error } = await supabase.storage
+    .from('attendance-selfies')
+    .upload(filePath, blob, { contentType: 'image/jpeg', upsert: false });
+  if (error) throw new Error(`Failed to upload selfie: ${error.message}`);
+  return filePath;
+}
+
+export async function getAttendanceSelfieSignedUrl(filePath: string): Promise<string | null> {
+  const { data, error } = await supabase.storage
+    .from('attendance-selfies')
+    .createSignedUrl(filePath, 300);
+  if (error) return null;
+  return data?.signedUrl || null;
+}
+
+export async function recordWorkTimePunch(input: {
+  staffId: string;
+  punchType: AttendancePunchType;
+  faceMatchScore?: number;
+  livenessScore?: number;
+  selfiePath?: string;
+  offlineQueuedAt?: string;
+  note?: string;
+}): Promise<{
+  punch: AttendancePunch;
+  daily: AttendanceDailyRecord;
+  staffName: string;
+  employeeCode: string;
+}> {
+  return callRpc('worktime_record_punch', {
+    p_staff_id: input.staffId,
+    p_punch_type: input.punchType,
+    p_face_match_score: input.faceMatchScore ?? null,
+    p_liveness_score: input.livenessScore ?? null,
+    p_selfie_path: input.selfiePath ?? null,
+    p_offline_queued_at: input.offlineQueuedAt ?? null,
+    p_note: input.note ?? null,
+  });
+}
+
+export async function verifyWorkTimePinAndPunch(input: {
+  staffId: string;
+  pin: string;
+  punchType: AttendancePunchType;
+  selfiePath?: string;
+  offlineQueuedAt?: string;
+  note?: string;
+}): Promise<{
+  punch: AttendancePunch;
+  daily: AttendanceDailyRecord;
+  staffName: string;
+  employeeCode: string;
+}> {
+  return callRpc('worktime_verify_pin_and_punch', {
+    p_staff_id: input.staffId,
+    p_pin: input.pin,
+    p_punch_type: input.punchType,
+    p_selfie_path: input.selfiePath ?? null,
+    p_offline_queued_at: input.offlineQueuedAt ?? null,
+    p_note: input.note ?? null,
+  });
+}
+
+export async function enrollStaffFaceProfile(input: {
+  staffId: string;
+  descriptors: number[][];
+  referencePhotoPath?: string;
+  pin?: string;
+  consentAccepted?: boolean;
+}): Promise<{ staffId: string; descriptorCount: number; hasPin: boolean }> {
+  return callRpc('enroll_staff_face_profile', {
+    p_staff_id: input.staffId,
+    p_descriptors: input.descriptors,
+    p_reference_photo_path: input.referencePhotoPath ?? null,
+    p_pin: input.pin ?? null,
+    p_consent_accepted: input.consentAccepted ?? true,
+  });
+}
+
+export async function deleteStaffFaceProfile(staffId: string): Promise<void> {
+  await callRpc<void>('delete_staff_face_profile', { p_staff_id: staffId });
+}
+
+export async function listStaffFaceProfiles(): Promise<StaffFaceProfile[]> {
+  const { data, error } = await supabase
+    .from('staff_face_profiles')
+    .select('staff_id, reference_photo_path, worktime_pin_hash, consent_accepted_at, enrolled_by, enrolled_at, updated_at');
+  ensure(data, error, 'load face profiles');
+  return (data ?? []).map((row) => ({
+    staffId: String(row.staff_id),
+    descriptors: [],
+    referencePhotoPath: row.reference_photo_path ? String(row.reference_photo_path) : undefined,
+    hasPin: Boolean(row.worktime_pin_hash),
+    consentAcceptedAt: row.consent_accepted_at ? String(row.consent_accepted_at) : undefined,
+    enrolledBy: row.enrolled_by ? String(row.enrolled_by) : undefined,
+    enrolledAt: String(row.enrolled_at),
+    updatedAt: String(row.updated_at),
+  }));
+}
+
+export async function listAttendanceDailyRecords(params: {
+  workDate?: string;
+  periodId?: string;
+  staffId?: string;
+}): Promise<AttendanceDailyRecord[]> {
+  let query = supabase.from('attendance_daily_records').select('*');
+  if (params.staffId) query = query.eq('staff_id', params.staffId);
+  if (params.workDate) {
+    query = query.eq('work_date', params.workDate);
+  } else if (params.periodId) {
+    const start = `${params.periodId}-01`;
+    const [y, m] = params.periodId.split('-').map(Number);
+    const lastDay = new Date(y, m, 0).getDate();
+    const end = `${params.periodId}-${String(lastDay).padStart(2, '0')}`;
+    query = query.gte('work_date', start).lte('work_date', end);
+  }
+  query = query.order('work_date', { ascending: false });
+  const { data, error } = await query;
+  ensure(data, error, 'load attendance daily records');
+  return (data ?? []).map((row) => {
+    const r = camelize<AttendanceDailyRecord>(row);
+    return {
+      ...r,
+      totalBreakMinutes: num(r.totalBreakMinutes, 0),
+      allowedBreakMinutes: num(r.allowedBreakMinutes, 45),
+      extraBreakMinutes: num(r.extraBreakMinutes, 0),
+      grossSpanMinutes: num(r.grossSpanMinutes, 0),
+      netWorkingMinutes: num(r.netWorkingMinutes, 0),
+      lateMinutes: num(r.lateMinutes, 0),
+      earlyLeaveMinutes: num(r.earlyLeaveMinutes, 0),
+      extraMinutes: num(r.extraMinutes, 0),
+      flaggedCount: num(r.flaggedCount, 0),
+    };
+  });
+}
+
+export async function listAttendancePunches(params: {
+  workDate?: string;
+  staffId?: string;
+  periodId?: string;
+}): Promise<AttendancePunch[]> {
+  let query = supabase.from('attendance_punches').select('*');
+  if (params.staffId) query = query.eq('staff_id', params.staffId);
+  if (params.workDate) {
+    query = query.eq('work_date', params.workDate);
+  } else if (params.periodId) {
+    const start = `${params.periodId}-01`;
+    const [y, m] = params.periodId.split('-').map(Number);
+    const lastDay = new Date(y, m, 0).getDate();
+    const end = `${params.periodId}-${String(lastDay).padStart(2, '0')}`;
+    query = query.gte('work_date', start).lte('work_date', end);
+  }
+  query = query.order('punched_at', { ascending: true });
+  const { data, error } = await query;
+  ensure(data, error, 'load attendance punches');
+  return (data ?? []).map((row) => camelize<AttendancePunch>(row));
+}
+
+export async function hrAdjustAttendancePunch(input: {
+  staffId: string;
+  workDate: string;
+  punchType: AttendancePunchType;
+  punchedAtIso: string;
+  reason: string;
+}): Promise<{ punch: AttendancePunch; daily: AttendanceDailyRecord }> {
+  return callRpc('hr_adjust_attendance_punch', {
+    p_staff_id: input.staffId,
+    p_work_date: input.workDate,
+    p_punch_type: input.punchType,
+    p_punched_at: input.punchedAtIso,
+    p_reason: input.reason,
+  });
+}
+
+export async function getMonthlyAttendanceSummary(
+  periodId: string
+): Promise<MonthlyAttendanceSummaryRow[]> {
+  const { data, error } = await supabase.rpc('get_monthly_attendance_summary', {
+    p_period_id: periodId,
+  });
+  ensure(data, error, 'load monthly attendance summary');
+  return ((data ?? []) as Array<Record<string, unknown>>).map((row) => {
+    const c = camelize<MonthlyAttendanceSummaryRow>(row);
+    return {
+      ...c,
+      presentDays: num(c.presentDays, 0),
+      lateCount: num(c.lateCount, 0),
+      extraBreakHours: num(c.extraBreakHours, 0),
+      earlyLeaveHours: num(c.earlyLeaveHours, 0),
+      extraHours: num(c.extraHours, 0),
+      totalWorkingHours: num(c.totalWorkingHours, 0),
+      flaggedCount: num(c.flaggedCount, 0),
+      missingPunchOutCount: num(c.missingPunchOutCount, 0),
+    };
+  });
+}
+
+export async function syncAttendanceToDraftPayroll(
+  periodId: string,
+  includeExtraHours: boolean = false
+): Promise<{ periodId: string; updatedRecords: number }> {
+  return callRpc('sync_attendance_to_draft_payroll', {
+    p_period_id: periodId,
+    p_include_extra_hours: includeExtraHours,
+  });
+}
+
+export async function grantWorkTimeDeviceRole(email: string): Promise<void> {
+  await callRpc<void>('grant_worktime_device_role', { p_email: email });
 }

@@ -12,6 +12,7 @@ import { getLatestPublishedTerms, getMyTermsAcceptance } from './lib/api';
 import { AuthProvider, useAuth } from './lib/authContext';
 import { INITIAL_TERMS_V1 } from './lib/seedData';
 import type { TermsVersion } from './types';
+import { AttendancePage } from './pages/admin/AttendancePage';
 import { AuditLogsPage } from './pages/admin/AuditLogsPage';
 import { CompanySettingsPage } from './pages/admin/CompanySettingsPage';
 import { DashboardPage } from './pages/admin/DashboardPage';
@@ -32,6 +33,7 @@ import { StaffListPage } from './pages/admin/StaffListPage';
 import { StaffLoginStatusPage } from './pages/admin/StaffLoginStatusPage';
 import { TermsPage } from './pages/admin/TermsPage';
 import { LandingPage } from './pages/LandingPage';
+import { StaffAttendancePage } from './pages/staff/StaffAttendancePage';
 import { StaffNotificationsPage } from './pages/staff/NotificationsPage';
 import { StaffBankDetailsPage } from './pages/staff/StaffBankDetailsPage';
 import { StaffDashboardPage } from './pages/staff/StaffDashboardPage';
@@ -45,9 +47,14 @@ import { StaffProfilePage } from './pages/staff/StaffProfilePage';
 import { StaffResignationPage } from './pages/staff/StaffResignationPage';
 import { StaffSalaryHistoryPage } from './pages/staff/StaffSalaryHistoryPage';
 import { StaffTermsPage } from './pages/staff/StaffTermsPage';
+import { WorkTimePunchPage } from './pages/worktime/WorkTimePunchPage';
+import { WorkTimeSignInPage } from './pages/worktime/WorkTimeSignInPage';
 
 const AppContent: React.FC = () => {
   const { currentUser, role, staffProfile, isLoading } = useAuth();
+  const [isWorkTimeMode, setIsWorkTimeMode] = useState<boolean>(() =>
+    window.location.pathname.startsWith('/worktime')
+  );
   const [currentTab, setCurrentTab] = useState<ActiveTab>('dashboard');
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [activePeriodLabel] = useState<string>(() =>
@@ -118,8 +125,29 @@ const AppContent: React.FC = () => {
     );
   }
 
+  const openWorkTime = () => {
+    window.history.pushState({}, '', '/worktime');
+    setIsWorkTimeMode(true);
+  };
+  const closeWorkTime = () => {
+    window.history.pushState({}, '', '/');
+    setIsWorkTimeMode(false);
+  };
+
   if (!currentUser || !role) {
+    if (isWorkTimeMode) {
+      return <WorkTimeSignInPage onBack={closeWorkTime} />;
+    }
     return <LandingPage />;
+  }
+
+  // Dedicated locked device experience for WORKTIME role OR /worktime route
+  if (role === 'WORKTIME' || (isWorkTimeMode && (role === 'SUPER_ADMIN' || role === 'HR'))) {
+    return (
+      <WorkTimePunchPage
+        onExitToPortal={role === 'WORKTIME' ? undefined : closeWorkTime}
+      />
+    );
   }
 
   if (role === 'STAFF' && termsCheckLoading) {
@@ -172,6 +200,8 @@ const AppContent: React.FC = () => {
         return <StaffLoginStatusPage />;
       case 'payroll':
         return <PayrollEntryPage />;
+      case 'attendance':
+        return <AttendancePage onOpenWorkTime={openWorkTime} />;
       case 'leave-requests':
         return <LeaveRequestsPage />;
       case 'leave-calendar':
@@ -206,6 +236,8 @@ const AppContent: React.FC = () => {
       // Staff Portal
       case 'staff-dashboard':
         return <StaffDashboardPage onOpenLiveSalary={() => setCurrentTab('staff-live-salary')} />;
+      case 'staff-attendance':
+        return <StaffAttendancePage />;
       case 'staff-live-salary':
         return <StaffLiveSalaryPage />;
       case 'staff-leave':

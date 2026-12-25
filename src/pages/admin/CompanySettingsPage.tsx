@@ -36,6 +36,7 @@ import {
 } from '../../lib/api';
 import { DepartmentManagementPanel } from '../../components/admin/DepartmentManagementPanel';
 import { RoleManagementPanel } from '../../components/admin/RoleManagementPanel';
+import { WorkTimeSettingsPanel } from '../../components/attendance/WorkTimeSettingsPanel';
 import { logAuditEvent } from '../../lib/auditLogger';
 import { DEFAULT_PAYROLL_RULES, formatKolkataDateTime } from '../../lib/payrollCalculator';
 import { DEFAULT_COMPANY_SETTINGS } from '../../lib/seedData';
@@ -959,6 +960,13 @@ export const CompanySettingsPage: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Topclues WorkTime Face-Scan Attendance Settings */}
+      <WorkTimeSettingsPanel
+        settings={settings}
+        onChange={setSettings}
+        isSuperAdmin={isSuperAdmin}
+      />
 
       {/* Department Management */}
       <DepartmentManagementPanel

@@ -81,6 +81,10 @@ export const PayrollEntryPage: React.FC = () => {
         extraPending: number;
         outdoorApproved: number;
         outdoorPending: number;
+        holidayDayApproved: number;
+        holidayDayPending: number;
+        holidayHoursApproved: number;
+        holidayHoursPending: number;
       }
     >
   >({});
@@ -192,6 +196,10 @@ export const PayrollEntryPage: React.FC = () => {
           extraPending: number;
           outdoorApproved: number;
           outdoorPending: number;
+          holidayDayApproved: number;
+          holidayDayPending: number;
+          holidayHoursApproved: number;
+          holidayHoursPending: number;
         }
       > = {};
       for (const claim of allExpenseClaims) {
@@ -204,6 +212,10 @@ export const PayrollEntryPage: React.FC = () => {
             extraPending: 0,
             outdoorApproved: 0,
             outdoorPending: 0,
+            holidayDayApproved: 0,
+            holidayDayPending: 0,
+            holidayHoursApproved: 0,
+            holidayHoursPending: 0,
           });
         const amt = Number(claim.amount) || 0;
         if (claim.claimType === 'EXTRA_HOURS') {
@@ -212,6 +224,12 @@ export const PayrollEntryPage: React.FC = () => {
         } else if (claim.claimType === 'OUTDOOR_DAY' || claim.claimType === 'OUTDOOR_NIGHT_STAY') {
           if (claim.status === 'APPROVED') entry.outdoorApproved = roundToPaise(entry.outdoorApproved + amt);
           else entry.outdoorPending = roundToPaise(entry.outdoorPending + amt);
+        } else if (claim.claimType === 'HOLIDAY_DAY') {
+          if (claim.status === 'APPROVED') entry.holidayDayApproved = roundToPaise(entry.holidayDayApproved + amt);
+          else entry.holidayDayPending = roundToPaise(entry.holidayDayPending + amt);
+        } else if (claim.claimType === 'HOLIDAY_HOURS') {
+          if (claim.status === 'APPROVED') entry.holidayHoursApproved = roundToPaise(entry.holidayHoursApproved + amt);
+          else entry.holidayHoursPending = roundToPaise(entry.holidayHoursPending + amt);
         }
       }
       setClaimSummaryByStaff(nextClaimSummary);
@@ -1160,6 +1178,30 @@ export const PayrollEntryPage: React.FC = () => {
                         disabled={isLocked}
                         onChange={(value) => handleInputChange(r.staffId, 'holidayWorkingDays', value)}
                       />
+                      {(() => {
+                        const cs = claimSummaryByStaff[r.staffId];
+                        if (!cs || (cs.holidayDayApproved <= 0 && cs.holidayDayPending <= 0)) return null;
+                        return (
+                          <div className="flex flex-col items-center mt-0.5 text-[9px] leading-tight font-mono whitespace-nowrap">
+                            {cs.holidayDayApproved > 0 && (
+                              <span
+                                className="text-emerald-600 dark:text-emerald-400"
+                                title="CEO-approved Holiday Day claim auto-synced to Holiday Work Days"
+                              >
+                                App: ₹{cs.holidayDayApproved}
+                              </span>
+                            )}
+                            {cs.holidayDayPending > 0 && (
+                              <span
+                                className="text-amber-600 dark:text-amber-400"
+                                title="Pending / HR-approved Holiday Day claim awaiting final approval"
+                              >
+                                Pend: ₹{cs.holidayDayPending}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </td>
 
                     {/* Outdoor Days */}
@@ -1223,6 +1265,30 @@ export const PayrollEntryPage: React.FC = () => {
                         disabled={isLocked}
                         onChange={(value) => handleInputChange(r.staffId, 'holidayWorkingHours', value)}
                       />
+                      {(() => {
+                        const cs = claimSummaryByStaff[r.staffId];
+                        if (!cs || (cs.holidayHoursApproved <= 0 && cs.holidayHoursPending <= 0)) return null;
+                        return (
+                          <div className="flex flex-col items-center mt-0.5 text-[9px] leading-tight font-mono whitespace-nowrap">
+                            {cs.holidayHoursApproved > 0 && (
+                              <span
+                                className="text-emerald-600 dark:text-emerald-400"
+                                title="CEO-approved Holiday Hours claim auto-synced to Holiday Work Hours"
+                              >
+                                App: ₹{cs.holidayHoursApproved}
+                              </span>
+                            )}
+                            {cs.holidayHoursPending > 0 && (
+                              <span
+                                className="text-amber-600 dark:text-amber-400"
+                                title="Pending / HR-approved Holiday Hours claim awaiting final approval"
+                              >
+                                Pend: ₹{cs.holidayHoursPending}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </td>
 
                     {/* Net Salary Payable */}

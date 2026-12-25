@@ -7,7 +7,7 @@ import { IndianRupee, Plus, X } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { getPayrollRules, listExpenseClaims, submitExpenseClaim } from '../../lib/api';
 import { useAuth } from '../../lib/authContext';
-import { DEFAULT_PAYROLL_RULES, formatIndianCurrency, roundToPaise } from '../../lib/payrollCalculator';
+import { DEFAULT_PAYROLL_RULES, formatIndianCurrency, getDaysInPeriod, roundToPaise } from '../../lib/payrollCalculator';
 import type { ExpenseClaim, ExpenseClaimStatus, ExpenseClaimType, PayrollRuleConfig } from '../../types';
 
 const STATUS_LABELS: Record<ExpenseClaimStatus, string> = {
@@ -28,6 +28,8 @@ const CLAIM_LABELS: Record<ExpenseClaimType, string> = {
   OUTDOOR_DAY: 'Outdoor Work — No Night Stay (₹/day)',
   OUTDOOR_NIGHT_STAY: 'Outdoor Work — Stay Per Night (₹/night)',
   EXTRA_HOURS: 'Extra Hours / Overtime (Min 30 min)',
+  HOLIDAY_DAY: 'Holiday Work — Full/Half Day (1.5×/day)',
+  HOLIDAY_HOURS: 'Holiday Work — Hourly (₹/hr, Min 30 min)',
   PETROL_FUEL: 'Petrol / Fuel Reimbursement',
   FOOD: 'Food Expense',
   TELECALLER_INCENTIVE: 'Telecaller Incentive',
@@ -46,6 +48,8 @@ export const StaffExpenseClaimsPage: React.FC = () => {
   const [expenseDate, setExpenseDate] = useState(new Date().toISOString().slice(0, 10));
   const [outdoorUnits, setOutdoorUnits] = useState('1');
   const [extraMinutes, setExtraMinutes] = useState('60');
+  const [holidayDays, setHolidayDays] = useState('1');
+  const [holidayMinutes, setHolidayMinutes] = useState('60');
   const [amount, setAmount] = useState('');
   const [description, setDescription] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
@@ -53,6 +57,8 @@ export const StaffExpenseClaimsPage: React.FC = () => {
 
   const isOutdoorClaim = claimType === 'OUTDOOR_DAY' || claimType === 'OUTDOOR_NIGHT_STAY';
   const isExtraHoursClaim = claimType === 'EXTRA_HOURS';
+  const isHolidayDayClaim = claimType === 'HOLIDAY_DAY';
+  const isHolidayHoursClaim = claimType === 'HOLIDAY_HOURS';
   const effectiveOutdoorUnits = claimType === 'OUTDOOR_DAY' ? 1 : Number(outdoorUnits) || 0;
   const outdoorRate =
     claimType === 'OUTDOOR_NIGHT_STAY'
@@ -64,6 +70,17 @@ export const StaffExpenseClaimsPage: React.FC = () => {
   const computedExtraHours = roundToPaise(parsedExtraMinutes / 60);
   const extraHoursRate = rules.extraHoursRatePerHour ?? 100;
   const computedExtraHoursAmount = roundToPaise(computedExtraHours * extraHoursRate);
+
+  const holidayPeriodDays = getDaysInPeriod((expenseDate || '').slice(0, 7));
+  const staffPerDaySalary = roundToPaise((staffProfile?.monthlySalary || 0) / Math.max(1, holidayPeriodDays));
+  const holidayMultiplier = rules.holidayWorkingDayMultiplier ?? 1.5;
+  const parsedHolidayDays = Math.max(0, Number(holidayDays) || 0);
+  const computedHolidayDayAmount = roundToPaise(parsedHolidayDays * staffPerDaySalary * holidayMultiplier);
+
+  const parsedHolidayMinutes = Number(holidayMinutes) || 0;
+  const computedHolidayHours = roundToPaise(parsedHolidayMinutes / 60);
+  const holidayHourlyRate = rules.holidayHourlyRate ?? 150;
+  const computedHolidayHoursAmount = roundToPaise(computedHolidayHours * holidayHourlyRate);
 
   useEffect(() => {
     if (!staffProfile?.id) return;
@@ -86,10 +103,22 @@ export const StaffExpenseClaimsPage: React.FC = () => {
       setFormError('Minimum 30 minutes (0.5 hr) is required to claim extra hours. Claims below 30 minutes are not allowed.');
       return;
     }
+    if (isHolidayHoursClaim && parsedHolidayMinutes < MIN_EXTRA_MINUTES) {
+      setFormError('Minimum 30 minutes (0.5 hr) is required to claim holiday work hours.');
+      return;
+    }
+    if (isHolidayDayClaim && parsedHolidayDays <= 0) {
+      setFormError('Please enter valid holiday work days (e.g. 0.5 or 1).');
+      return;
+    }
     const numericAmount = isOutdoorClaim
       ? computedOutdoorAmount
       : isExtraHoursClaim
       ? computedExtraHoursAmount
+      : isHolidayDayClaim
+      ? computedHolidayDayAmount
+      : isHolidayHoursClaim
+      ? computedHolidayHoursAmount
       : Number(amount);
     if (!Number.isFinite(numericAmount) || numericAmount <= 0 || !description.trim()) return;
     setSaving(true);
@@ -104,6 +133,10 @@ export const StaffExpenseClaimsPage: React.FC = () => {
         ? `${unitsLabel} @ ₹${outdoorRate} — ${description.trim()}`
         : isExtraHoursClaim
         ? `${parsedExtraMinutes} min (${computedExtraHours} hr) @ ₹${extraHoursRate}/hr — ${description.trim()}`
+        : isHolidayDayClaim
+        ? `${parsedHolidayDays} day(s) × ${holidayMultiplier}× (₹${staffPerDaySalary}/day) — ${description.trim()}`
+        : isHolidayHoursClaim
+        ? `${parsedHolidayMinutes} min (${computedHolidayHours} hr) @ ₹${holidayHourlyRate}/hr — ${description.trim()}`
         : description.trim();
       const created = await submitExpenseClaim({
         claimType,
@@ -115,6 +148,8 @@ export const StaffExpenseClaimsPage: React.FC = () => {
       setIsModalOpen(false);
       setOutdoorUnits('1');
       setExtraMinutes('60');
+      setHolidayDays('1');
+      setHolidayMinutes('60');
       setAmount('');
       setDescription('');
       setFormError(null);
@@ -272,6 +307,38 @@ export const StaffExpenseClaimsPage: React.FC = () => {
                       className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
                     />
                   </div>
+                ) : isHolidayDayClaim ? (
+                  <div>
+                    <label className="block font-medium mb-1">Holiday Days (0.5 / 1 / 2) *</label>
+                    <input
+                      type="number"
+                      min="0.5"
+                      step="0.5"
+                      required
+                      value={holidayDays}
+                      onChange={(e) => {
+                        setHolidayDays(e.target.value);
+                        setFormError(null);
+                      }}
+                      className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                    />
+                  </div>
+                ) : isHolidayHoursClaim ? (
+                  <div>
+                    <label className="block font-medium mb-1">Holiday Minutes (Min 30) *</label>
+                    <input
+                      type="number"
+                      min={MIN_EXTRA_MINUTES}
+                      step="15"
+                      required
+                      value={holidayMinutes}
+                      onChange={(e) => {
+                        setHolidayMinutes(e.target.value);
+                        setFormError(null);
+                      }}
+                      className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                    />
+                  </div>
                 ) : (
                   <div>
                     <label className="block font-medium mb-1">Amount *</label>
@@ -308,6 +375,22 @@ export const StaffExpenseClaimsPage: React.FC = () => {
                     {effectiveOutdoorUnits} {claimType === 'OUTDOOR_NIGHT_STAY' ? 'night(s)' : 'day'} × ₹{outdoorRate} (Auto-added to payroll on approval)
                   </span>
                   <span className="font-bold font-mono">{formatIndianCurrency(computedOutdoorAmount)}</span>
+                </div>
+              )}
+              {isHolidayDayClaim && (
+                <div className="p-2.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-900/60 text-[11px] text-indigo-800 dark:text-indigo-200 flex items-center justify-between">
+                  <span>
+                    {parsedHolidayDays} day(s) × {holidayMultiplier}× (₹{staffPerDaySalary}/day — Auto-added to Holiday Work Days)
+                  </span>
+                  <span className="font-bold font-mono">{formatIndianCurrency(computedHolidayDayAmount)}</span>
+                </div>
+              )}
+              {isHolidayHoursClaim && (
+                <div className="p-2.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-900/60 text-[11px] text-indigo-800 dark:text-indigo-200 flex items-center justify-between">
+                  <span>
+                    {parsedHolidayMinutes} min ({computedHolidayHours} hr) × ₹{holidayHourlyRate}/hr (Auto-added to Holiday Work Hours)
+                  </span>
+                  <span className="font-bold font-mono">{formatIndianCurrency(computedHolidayHoursAmount)}</span>
                 </div>
               )}
               <div>

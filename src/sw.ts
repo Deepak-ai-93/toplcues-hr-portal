@@ -1,7 +1,7 @@
 import { clientsClaim } from 'workbox-core';
 import { cleanupOutdatedCaches, matchPrecache, precacheAndRoute } from 'workbox-precaching';
 import { NavigationRoute, registerRoute } from 'workbox-routing';
-import { NetworkFirst, NetworkOnly } from 'workbox-strategies';
+import { CacheFirst, NetworkFirst, NetworkOnly } from 'workbox-strategies';
 
 interface SwPushEvent extends Event {
   data?: {
@@ -56,6 +56,14 @@ precacheAndRoute(self.__WB_MANIFEST);
 registerRoute(
   ({ url }) => url.hostname.endsWith('.supabase.co'),
   new NetworkOnly()
+);
+
+// Cache Topclues WorkTime face-api model weights after first load (fast offline boot)
+registerRoute(
+  ({ url }) => url.pathname.startsWith('/models/'),
+  new CacheFirst({
+    cacheName: 'worktime-face-models',
+  })
 );
 
 // SPA navigation: prefer fresh network HTML so chunk hashes never go stale; fall back to precached index.html offline

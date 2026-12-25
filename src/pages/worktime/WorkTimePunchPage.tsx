@@ -1,0 +1,882 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Topclues WorkTime — Full-screen Face-Scan Attendance PWA
+ * Compatible with BOTH Android Chrome (Screen Pinning) & iOS Safari (Guided Access / Home Screen PWA).
+ */
+
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Camera,
+  CheckCircle2,
+  Clock,
+  Coffee,
+  KeyRound,
+  Loader2,
+  LogIn,
+  LogOut,
+  RefreshCw,
+  Sun,
+  Wifi,
+  WifiOff,
+  X,
+} from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  getWorkTimeRoster,
+  recordWorkTimePunch,
+  uploadAttendanceSelfie,
+  verifyWorkTimePinAndPunch,
+} from '../../lib/api';
+import { formatIstTime } from '../../lib/attendanceCalculator';
+import { useAuth } from '../../lib/authContext';
+import {
+  captureMiniGrayFrame,
+  compressSelfieToJpeg,
+  computeFrameMotionScore,
+  ensureFaceModelsLoaded,
+  extractFaceDescriptor,
+  matchFaceDescriptor,
+} from '../../lib/faceRecognition';
+import {
+  enqueueOfflinePunch,
+  listOfflinePunches,
+  removeOfflinePunch,
+} from '../../lib/worktimeOfflineQueue';
+import type {
+  AttendancePunchType,
+  WorkTimeRosterMember,
+  WorkTimeSettings,
+} from '../../types';
+
+interface WorkTimePunchPageProps {
+  onExitToPortal?: () => void;
+}
+
+const ACTION_META: Record<
+  AttendancePunchType,
+  { label: string; short: string; color: string; icon: React.ComponentType<{ className?: string }> }
+> = {
+  IN: { label: 'Punch IN', short: 'IN', color: 'bg-emerald-600 hover:bg-emerald-500', icon: LogIn },
+  BREAK_START: { label: 'Start Break', short: 'BREAK', color: 'bg-amber-600 hover:bg-amber-500', icon: Coffee },
+  BREAK_END: { label: 'End Break', short: 'RESUME', color: 'bg-sky-600 hover:bg-sky-500', icon: Coffee },
+  OUT: { label: 'Punch OUT', short: 'OUT', color: 'bg-rose-600 hover:bg-rose-500', icon: LogOut },
+};
+
+const DEFAULT_WORKTIME_SETTINGS: WorkTimeSettings = {
+  companyName: 'Topclues Solutions',
+  faceMatchThreshold: 0.48,
+  pinFallbackEnabled: true,
+  autoResetSeconds: 3,
+  worktimeEnabled: true,
+};
+
+function playChime(ctxRef: React.MutableRefObject<AudioContext | null>, ok: boolean) {
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    if (!ctxRef.current) ctxRef.current = new AudioCtx();
+    const ctx = ctxRef.current;
+    if (ctx.state === 'suspended') void ctx.resume();
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(ok ? 660 : 280, ctx.currentTime);
+    if (ok) osc.frequency.setValueAtTime(880, ctx.currentTime + 0.09);
+    gain.gain.setValueAtTime(0.18, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.28);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.3);
+  } catch {
+    // Ignore audio errors on restricted devices
+  }
+}
+
+export const WorkTimePunchPage: React.FC<WorkTimePunchPageProps> = ({ onExitToPortal }) => {
+  const { role, signOutUser } = useAuth();
+  const isMgmt = role === 'SUPER_ADMIN' || role === 'HR';
+
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const prevFrameRef = useRef<Uint8Array | null>(null);
+  const scanBusyRef = useRef(false);
+  const exitHoldTimerRef = useRef<number | null>(null);
+
+  const [nowClock, setNowClock] = useState<Date>(() => new Date());
+  const [isOnline, setIsOnline] = useState<boolean>(navigator.onLine);
+  const [offlineCount, setOfflineCount] = useState<number>(0);
+  const [modelsReady, setModelsReady] = useState<boolean>(false);
+  const [backendLabel, setBackendLabel] = useState<string>('');
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const [lowLightWarning, setLowLightWarning] = useState<boolean>(false);
+  const [roster, setRoster] = useState<WorkTimeRosterMember[]>([]);
+  const [settings, setSettings] = useState<WorkTimeSettings>(DEFAULT_WORKTIME_SETTINGS);
+  const [rosterError, setRosterError] = useState<string | null>(null);
+  const [failedAttempts, setFailedAttempts] = useState<number>(0);
+
+  // Active matched employee waiting for punch confirmation
+  const [matched, setMatched] = useState<{
+    member: WorkTimeRosterMember;
+    distance: number;
+    liveness: number;
+    action: AttendancePunchType;
+  } | null>(null);
+
+  const [submitting, setSubmitting] = useState<boolean>(false);
+  const [confirmBanner, setConfirmBanner] = useState<{
+    ok: boolean;
+    title: string;
+    subtitle: string;
+  } | null>(null);
+
+  // 4-digit PIN fallback modal
+  const [pinModalOpen, setPinModalOpen] = useState<boolean>(false);
+  const [pinStaffId, setPinStaffId] = useState<string>('');
+  const [pinValue, setPinValue] = useState<string>('');
+  const [pinAction, setPinAction] = useState<AttendancePunchType>('IN');
+  const [pinError, setPinError] = useState<string | null>(null);
+
+  // Exit / sign-out prompt (hidden long-press on title)
+  const [exitModalOpen, setExitModalOpen] = useState<boolean>(false);
+
+  const unlockAudio = useCallback(() => {
+    try {
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      if (!audioCtxRef.current) audioCtxRef.current = new AudioCtx();
+      if (audioCtxRef.current.state === 'suspended') void audioCtxRef.current.resume();
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const refreshRoster = useCallback(async () => {
+    try {
+      const data = await getWorkTimeRoster();
+      setRoster(data.staff || []);
+      if (data.settings) setSettings(data.settings);
+      setRosterError(null);
+    } catch (err) {
+      setRosterError(err instanceof Error ? err.message : 'Unable to load staff roster.');
+    }
+  }, []);
+
+  const flushOfflineQueue = useCallback(async () => {
+    if (!navigator.onLine) return;
+    try {
+      const queued = await listOfflinePunches();
+      setOfflineCount(queued.length);
+      for (const item of queued) {
+        try {
+          let selfiePath: string | undefined;
+          if (item.selfieBlob) {
+            selfiePath = await uploadAttendanceSelfie(item.staffId, item.selfieBlob, 'punch');
+          }
+          if (item.method === 'PIN_FALLBACK' && item.pin) {
+            await verifyWorkTimePinAndPunch({
+              staffId: item.staffId,
+              pin: item.pin,
+              punchType: item.punchType,
+              selfiePath,
+              offlineQueuedAt: item.offlineQueuedAt,
+              note: item.note,
+            });
+          } else {
+            await recordWorkTimePunch({
+              staffId: item.staffId,
+              punchType: item.punchType,
+              faceMatchScore: item.faceMatchScore,
+              livenessScore: item.livenessScore,
+              selfiePath,
+              offlineQueuedAt: item.offlineQueuedAt,
+              note: item.note,
+            });
+          }
+          await removeOfflinePunch(item.id);
+        } catch {
+          // Stop on transient network failure and retry later
+          break;
+        }
+      }
+      const remaining = await listOfflinePunches();
+      setOfflineCount(remaining.length);
+      if (queued.length > remaining.length) void refreshRoster();
+    } catch {
+      // IndexedDB unavailable in restricted private browsing
+    }
+  }, [refreshRoster]);
+
+  const stopCamera = useCallback(() => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+  }, []);
+
+  const startCamera = useCallback(async () => {
+    try {
+      setCameraError(null);
+      stopCamera();
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: 'user',
+          width: { ideal: 640 },
+          height: { ideal: 480 },
+        },
+        audio: false,
+      });
+      streamRef.current = stream;
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+        videoRef.current.muted = true;
+        videoRef.current.setAttribute('playsinline', 'true');
+        await videoRef.current.play().catch(() => {});
+      }
+    } catch (err) {
+      setCameraError(
+        err instanceof Error
+          ? `Camera unavailable: ${err.message}. Allow camera permission in browser/app settings.`
+          : 'Camera permission is required for face-scan attendance.'
+      );
+    }
+  }, [stopCamera]);
+
+  const requestWakeLock = useCallback(async () => {
+    try {
+      const nav = navigator as unknown as {
+        wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> };
+      };
+      if (nav.wakeLock?.request) {
+        wakeLockRef.current = await nav.wakeLock.request('screen');
+      }
+    } catch {
+      // Unsupported on older iOS (<16.4) — safe to ignore
+    }
+  }, []);
+
+  // Clock tick
+  useEffect(() => {
+    const t = window.setInterval(() => setNowClock(new Date()), 1000);
+    return () => window.clearInterval(t);
+  }, []);
+
+  // Online/offline listeners + queue sync
+  useEffect(() => {
+    const onOnline = () => {
+      setIsOnline(true);
+      void flushOfflineQueue();
+    };
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    void listOfflinePunches().then((q) => setOfflineCount(q.length)).catch(() => {});
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, [flushOfflineQueue]);
+
+  // Boot models, roster, camera, and wake lock; handle iOS Safari visibility/pageshow recovery
+  useEffect(() => {
+    let mounted = true;
+    void ensureFaceModelsLoaded()
+      .then((backend) => {
+        if (mounted) {
+          setBackendLabel(backend);
+          setModelsReady(true);
+        }
+      })
+      .catch((err) => {
+        if (mounted) {
+          setRosterError(
+            err instanceof Error ? `Face models failed to load: ${err.message}` : 'Face models failed to load.'
+          );
+        }
+      });
+
+    void refreshRoster();
+    void startCamera();
+    void requestWakeLock();
+    const rosterTimer = window.setInterval(() => void refreshRoster(), 60_000);
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        const track = streamRef.current?.getVideoTracks()[0];
+        if (!track || track.readyState === 'ended') void startCamera();
+        void requestWakeLock();
+        void flushOfflineQueue();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pageshow', onVisibility);
+
+    return () => {
+      mounted = false;
+      window.clearInterval(rosterTimer);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pageshow', onVisibility);
+      stopCamera();
+      void wakeLockRef.current?.release().catch(() => {});
+    };
+  }, [flushOfflineQueue, refreshRoster, requestWakeLock, startCamera, stopCamera]);
+
+  // Continuous lightweight auto-face detection loop
+  useEffect(() => {
+    if (!modelsReady || matched || confirmBanner || pinModalOpen || exitModalOpen) return;
+
+    const timer = window.setInterval(async () => {
+      const video = videoRef.current;
+      if (!video || video.readyState < 2 || scanBusyRef.current) return;
+      const enrolled = roster.filter((r) => r.hasFace && r.descriptors.length > 0);
+      if (enrolled.length === 0) return;
+
+      scanBusyRef.current = true;
+      try {
+        const currentGray = captureMiniGrayFrame(video);
+        const motionScore = computeFrameMotionScore(prevFrameRef.current, currentGray);
+        prevFrameRef.current = currentGray;
+
+        const extraction = await extractFaceDescriptor(video, 224);
+        if (!extraction) {
+          setLowLightWarning(false);
+          return;
+        }
+        setLowLightWarning(extraction.brightness < 52 || extraction.brightness > 235);
+
+        const match = matchFaceDescriptor(
+          extraction.descriptor,
+          enrolled,
+          settings.faceMatchThreshold || 0.48
+        );
+        if (!match) {
+          setFailedAttempts((n) => Math.min(n + 1, 5));
+          return;
+        }
+
+        setFailedAttempts(0);
+        playChime(audioCtxRef, true);
+        setMatched({
+          member: match.member,
+          distance: match.distance,
+          liveness: motionScore > 0 ? motionScore : 0.15,
+          action: match.member.suggestedNextPunch,
+        });
+      } catch {
+        // Ignore single-frame errors
+      } finally {
+        scanBusyRef.current = false;
+      }
+    }, 900);
+
+    return () => window.clearInterval(timer);
+  }, [confirmBanner, exitModalOpen, matched, modelsReady, pinModalOpen, roster, settings.faceMatchThreshold]);
+
+  async function handleConfirmPunch(overrideAction?: AttendancePunchType) {
+    if (!matched || submitting) return;
+    unlockAudio();
+    const action = overrideAction || matched.action;
+    const member = matched.member;
+    setSubmitting(true);
+
+    const video = videoRef.current;
+    const selfieBlob = video ? await compressSelfieToJpeg(video, 480, 0.65) : null;
+    const nowIso = new Date().toISOString();
+
+    try {
+      if (!navigator.onLine) throw new Error('OFFLINE');
+
+      let selfiePath: string | undefined;
+      if (selfieBlob) {
+        selfiePath = await uploadAttendanceSelfie(member.staffId, selfieBlob, 'punch');
+      }
+
+      const result = await recordWorkTimePunch({
+        staffId: member.staffId,
+        punchType: action,
+        faceMatchScore: matched.distance,
+        livenessScore: matched.liveness,
+        selfiePath,
+      });
+
+      playChime(audioCtxRef, true);
+      setMatched(null);
+      setConfirmBanner({
+        ok: true,
+        title: `${member.fullName} — ${ACTION_META[action].label}`,
+        subtitle: `Recorded at ${formatIstTime(result.punch.punchedAt)} (${result.punch.trustStatus})`,
+      });
+      void refreshRoster();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (!navigator.onLine || msg === 'OFFLINE' || msg.toLowerCase().includes('fetch')) {
+        await enqueueOfflinePunch({
+          id: `${member.staffId}-${Date.now()}`,
+          staffId: member.staffId,
+          punchType: action,
+          method: 'FACE',
+          faceMatchScore: matched.distance,
+          livenessScore: matched.liveness,
+          selfieBlob,
+          offlineQueuedAt: nowIso,
+        }).catch(() => {});
+        const remaining = await listOfflinePunches().catch(() => []);
+        setOfflineCount(remaining.length);
+        setMatched(null);
+        setConfirmBanner({
+          ok: true,
+          title: `${member.fullName} — Saved Offline`,
+          subtitle: `${ACTION_META[action].label} queued locally and will sync automatically when Wi-Fi returns.`,
+        });
+      } else {
+        playChime(audioCtxRef, false);
+        setMatched(null);
+        setConfirmBanner({
+          ok: false,
+          title: 'Punch Not Recorded',
+          subtitle: msg || 'Please try again.',
+        });
+      }
+    } finally {
+      setSubmitting(false);
+      const resetMs = Math.max(2, settings.autoResetSeconds || 3) * 1000;
+      window.setTimeout(() => setConfirmBanner(null), resetMs);
+    }
+  }
+
+  async function handlePinSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    unlockAudio();
+    setPinError(null);
+    if (!pinStaffId || !/^\d{4}$/.test(pinValue)) {
+      setPinError('Select your name and enter your 4-digit PIN.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const video = videoRef.current;
+      const selfieBlob = video ? await compressSelfieToJpeg(video, 480, 0.65) : null;
+      let selfiePath: string | undefined;
+      if (selfieBlob && navigator.onLine) {
+        selfiePath = await uploadAttendanceSelfie(pinStaffId, selfieBlob, 'punch');
+      }
+      const result = await verifyWorkTimePinAndPunch({
+        staffId: pinStaffId,
+        pin: pinValue,
+        punchType: pinAction,
+        selfiePath,
+      });
+      playChime(audioCtxRef, true);
+      setPinModalOpen(false);
+      setPinValue('');
+      setConfirmBanner({
+        ok: true,
+        title: `${result.staffName} — ${ACTION_META[pinAction].label} (PIN)`,
+        subtitle: `Recorded at ${formatIstTime(result.punch.punchedAt)} · Flagged for HR review`,
+      });
+      void refreshRoster();
+      window.setTimeout(() => setConfirmBanner(null), 3500);
+    } catch (err) {
+      playChime(audioCtxRef, false);
+      setPinError(err instanceof Error ? err.message : 'PIN verification failed.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  const enrolledCount = roster.filter((r) => r.hasFace).length;
+  const istTimeStr = nowClock.toLocaleTimeString('en-IN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: true,
+    timeZone: 'Asia/Kolkata',
+  });
+  const istDateStr = nowClock.toLocaleDateString('en-IN', {
+    weekday: 'short',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'Asia/Kolkata',
+  });
+
+  return (
+    <div
+      onClick={unlockAudio}
+      className="h-dvh w-screen overflow-hidden bg-slate-950 text-white flex flex-col select-none"
+      style={{
+        paddingTop: 'env(safe-area-inset-top)',
+        paddingBottom: 'env(safe-area-inset-bottom)',
+        paddingLeft: 'env(safe-area-inset-left)',
+        paddingRight: 'env(safe-area-inset-right)',
+      }}
+    >
+      {/* Top Status Bar */}
+      <div className="px-4 py-3 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
+        <div
+          onPointerDown={() => {
+            exitHoldTimerRef.current = window.setTimeout(() => setExitModalOpen(true), 1200);
+          }}
+          onPointerUp={() => {
+            if (exitHoldTimerRef.current) window.clearTimeout(exitHoldTimerRef.current);
+          }}
+          onPointerLeave={() => {
+            if (exitHoldTimerRef.current) window.clearTimeout(exitHoldTimerRef.current);
+          }}
+          className="cursor-pointer"
+          title="Hold to open device controls"
+        >
+          <div className="text-sm font-bold tracking-tight flex items-center gap-2">
+            <span>Topclues WorkTime</span>
+            <span className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-600/30 text-indigo-300 border border-indigo-500/40">
+              {enrolledCount}/{roster.length} enrolled
+            </span>
+          </div>
+          <div className="text-[10px] text-slate-400">
+            {settings.companyName} · {backendLabel ? `AI: ${backendLabel}` : 'Loading AI...'}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 text-right">
+          <div className="hidden sm:block">
+            <div className="text-sm font-mono font-bold tabular-nums leading-none">{istTimeStr}</div>
+            <div className="text-[10px] text-slate-400 mt-0.5">{istDateStr}</div>
+          </div>
+          <div
+            className={`px-2 py-1 rounded-lg text-[10px] font-semibold flex items-center gap-1 ${
+              isOnline ? 'bg-emerald-500/15 text-emerald-300' : 'bg-amber-500/20 text-amber-300'
+            }`}
+          >
+            {isOnline ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
+            <span>{offlineCount > 0 ? `${offlineCount} queued` : isOnline ? 'Online' : 'Offline'}</span>
+          </div>
+          {isMgmt && onExitToPortal && (
+            <button
+              type="button"
+              onClick={onExitToPortal}
+              className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-medium flex items-center gap-1"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              Portal
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Main Live Camera Viewport */}
+      <div className="relative flex-1 bg-black overflow-hidden flex items-center justify-center">
+        <video
+          ref={videoRef}
+          autoPlay
+          muted
+          playsInline
+          className="h-full w-full object-cover -scale-x-100"
+        />
+
+        {/* Guide oval */}
+        {!cameraError && !matched && !confirmBanner && (
+          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center p-6">
+            <div className="w-60 h-72 sm:w-72 sm:h-88 rounded-[999px] border-4 border-white/60 shadow-[0_0_0_9999px_rgba(2,6,23,0.42)]" />
+            <div className="mt-5 px-4 py-1.5 rounded-full bg-slate-900/80 border border-white/15 text-xs font-medium flex items-center gap-2">
+              {!modelsReady ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-400" />
+                  <span>Loading face recognition models...</span>
+                </>
+              ) : enrolledCount === 0 ? (
+                <>
+                  <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />
+                  <span>No faces enrolled yet — enroll staff in HR Portal</span>
+                </>
+              ) : (
+                <>
+                  <Camera className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Look at the camera to punch automatically</span>
+                </>
+              )}
+            </div>
+            {lowLightWarning && (
+              <div className="mt-2 px-3 py-1 rounded-full bg-amber-600/90 text-[11px] font-semibold flex items-center gap-1.5">
+                <Sun className="w-3.5 h-3.5" />
+                <span>Move closer or improve lighting</span>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Mobile Clock Overlay */}
+        <div className="sm:hidden pointer-events-none absolute top-3 left-3 px-3 py-1.5 rounded-xl bg-slate-900/80 border border-white/10">
+          <div className="text-base font-mono font-bold tabular-nums leading-none flex items-center gap-1.5">
+            <Clock className="w-3.5 h-3.5 text-indigo-400" />
+            {istTimeStr}
+          </div>
+          <div className="text-[10px] text-slate-300 mt-0.5">{istDateStr}</div>
+        </div>
+
+        {/* Camera Error */}
+        {cameraError && (
+          <div className="absolute inset-0 bg-slate-950/95 flex flex-col items-center justify-center p-6 text-center space-y-4">
+            <Camera className="w-12 h-12 text-rose-400" />
+            <p className="text-sm text-slate-200 max-w-sm">{cameraError}</p>
+            <button
+              type="button"
+              onClick={() => void startCamera()}
+              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold flex items-center gap-1.5"
+            >
+              <RefreshCw className="w-4 h-4" />
+              Retry Camera
+            </button>
+          </div>
+        )}
+
+        {/* Confirmation Banner */}
+        {confirmBanner && (
+          <div
+            className={`absolute inset-0 flex flex-col items-center justify-center p-6 text-center ${
+              confirmBanner.ok ? 'bg-emerald-950/92' : 'bg-rose-950/92'
+            }`}
+          >
+            {confirmBanner.ok ? (
+              <CheckCircle2 className="w-16 h-16 text-emerald-400 mb-3" />
+            ) : (
+              <AlertTriangle className="w-16 h-16 text-rose-400 mb-3" />
+            )}
+            <div className="text-2xl font-bold">{confirmBanner.title}</div>
+            <div className="text-sm text-white/80 mt-1 max-w-md">{confirmBanner.subtitle}</div>
+          </div>
+        )}
+
+        {/* Matched Employee Action Card */}
+        {matched && !confirmBanner && (
+          <div className="absolute inset-0 bg-slate-950/85 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="w-full max-w-sm bg-slate-900 border border-slate-700 rounded-2xl p-5 shadow-2xl space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="text-xs text-emerald-400 font-semibold">Face Matched</div>
+                  <div className="text-xl font-bold">{matched.member.fullName}</div>
+                  <div className="text-xs text-slate-400 font-mono">
+                    {matched.member.employeeCode} · {matched.member.department}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setMatched(null)}
+                  className="p-1.5 rounded-lg bg-slate-800 text-slate-400 hover:text-white"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {matched.member.lastPunchTypeToday && (
+                <div className="text-[11px] text-slate-300 bg-slate-800/80 px-3 py-1.5 rounded-lg">
+                  Last today: <strong>{matched.member.lastPunchTypeToday}</strong> at{' '}
+                  {formatIstTime(matched.member.lastPunchAtToday)}
+                </div>
+              )}
+
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => void handleConfirmPunch(matched.action)}
+                className={`w-full py-3.5 rounded-xl font-bold text-base text-white shadow-lg flex items-center justify-center gap-2 disabled:opacity-50 ${ACTION_META[matched.action].color}`}
+              >
+                {submitting ? (
+                  <Loader2 className="w-5 h-5 animate-spin" />
+                ) : (
+                  (() => {
+                    const Icon = ACTION_META[matched.action].icon;
+                    return <Icon className="w-5 h-5" />;
+                  })()
+                )}
+                <span>{ACTION_META[matched.action].label}</span>
+              </button>
+
+              <div className="grid grid-cols-4 gap-2">
+                {(['IN', 'BREAK_START', 'BREAK_END', 'OUT'] as AttendancePunchType[]).map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => void handleConfirmPunch(t)}
+                    className={`py-2 rounded-lg text-[11px] font-semibold border transition-colors ${
+                      t === matched.action
+                        ? 'bg-white text-slate-900 border-white'
+                        : 'bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700'
+                    }`}
+                  >
+                    {ACTION_META[t].short}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Bottom Bar: Roster Error + PIN Fallback */}
+      <div className="px-4 py-3 bg-slate-900/95 border-t border-slate-800 flex items-center justify-between gap-2 shrink-0">
+        <div className="text-[11px] text-slate-400 truncate">
+          {rosterError ? (
+            <span className="text-rose-400">{rosterError}</span>
+          ) : failedAttempts >= 2 ? (
+            <span className="text-amber-300">Face not recognized — try PIN fallback →</span>
+          ) : (
+            <span>Hold top-left title to lock/exit device</span>
+          )}
+        </div>
+
+        {settings.pinFallbackEnabled && (
+          <button
+            type="button"
+            onClick={() => {
+              setPinError(null);
+              setPinValue('');
+              if (!pinStaffId && roster.length > 0) setPinStaffId(roster[0].staffId);
+              setPinModalOpen(true);
+            }}
+            className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold flex items-center gap-1.5 shrink-0"
+          >
+            <KeyRound className="w-3.5 h-3.5 text-amber-400" />
+            Use 4-Digit PIN
+          </button>
+        )}
+      </div>
+
+      {/* 4-Digit PIN Fallback Modal */}
+      {pinModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/85 flex items-center justify-center p-4">
+          <div className="w-full max-w-sm bg-slate-900 border border-slate-700 rounded-2xl p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-bold flex items-center gap-2">
+                <KeyRound className="w-4 h-4 text-amber-400" />
+                PIN Fallback Punch (Reviewed by HR)
+              </h2>
+              <button
+                type="button"
+                onClick={() => setPinModalOpen(false)}
+                className="p-1 text-slate-400 hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handlePinSubmit} className="space-y-3 text-xs">
+              {pinError && (
+                <div className="p-2.5 rounded-lg bg-rose-500/20 border border-rose-500/40 text-rose-200">
+                  {pinError}
+                </div>
+              )}
+              <div>
+                <label className="block text-slate-300 mb-1">Employee</label>
+                <select
+                  value={pinStaffId}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    setPinStaffId(id);
+                    const m = roster.find((r) => r.staffId === id);
+                    if (m) setPinAction(m.suggestedNextPunch);
+                  }}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-white"
+                >
+                  {roster.map((r) => (
+                    <option key={r.staffId} value={r.staffId}>
+                      {r.fullName} ({r.employeeCode}){r.hasPin ? '' : ' — No PIN'}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-slate-300 mb-1">4-Digit PIN</label>
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    maxLength={4}
+                    value={pinValue}
+                    onChange={(e) => setPinValue(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                    placeholder="••••"
+                    className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-white font-mono tracking-widest text-center text-base"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-300 mb-1">Action</label>
+                  <select
+                    value={pinAction}
+                    onChange={(e) => setPinAction(e.target.value as AttendancePunchType)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-white"
+                  >
+                    <option value="IN">Punch IN</option>
+                    <option value="BREAK_START">Start Break</option>
+                    <option value="BREAK_END">End Break</option>
+                    <option value="OUT">Punch OUT</option>
+                  </select>
+                </div>
+              </div>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="w-full py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 font-semibold text-sm text-white disabled:opacity-50"
+              >
+                {submitting ? 'Verifying...' : 'Verify PIN & Punch (With Selfie)'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Hidden Device Controls Modal */}
+      {exitModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/85 flex items-center justify-center p-4">
+          <div className="w-full max-w-xs bg-slate-900 border border-slate-700 rounded-2xl p-5 space-y-3 text-xs">
+            <h3 className="text-sm font-bold">WorkTime Device Controls</h3>
+            <button
+              type="button"
+              onClick={() => {
+                setExitModalOpen(false);
+                void startCamera();
+                void refreshRoster();
+              }}
+              className="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 font-medium"
+            >
+              Restart Camera &amp; Refresh Roster
+            </button>
+            {isMgmt && onExitToPortal && (
+              <button
+                type="button"
+                onClick={() => {
+                  setExitModalOpen(false);
+                  onExitToPortal();
+                }}
+                className="w-full py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 font-semibold"
+              >
+                Back to HR Portal
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void signOutUser()}
+              className="w-full py-2 rounded-xl bg-rose-600 hover:bg-rose-500 font-semibold"
+            >
+              Sign Out Device Account
+            </button>
+            <button
+              type="button"
+              onClick={() => setExitModalOpen(false)}
+              className="w-full py-1.5 text-slate-400 hover:text-white"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

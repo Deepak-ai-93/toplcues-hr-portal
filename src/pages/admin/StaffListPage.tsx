@@ -16,6 +16,7 @@ import {
   Pencil,
   Plus,
   RotateCcw,
+  ScanFace,
   Search,
   Shield,
   Trash2,
@@ -34,6 +35,7 @@ import {
   STAFF_DEPARTMENTS,
   SalaryHistoryEntry,
   StaffDocument,
+  StaffFaceProfile,
   StaffProfile,
   StaffStatus,
   UserProfile
@@ -48,6 +50,7 @@ import {
   listProfiles,
   listSalaryHistory,
   listStaff,
+  listStaffFaceProfiles,
   reviewBankChangeRequest,
   saveStaff,
   updateStaff
@@ -61,6 +64,7 @@ import { DecimalInput } from '../../components/DecimalInput';
 import { DepartmentManagementPanel } from '../../components/admin/DepartmentManagementPanel';
 import { StaffEditModal } from '../../components/staff/StaffEditModal';
 import { RejoinStaffModal } from '../../components/staff/RejoinStaffModal';
+import { FaceEnrollmentModal } from '../../components/attendance/FaceEnrollmentModal';
 import { StaffAvatar } from '../../components/staff/StaffAvatar';
 import { StaffCvAndDocsPanel } from '../../components/staff/StaffCvAndDocsPanel';
 import { generateBulkResumesZip, getBulkResumesZipFileName } from '../../lib/cvPdfGenerator';
@@ -73,6 +77,8 @@ export const StaffListPage: React.FC = () => {
 
   const [staffList, setStaffList] = useState<StaffProfile[]>([]);
   const [profiles, setProfiles] = useState<UserProfile[]>([]);
+  const [faceProfiles, setFaceProfiles] = useState<StaffFaceProfile[]>([]);
+  const [enrollFaceStaff, setEnrollFaceStaff] = useState<StaffProfile | null>(null);
   const [bankRequests, setBankRequests] = useState<BankChangeRequest[]>([]);
   const [reviewingBankReqId, setReviewingBankReqId] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -254,14 +260,16 @@ export const StaffListPage: React.FC = () => {
   async function loadStaff() {
     setLoading(true);
     try {
-      const [list, requests, loadedProfiles] = await Promise.all([
+      const [list, requests, loadedProfiles, loadedFaceProfiles] = await Promise.all([
         listStaff(),
         listBankChangeRequests().catch(() => [] as BankChangeRequest[]),
         listProfiles().catch(() => [] as UserProfile[]),
+        listStaffFaceProfiles().catch(() => [] as StaffFaceProfile[]),
       ]);
       setStaffList(list);
       setBankRequests(requests);
       setProfiles(loadedProfiles);
+      setFaceProfiles(loadedFaceProfiles);
       setSelectedStaff((prev) => (prev ? list.find((s) => s.id === prev.id) ?? prev : null));
     } catch (err) {
       console.warn('Error loading staff:', err);
@@ -1795,6 +1803,18 @@ export const StaffListPage: React.FC = () => {
                   <p className="text-xs text-slate-500 truncate">
                     {selectedStaff.employeeCode} · {selectedStaff.department} · {selectedStaff.designation}
                   </p>
+                  {isManagement && (
+                    <button
+                      type="button"
+                      onClick={() => setEnrollFaceStaff(selectedStaff)}
+                      className="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-indigo-50 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300 hover:bg-indigo-100"
+                    >
+                      <ScanFace className="w-3.5 h-3.5" />
+                      {faceProfiles.some((f) => f.staffId === selectedStaff.id)
+                        ? 'Face Enrolled · Re-enroll / Reset PIN'
+                        : 'Enroll Face & PIN (WorkTime)'}
+                    </button>
+                  )}
                 </div>
               </div>
               <button
@@ -2541,6 +2561,14 @@ export const StaffListPage: React.FC = () => {
             </form>
           </div>
         </div>
+      )}
+      {enrollFaceStaff && (
+        <FaceEnrollmentModal
+          staff={enrollFaceStaff}
+          alreadyEnrolled={faceProfiles.some((f) => f.staffId === enrollFaceStaff.id)}
+          onClose={() => setEnrollFaceStaff(null)}
+          onSaved={() => void loadStaff()}
+        />
       )}
     </div>
   );

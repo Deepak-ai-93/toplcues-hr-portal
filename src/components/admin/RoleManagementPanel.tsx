@@ -13,9 +13,9 @@ export const RoleManagementPanel: React.FC = () => {
 
   const [userRoles, setUserRoles] = useState<UserRoleEntry[]>([]);
   const [newRoleEmail, setNewRoleEmail] = useState('');
-  const [newRoleType, setNewRoleType] = useState<'HR' | 'SUPER_ADMIN'>('HR');
+  const [newRoleType, setNewRoleType] = useState<'HR' | 'SUPER_ADMIN' | 'WORKTIME'>('HR');
   const [editingRoleEmail, setEditingRoleEmail] = useState<string | null>(null);
-  const [editingRoleValue, setEditingRoleValue] = useState<'HR' | 'SUPER_ADMIN'>('HR');
+  const [editingRoleValue, setEditingRoleValue] = useState<'HR' | 'SUPER_ADMIN' | 'WORKTIME'>('HR');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);

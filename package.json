@@ -9,13 +9,14 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx --test src/lib/payrollCalculator.test.ts src/lib/leaveRules.test.ts src/lib/pointsCalculator.test.ts src/lib/leaveCalendarUtils.test.ts src/lib/liveSalaryCalculator.test.ts"
+    "test": "tsx --test src/lib/payrollCalculator.test.ts src/lib/leaveRules.test.ts src/lib/pointsCalculator.test.ts src/lib/leaveCalendarUtils.test.ts src/lib/liveSalaryCalculator.test.ts src/lib/attendanceCalculator.test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
     "@supabase/supabase-js": "^2.118.0",
     "@tailwindcss/vite": "^4.3.3",
     "@vitejs/plugin-react": "^6.1.1",
+    "@vladmandic/face-api": "^1.7.15",
     "dotenv": "^17.2.3",
     "express": "^4.21.2",
     "gsap": "^3.15.1",

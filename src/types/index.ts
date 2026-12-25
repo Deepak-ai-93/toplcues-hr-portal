@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-export type UserRole = 'SUPER_ADMIN' | 'HR' | 'STAFF';
+export type UserRole = 'SUPER_ADMIN' | 'HR' | 'STAFF' | 'WORKTIME';
 
 export type EmploymentType = 'Full-Time' | 'Part-Time' | 'Contract' | 'Intern';
 export type StaffStatus = 'Active' | 'Inactive' | 'Left';
@@ -446,6 +446,12 @@ export interface CompanySettings {
   pointDeductionPerLate?: number;
   pointDeductionPerEarlyLeave?: number;
   pointDeductionPerExtraBreak?: number;
+  faceMatchThreshold?: number;
+  worktimePinFallbackEnabled?: boolean;
+  worktimeAutoResetSeconds?: number;
+  worktimeSelfieRetentionDays?: number;
+  requireOtApprovalFromWorktime?: boolean;
+  worktimeEnabled?: boolean;
   updatedBy: string;
   updatedAt: string;
 }
@@ -462,7 +468,7 @@ export interface PayrollRateHistoryEntry {
 
 export interface UserRoleEntry {
   email: string;
-  role: 'SUPER_ADMIN' | 'HR';
+  role: 'SUPER_ADMIN' | 'HR' | 'WORKTIME';
   grantedBy?: string;
   createdAt: string;
 }
@@ -689,6 +695,8 @@ export type ExpenseClaimType =
   | 'OUTDOOR_DAY'
   | 'OUTDOOR_NIGHT_STAY'
   | 'EXTRA_HOURS'
+  | 'HOLIDAY_DAY'
+  | 'HOLIDAY_HOURS'
   | 'OTHER_EXPENSE';
 export type ExpenseClaimStatus = 'PENDING' | 'HR_APPROVED' | 'APPROVED' | 'REJECTED';
 
@@ -712,4 +720,118 @@ export interface ExpenseClaim {
   createdBy: string;
   createdAt: string;
   updatedAt: string;
+}
+
+// ---------------------------------------------------------------------------
+// Topclues WorkTime — Face-Scan Attendance Types
+// ---------------------------------------------------------------------------
+
+export type AttendancePunchType = 'IN' | 'BREAK_START' | 'BREAK_END' | 'OUT';
+export type AttendancePunchSource = 'WORKTIME' | 'MANUAL_HR' | 'MANUAL_CEO' | 'MOBILE_GPS';
+export type AttendanceVerificationMethod = 'FACE' | 'PIN_FALLBACK' | 'MANUAL';
+export type AttendanceTrustStatus = 'VERIFIED' | 'FLAGGED' | 'MANUAL_EDITED';
+export type AttendanceDailyStatus =
+  | 'PRESENT'
+  | 'LATE'
+  | 'ON_BREAK'
+  | 'ABSENT'
+  | 'LEAVE'
+  | 'HALF_DAY'
+  | 'FLAGGED';
+
+export interface StaffFaceProfile {
+  staffId: string;
+  descriptors: number[][];
+  referencePhotoPath?: string;
+  hasPin?: boolean;
+  consentAcceptedAt?: string;
+  enrolledBy?: string;
+  enrolledAt: string;
+  updatedAt: string;
+}
+
+export interface WorkTimeRosterMember {
+  staffId: string;
+  employeeCode: string;
+  fullName: string;
+  department: string;
+  designation: string;
+  profilePhotoUrl?: string;
+  descriptors: number[][];
+  hasFace: boolean;
+  hasPin: boolean;
+  lastPunchTypeToday?: AttendancePunchType | null;
+  lastPunchAtToday?: string | null;
+  suggestedNextPunch: AttendancePunchType;
+}
+
+export interface WorkTimeSettings {
+  companyName: string;
+  faceMatchThreshold: number;
+  pinFallbackEnabled: boolean;
+  autoResetSeconds: number;
+  worktimeEnabled: boolean;
+}
+
+export interface WorkTimeRosterResponse {
+  workDate: string;
+  timezone: string;
+  settings: WorkTimeSettings;
+  staff: WorkTimeRosterMember[];
+}
+
+export interface AttendancePunch {
+  id: string;
+  staffId: string;
+  workDate: string;
+  punchType: AttendancePunchType;
+  punchedAt: string;
+  source: AttendancePunchSource;
+  verificationMethod: AttendanceVerificationMethod;
+  faceMatchScore?: number;
+  livenessScore?: number;
+  selfiePath?: string;
+  trustStatus: AttendanceTrustStatus;
+  flagReason?: string;
+  offlineQueuedAt?: string;
+  createdBy?: string;
+  note?: string;
+  createdAt: string;
+}
+
+export interface AttendanceDailyRecord {
+  staffId: string;
+  workDate: string;
+  firstIn?: string;
+  lastOut?: string;
+  totalBreakMinutes: number;
+  allowedBreakMinutes: number;
+  extraBreakMinutes: number;
+  grossSpanMinutes: number;
+  netWorkingMinutes: number;
+  isLate: boolean;
+  lateMinutes: number;
+  earlyLeaveMinutes: number;
+  extraMinutes: number;
+  missingPunchOut: boolean;
+  flaggedCount: number;
+  status: AttendanceDailyStatus;
+  manualOverrideBy?: string;
+  manualOverrideReason?: string;
+  updatedAt: string;
+}
+
+export interface MonthlyAttendanceSummaryRow {
+  staffId: string;
+  employeeCode: string;
+  fullName: string;
+  department: string;
+  presentDays: number;
+  lateCount: number;
+  extraBreakHours: number;
+  earlyLeaveHours: number;
+  extraHours: number;
+  totalWorkingHours: number;
+  flaggedCount: number;
+  missingPunchOutCount: number;
 }

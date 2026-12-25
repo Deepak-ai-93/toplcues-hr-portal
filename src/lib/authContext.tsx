@@ -21,6 +21,7 @@ interface AuthContextType {
   isLoading: boolean;
   unauthorizedMessage: string | null;
   signIn: () => Promise<void>;
+  signInWithPassword: (email: string, password: string) => Promise<void>;
   signInDemo: (persona: DemoPersona) => Promise<void>;
   signOutUser: () => Promise<void>;
   refreshStaffProfile: () => Promise<StaffProfile | null>;
@@ -139,10 +140,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       let matchedStaff: StaffProfile | null = null;
-      try {
-        matchedStaff = await getStaffByEmail(email);
-      } catch (err) {
-        console.warn('Staff lookup note:', err);
+      if (resolvedRole !== 'WORKTIME') {
+        try {
+          matchedStaff = await getStaffByEmail(email);
+        } catch (err) {
+          console.warn('Staff lookup note:', err);
+        }
       }
 
       if (matchedStaff) {
@@ -273,6 +276,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // where onAuthStateChange picks up the session.
   }
 
+  async function signInWithPassword(email: string, password: string) {
+    setIsLoading(true);
+    setUnauthorizedMessage(null);
+    const { error } = await supabase.auth.signInWithPassword({
+      email: email.trim().toLowerCase(),
+      password,
+    });
+    if (error) {
+      setUnauthorizedMessage(`Sign-in failed: ${error.message}`);
+      setIsLoading(false);
+    }
+  }
+
   // Demo sign-in for the isolated demo deployment. Uses a real Supabase
   // email/password session so RLS and role checks behave exactly like production.
   async function signInDemo(persona: DemoPersona) {
@@ -350,6 +366,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isLoading,
         unauthorizedMessage,
         signIn,
+        signInWithPassword,
         signInDemo,
         signOutUser,
         refreshStaffProfile,

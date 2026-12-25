@@ -19,6 +19,7 @@ import {
   LayoutDashboard,
   Mail,
   IndianRupee,
+  ScanFace,
   ScrollText,
   Settings,
   ShieldCheck,
@@ -36,6 +37,7 @@ export type ActiveTab =
   | 'staff'
   | 'staff-login-status'
   | 'payroll'
+  | 'attendance'
   | 'salary-slips'
   | 'email-history'
   | 'reports'
@@ -52,6 +54,7 @@ export type ActiveTab =
   | 'expense-claims'
   | 'notifications'
   | 'staff-dashboard'
+  | 'staff-attendance'
   | 'staff-live-salary'
   | 'staff-salary-history'
   | 'staff-profile'
@@ -80,6 +83,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, isOpe
     { tab: 'dashboard', label: 'Executive Dashboard', icon: LayoutDashboard },
     { tab: 'staff', label: 'Staff Directory', icon: Users },
     { tab: 'payroll', label: 'Payroll & Attendance', icon: Calculator },
+    { tab: 'attendance', label: 'Attendance & Punches', icon: ScanFace },
     { tab: 'leave-requests', label: 'Leave Requests', icon: CalendarDays },
     { tab: 'leave-calendar', label: 'Team Leave Calendar', icon: Calendar },
     { tab: 'resignation-requests', label: 'Resignation Requests', icon: UserMinus },
@@ -99,6 +103,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, isOpe
 
   const staffNavItems: { tab: ActiveTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
     { tab: 'staff-dashboard', label: 'My Dashboard', icon: LayoutDashboard },
+    { tab: 'staff-attendance', label: 'My Attendance', icon: ScanFace },
     { tab: 'staff-live-salary', label: 'Live Salary Tracker', icon: Calculator },
     { tab: 'staff-leave', label: 'Apply for Leave', icon: CalendarDays },
     { tab: 'staff-leave-calendar', label: 'Leave Calendar', icon: Calendar },
