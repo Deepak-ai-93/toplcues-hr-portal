@@ -106,6 +106,14 @@ const AppContent: React.FC = () => {
   }, [role, staffProfile?.id, staffProfile?.acceptedTermsVersionId]);
 
   useEffect(() => {
+    const onPopState = () => {
+      setIsWorkTimeMode(window.location.pathname.startsWith('/worktime'));
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  useEffect(() => {
     if (!isSidebarOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setIsSidebarOpen(false);
@@ -133,14 +141,6 @@ const AppContent: React.FC = () => {
     window.history.pushState({}, '', '/');
     setIsWorkTimeMode(false);
   };
-
-  useEffect(() => {
-    const onPopState = () => {
-      setIsWorkTimeMode(window.location.pathname.startsWith('/worktime'));
-    };
-    window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
-  }, []);
 
   if (!currentUser || !role) {
     if (isWorkTimeMode) {
