@@ -322,9 +322,11 @@ export interface PayrollInputFields {
   earlyLeaveHours: number;
   extraPayment: number;
   extraHours: number;
+  extraHoursClaim?: number;
   holidayWorkingDays: number;
   outdoorWorkingDays: number;
   outstationNightStayDays?: number;
+  outdoorClaim?: number;
   holidayWorkingHours: number;
   remarks?: string;
 }

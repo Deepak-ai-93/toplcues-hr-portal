@@ -423,6 +423,12 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({ onOpenLi
                     <span className="font-semibold tabular-nums">+{formatIndianCurrency(latestRecord.extraHoursPayment)}</span>
                   </div>
                 )}
+                {(latestRecord.extraHoursClaim || 0) > 0 && (
+                  <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800 text-emerald-600">
+                    <span>Extra Hours Claim</span>
+                    <span className="font-semibold tabular-nums">+{formatIndianCurrency(latestRecord.extraHoursClaim || 0)}</span>
+                  </div>
+                )}
                 {latestRecord.holidayDayPayment > 0 && (
                   <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800 text-emerald-600">
                     <span>Full Holiday Work ({latestRecord.holidayWorkingDays} days @ {rules.holidayWorkingDayMultiplier}x)</span>
@@ -433,6 +439,18 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({ onOpenLi
                   <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800 text-emerald-600">
                     <span>Outdoor Duty Allowance ({latestRecord.outdoorWorkingDays} days @ ₹{rules.outdoorWorkRatePerDay}/day)</span>
                     <span className="font-semibold tabular-nums">+{formatIndianCurrency(latestRecord.outdoorPayment)}</span>
+                  </div>
+                )}
+                {(latestRecord.outstationNightStayPayment || 0) > 0 && (
+                  <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800 text-emerald-600">
+                    <span>Outdoor Night Stay ({latestRecord.outstationNightStayDays || 0} nights @ ₹{rules.outstationNightStayRate ?? 500}/night)</span>
+                    <span className="font-semibold tabular-nums">+{formatIndianCurrency(latestRecord.outstationNightStayPayment || 0)}</span>
+                  </div>
+                )}
+                {(latestRecord.outdoorClaim || 0) > 0 && (
+                  <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800 text-emerald-600">
+                    <span>Outdoor Claim</span>
+                    <span className="font-semibold tabular-nums">+{formatIndianCurrency(latestRecord.outdoorClaim || 0)}</span>
                   </div>
                 )}
                 {latestRecord.holidayHourlyPayment > 0 && (

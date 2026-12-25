@@ -255,6 +255,34 @@ test('Decimal hours & addition calculations', () => {
   assert.equal(res.netSalary, 32700);
 });
 
+test('Extra hours claim and outdoor claim add cleanly to net salary', () => {
+  const res = calculatePayroll({
+    monthlySalary: 30000,
+    lwpDays: 0,
+    clDays: 0,
+    elCount: 0,
+    lateCount: 0,
+    extraBreakHours: 0,
+    earlyLeaveHours: 0,
+    extraPayment: 0,
+    extraHours: 2, // 2 * 100 = 200
+    extraHoursClaim: 350, // 350
+    holidayWorkingDays: 0,
+    outdoorWorkingDays: 1, // 1 * 250 = 250
+    outstationNightStayDays: 1, // 1 * 500 = 500
+    outdoorClaim: 400, // 400
+    holidayWorkingHours: 0,
+  }, 30);
+
+  assert.equal(res.extraHoursPayment, 200);
+  assert.equal(res.outdoorPayment, 250);
+  assert.equal(res.outstationNightStayPayment, 500);
+  // Gross Additions = 200 + 350 + 250 + 500 + 400 = 1700
+  assert.equal(res.grossAdditions, 1700);
+  assert.equal(res.grossEarnings, 31700);
+  assert.equal(res.netSalary, 31700);
+});
+
 test('Zero salary and edge case handling', () => {
   const res = calculatePayroll({
     monthlySalary: 0,

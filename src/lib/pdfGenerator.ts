@@ -136,6 +136,7 @@ export function generateSalarySlipPDF(data: SalarySlipPDFData): jsPDF {
   const extraHoursRate = rules?.extraHoursRatePerHour ?? 100;
   const holidayMultiplier = rules?.holidayWorkingDayMultiplier ?? 1.5;
   const outdoorRate = rules?.outdoorWorkRatePerDay ?? 500;
+  const outstationNightStayRate = rules?.outstationNightStayRate ?? 500;
   const holidayHourlyRate = rules?.holidayHourlyRate ?? 150;
   const extraBreakRate = rules?.extraBreakRatePerHour ?? 50;
   const earlyLeaveRate = rules?.earlyLeaveRatePerHour ?? 50;
@@ -348,8 +349,22 @@ export function generateSalarySlipPDF(data: SalarySlipPDFData): jsPDF {
   const earningsList: [string, number][] = [
     ['Basic Monthly Salary', record.monthlySalary],
     [`Extra Working Hours (${record.extraHours || 0} hrs @ Rs. ${extraHoursRate}/hr)`, record.extraHoursPayment],
+    ...((record.extraHoursClaim || 0) > 0
+      ? ([['Extra Hours Claim', record.extraHoursClaim || 0]] as [string, number][])
+      : []),
     [`Full Holiday Working (${record.holidayWorkingDays || 0} days @ ${holidayMultiplier}x)`, record.holidayDayPayment],
     [`Outdoor Duty (${record.outdoorWorkingDays || 0} days @ Rs. ${outdoorRate}/day)`, record.outdoorPayment],
+    ...((record.outstationNightStayPayment || 0) > 0
+      ? ([
+          [
+            `Outdoor Night Stay (${record.outstationNightStayDays || 0} nights @ Rs. ${outstationNightStayRate}/night)`,
+            record.outstationNightStayPayment || 0,
+          ],
+        ] as [string, number][])
+      : []),
+    ...((record.outdoorClaim || 0) > 0
+      ? ([['Outdoor Claim', record.outdoorClaim || 0]] as [string, number][])
+      : []),
     [`Holiday Hourly Duty (${record.holidayWorkingHours || 0} hrs @ Rs. ${holidayHourlyRate}/hr)`, record.holidayHourlyPayment],
     ['Extra Payment / Allowance', record.extraPayment],
   ];

@@ -139,9 +139,11 @@ export function computeLiveSalaryEstimate(params: ComputeLiveSalaryParams): Live
     earlyLeaveHours: roundToPaise((payrollRecord?.earlyLeaveHours ?? 0) + hourlyLeavesToAdd),
     extraPayment: payrollRecord?.extraPayment ?? 0,
     extraHours: (payrollRecord?.extraHours ?? 0) + simExtraHours,
+    extraHoursClaim: payrollRecord?.extraHoursClaim ?? 0,
     holidayWorkingDays: payrollRecord?.holidayWorkingDays ?? 0,
     outdoorWorkingDays: (payrollRecord?.outdoorWorkingDays ?? 0) + simOutdoorDays,
     outstationNightStayDays: (payrollRecord?.outstationNightStayDays ?? 0) + simNightStayDays,
+    outdoorClaim: payrollRecord?.outdoorClaim ?? 0,
     holidayWorkingHours: payrollRecord?.holidayWorkingHours ?? 0,
   };
 

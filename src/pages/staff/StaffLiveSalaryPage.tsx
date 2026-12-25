@@ -135,6 +135,14 @@ export const StaffLiveSalaryPage: React.FC = () => {
                     +{formatIndianCurrency(estimate.breakdown.extraHoursPayment)}
                   </span>
                 </div>
+                {(estimate.inputs.extraHoursClaim ?? 0) > 0 && (
+                  <div className="flex justify-between pt-2">
+                    <span className="text-slate-600 dark:text-slate-400">Extra Hours Claim</span>
+                    <span className="font-mono text-emerald-600">
+                      +{formatIndianCurrency(estimate.inputs.extraHoursClaim ?? 0)}
+                    </span>
+                  </div>
+                )}
                 <div className="flex justify-between pt-2">
                   <span className="text-slate-600 dark:text-slate-400">
                     Holiday Work ({estimate.inputs.holidayWorkingDays}d + {estimate.inputs.holidayWorkingHours}h)
@@ -151,6 +159,14 @@ export const StaffLiveSalaryPage: React.FC = () => {
                     +{formatIndianCurrency(estimate.breakdown.outdoorPayment + (estimate.breakdown.outstationNightStayPayment ?? 0))}
                   </span>
                 </div>
+                {(estimate.inputs.outdoorClaim ?? 0) > 0 && (
+                  <div className="flex justify-between pt-2">
+                    <span className="text-slate-600 dark:text-slate-400">Outdoor Claim</span>
+                    <span className="font-mono text-emerald-600">
+                      +{formatIndianCurrency(estimate.inputs.outdoorClaim ?? 0)}
+                    </span>
+                  </div>
+                )}
                 <div className="flex justify-between pt-2">
                   <span className="text-slate-600 dark:text-slate-400">
                     Approved Expense &amp; Incentive Claims

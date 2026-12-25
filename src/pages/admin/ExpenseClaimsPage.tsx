@@ -3,12 +3,26 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { CheckCircle2, IndianRupee, XCircle } from 'lucide-react';
+import { CheckCircle2, IndianRupee, Plus, X, XCircle } from 'lucide-react';
 import React, { useEffect, useMemo, useState } from 'react';
-import { listExpenseClaims, listStaff, reviewExpenseClaim } from '../../lib/api';
+import {
+  getPayrollRules,
+  listExpenseClaims,
+  listStaff,
+  reviewExpenseClaim,
+  submitExpenseClaim,
+} from '../../lib/api';
 import { useAuth } from '../../lib/authContext';
-import { formatIndianCurrency } from '../../lib/payrollCalculator';
-import type { ExpenseClaim, ExpenseClaimStatus, ExpenseClaimType, StaffProfile } from '../../types';
+import { DEFAULT_PAYROLL_RULES, formatIndianCurrency, roundToPaise } from '../../lib/payrollCalculator';
+import type {
+  ExpenseClaim,
+  ExpenseClaimStatus,
+  ExpenseClaimType,
+  PayrollRuleConfig,
+  StaffProfile,
+} from '../../types';
+
+const MIN_EXTRA_MINUTES = 30;
 
 const STATUS_LABELS: Record<ExpenseClaimStatus, string> = {
   PENDING: 'Pending HR',
@@ -40,23 +54,117 @@ export const ExpenseClaimsPage: React.FC = () => {
   const isHr = role === 'HR';
   const [claims, setClaims] = useState<ExpenseClaim[]>([]);
   const [staffList, setStaffList] = useState<StaffProfile[]>([]);
+  const [rules, setRules] = useState<PayrollRuleConfig>(DEFAULT_PAYROLL_RULES);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reviewingId, setReviewingId] = useState<string | null>(null);
 
+  // On-behalf claim submission modal (HR / CEO)
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [selectedStaffId, setSelectedStaffId] = useState('');
+  const [claimType, setClaimType] = useState<ExpenseClaimType>('OUTDOOR_DAY');
+  const [expenseDate, setExpenseDate] = useState(() =>
+    new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
+  );
+  const [outdoorUnits, setOutdoorUnits] = useState('1');
+  const [extraMinutes, setExtraMinutes] = useState('60');
+  const [amount, setAmount] = useState('');
+  const [description, setDescription] = useState('');
+  const [formError, setFormError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const isOutdoorClaim = claimType === 'OUTDOOR_DAY' || claimType === 'OUTDOOR_NIGHT_STAY';
+  const isExtraHoursClaim = claimType === 'EXTRA_HOURS';
+  const effectiveOutdoorUnits = claimType === 'OUTDOOR_DAY' ? 1 : Number(outdoorUnits) || 0;
+  const outdoorRate =
+    claimType === 'OUTDOOR_NIGHT_STAY'
+      ? rules.outstationNightStayRate ?? 500
+      : rules.outdoorWorkRatePerDay;
+  const computedOutdoorAmount = Math.max(0, effectiveOutdoorUnits * outdoorRate);
+
+  const parsedExtraMinutes = Number(extraMinutes) || 0;
+  const computedExtraHours = roundToPaise(parsedExtraMinutes / 60);
+  const extraHoursRate = rules.extraHoursRatePerHour ?? 100;
+  const computedExtraHoursAmount = roundToPaise(computedExtraHours * extraHoursRate);
+
   useEffect(() => {
     setIsLoading(true);
     setLoadError(null);
-    Promise.all([listExpenseClaims(), listStaff()])
-      .then(([claimRows, staffRows]) => {
+    Promise.all([
+      listExpenseClaims(),
+      listStaff(),
+      getPayrollRules(DEFAULT_PAYROLL_RULES.id).catch(() => null),
+    ])
+      .then(([claimRows, staffRows, loadedRules]) => {
         setClaims(claimRows);
         setStaffList(staffRows);
+        if (loadedRules) setRules(loadedRules);
       })
       .catch((err) => {
         setLoadError(err instanceof Error ? err.message : 'Failed to load expense claims.');
       })
       .finally(() => setIsLoading(false));
   }, []);
+
+  const activeStaff = useMemo(
+    () => staffList.filter((s) => s.status === 'Active'),
+    [staffList]
+  );
+
+  async function handleSubmitOnBehalf(e: React.FormEvent) {
+    e.preventDefault();
+    setFormError(null);
+    if (!selectedStaffId) {
+      setFormError('Please select an active staff member.');
+      return;
+    }
+    if (isExtraHoursClaim && parsedExtraMinutes < MIN_EXTRA_MINUTES) {
+      setFormError('Minimum 30 minutes (0.5 hr) is required to claim extra hours.');
+      return;
+    }
+    const numericAmount = isOutdoorClaim
+      ? computedOutdoorAmount
+      : isExtraHoursClaim
+      ? computedExtraHoursAmount
+      : Number(amount);
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0 || !description.trim()) {
+      setFormError('Please enter a valid amount and description.');
+      return;
+    }
+    setSaving(true);
+    try {
+      const unitsLabel =
+        claimType === 'OUTDOOR_DAY'
+          ? '1 day'
+          : claimType === 'OUTDOOR_NIGHT_STAY'
+          ? `${effectiveOutdoorUnits} night(s)`
+          : '';
+      const finalDescription = isOutdoorClaim
+        ? `${unitsLabel} @ ₹${outdoorRate} — ${description.trim()}`
+        : isExtraHoursClaim
+        ? `${parsedExtraMinutes} min (${computedExtraHours} hr) @ ₹${extraHoursRate}/hr — ${description.trim()}`
+        : description.trim();
+      const created = await submitExpenseClaim({
+        claimType,
+        expenseDate,
+        amount: numericAmount,
+        description: finalDescription,
+        staffId: selectedStaffId,
+      });
+      setClaims((prev) => [created, ...prev]);
+      setIsModalOpen(false);
+      setSelectedStaffId('');
+      setOutdoorUnits('1');
+      setExtraMinutes('60');
+      setAmount('');
+      setDescription('');
+      setFormError(null);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Failed to submit claim.');
+    } finally {
+      setSaving(false);
+    }
+  }
 
   const staffById = useMemo(() => new Map(staffList.map((s) => [s.id, s])), [staffList]);
 
@@ -80,13 +188,31 @@ export const ExpenseClaimsPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">
-          Expenses & Incentives
-        </h1>
-        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-          Two-step approval: HR reviews first, then CEO final approval. Approved outdoor work and extra hours pay are automatically added to payroll.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">
+            Expenses & Incentives
+          </h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+            Two-step approval: HR reviews first, then CEO final approval. Approved outdoor work and extra hours pay are automatically added to payroll.
+          </p>
+        </div>
+        {(isHr || isCeo) && (
+          <button
+            type="button"
+            onClick={() => {
+              setFormError(null);
+              if (!selectedStaffId && activeStaff.length > 0) {
+                setSelectedStaffId(activeStaff[0].id);
+              }
+              setIsModalOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-indigo-600 text-white hover:bg-indigo-700"
+          >
+            <Plus className="w-4 h-4" />
+            New Claim (On Behalf)
+          </button>
+        )}
       </div>
 
       {loadError && (
@@ -184,6 +310,170 @@ export const ExpenseClaimsPage: React.FC = () => {
           </table>
         </div>
       </div>
+
+      {isModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 w-full max-w-md shadow-xl overflow-hidden">
+            <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                Submit Claim on Behalf of Staff
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIsModalOpen(false)}
+                className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSubmitOnBehalf} className="p-4 space-y-3 text-xs">
+              {formError && (
+                <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-300">
+                  {formError}
+                </div>
+              )}
+              <div>
+                <label className="block font-medium mb-1">Employee *</label>
+                <select
+                  required
+                  value={selectedStaffId}
+                  onChange={(e) => setSelectedStaffId(e.target.value)}
+                  className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                >
+                  <option value="">Select active employee...</option>
+                  {activeStaff.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.fullName} ({s.employeeCode})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block font-medium mb-1">Category *</label>
+                <select
+                  value={claimType}
+                  onChange={(e) => {
+                    setClaimType(e.target.value as ExpenseClaimType);
+                    setFormError(null);
+                  }}
+                  className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                >
+                  {Object.entries(CLAIM_LABELS).map(([key, label]) => (
+                    <option key={key} value={key}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-medium mb-1">Date *</label>
+                  <input
+                    type="date"
+                    required
+                    value={expenseDate}
+                    onChange={(e) => setExpenseDate(e.target.value)}
+                    className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                  />
+                </div>
+                {isOutdoorClaim ? (
+                  <div>
+                    <label className="block font-medium mb-1">
+                      {claimType === 'OUTDOOR_NIGHT_STAY' ? 'Nights Stayed *' : 'Outdoor Days (Fixed)'}
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      step="1"
+                      required
+                      disabled={claimType === 'OUTDOOR_DAY'}
+                      value={claimType === 'OUTDOOR_DAY' ? '1' : outdoorUnits}
+                      onChange={(e) => setOutdoorUnits(e.target.value)}
+                      className={`w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 ${
+                        claimType === 'OUTDOOR_DAY'
+                          ? 'bg-slate-100 dark:bg-slate-800/70 text-slate-500 cursor-not-allowed'
+                          : 'bg-slate-50 dark:bg-slate-800'
+                      }`}
+                    />
+                  </div>
+                ) : isExtraHoursClaim ? (
+                  <div>
+                    <label className="block font-medium mb-1">Extra Minutes (Min 30) *</label>
+                    <input
+                      type="number"
+                      min={MIN_EXTRA_MINUTES}
+                      step="15"
+                      required
+                      value={extraMinutes}
+                      onChange={(e) => {
+                        setExtraMinutes(e.target.value);
+                        setFormError(null);
+                      }}
+                      className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                    />
+                  </div>
+                ) : (
+                  <div>
+                    <label className="block font-medium mb-1">Amount *</label>
+                    <input
+                      type="number"
+                      min="1"
+                      step="0.01"
+                      required
+                      value={amount}
+                      onChange={(e) => setAmount(e.target.value)}
+                      className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                    />
+                  </div>
+                )}
+              </div>
+              {isExtraHoursClaim && (
+                <div className="p-2.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-900/60 text-[11px] text-indigo-800 dark:text-indigo-200 flex items-center justify-between">
+                  <span>
+                    {parsedExtraMinutes} min ({computedExtraHours} hr) × ₹{extraHoursRate}/hr (Auto-added on CEO approval)
+                  </span>
+                  <span className="font-bold font-mono">{formatIndianCurrency(computedExtraHoursAmount)}</span>
+                </div>
+              )}
+              {isOutdoorClaim && (
+                <div className="p-2.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-900/60 text-[11px] text-indigo-800 dark:text-indigo-200 flex items-center justify-between">
+                  <span>
+                    {effectiveOutdoorUnits} {claimType === 'OUTDOOR_NIGHT_STAY' ? 'night(s)' : 'day'} × ₹{outdoorRate} (Auto-added on CEO approval)
+                  </span>
+                  <span className="font-bold font-mono">{formatIndianCurrency(computedOutdoorAmount)}</span>
+                </div>
+              )}
+              <div>
+                <label className="block font-medium mb-1">Details / Bill Reference *</label>
+                <textarea
+                  rows={3}
+                  required
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="Trip details, extra work reason, bill number..."
+                  className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsModalOpen(false)}
+                  className="px-3 py-1.5 rounded-lg font-medium text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="px-3.5 py-1.5 rounded-lg font-semibold bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50"
+                >
+                  {saving ? 'Submitting...' : 'Submit Claim'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
