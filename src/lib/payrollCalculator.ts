@@ -191,6 +191,8 @@ export function calculatePayroll(
   const holidayWorkingHours = Math.max(0, finiteOr(inputs.holidayWorkingHours, 0));
   const holidayHourlyPayment = roundToPaise(holidayWorkingHours * holidayHourlyRate);
 
+  const expenseClaimsTotal = Math.max(0, finiteOr(inputs.expenseClaimsTotal, 0));
+
   const grossAdditions = roundToPaise(
     extraPayment +
     extraHoursPayment +
@@ -199,7 +201,8 @@ export function calculatePayroll(
     outdoorPayment +
     outstationNightStayPayment +
     outdoorClaim +
-    holidayHourlyPayment
+    holidayHourlyPayment +
+    expenseClaimsTotal
   );
 
   const grossEarnings = roundToPaise(monthlySalary + grossAdditions);

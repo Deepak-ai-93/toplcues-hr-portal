@@ -328,6 +328,7 @@ export interface PayrollInputFields {
   outstationNightStayDays?: number;
   outdoorClaim?: number;
   holidayWorkingHours: number;
+  expenseClaimsTotal?: number;
   remarks?: string;
 }
 

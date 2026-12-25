@@ -366,6 +366,9 @@ export function generateSalarySlipPDF(data: SalarySlipPDFData): jsPDF {
       ? ([['Outdoor Claim', record.outdoorClaim || 0]] as [string, number][])
       : []),
     [`Holiday Hourly Duty (${record.holidayWorkingHours || 0} hrs @ Rs. ${holidayHourlyRate}/hr)`, record.holidayHourlyPayment],
+    ...((record.expenseClaimsTotal || 0) > 0
+      ? ([['Approved Expenses & Incentives', record.expenseClaimsTotal || 0]] as [string, number][])
+      : []),
     ['Extra Payment / Allowance', record.extraPayment],
   ];
 

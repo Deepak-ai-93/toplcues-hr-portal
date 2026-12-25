@@ -24,24 +24,23 @@ export function subscribeToNotifications(
         filter: `recipient_uid=eq.${recipientUid}`,
       },
       (payload) => {
-        const raw = payload.new as Record<string, unknown>;
-        if (!raw) return;
-        const mapped: Notification = {
-          id: String(raw.id),
-          recipientUid: String(raw.recipient_uid),
-          recipientEmail: String(raw.recipient_email),
-          actorUid: raw.actor_uid ? String(raw.actor_uid) : undefined,
-          actorEmail: raw.actor_email ? String(raw.actor_email) : undefined,
-          actorRole: raw.actor_role ? String(raw.actor_role) : undefined,
-          type: raw.type as Notification['type'],
-          entityType: raw.entity_type as Notification['entityType'],
-          entityId: String(raw.entity_id),
-          title: String(raw.title),
-          message: String(raw.message),
-          readAt: raw.read_at ? String(raw.read_at) : undefined,
-          createdAt: String(raw.created_at),
-        };
-        onInsert(mapped);
+        const row = payload.new as Record<string, unknown>;
+        if (!row || !row.id) return;
+        onInsert({
+          id: String(row.id),
+          recipientUid: String(row.recipient_uid),
+          recipientEmail: String(row.recipient_email),
+          actorUid: row.actor_uid ? String(row.actor_uid) : undefined,
+          actorEmail: row.actor_email ? String(row.actor_email) : undefined,
+          actorRole: row.actor_role ? String(row.actor_role) : undefined,
+          type: String(row.type) as Notification['type'],
+          entityType: String(row.entity_type) as Notification['entityType'],
+          entityId: String(row.entity_id),
+          title: String(row.title),
+          message: String(row.message),
+          readAt: row.read_at ? String(row.read_at) : undefined,
+          createdAt: String(row.created_at),
+        });
       }
     )
     .subscribe();
@@ -52,7 +51,8 @@ export function subscribeToNotifications(
 }
 
 /**
- * Subscribe to real-time changes on public.leave_requests (optionally scoped to one staffId).
+ * Subscribe to real-time changes on public.leave_requests so HR, CEO, and staff
+ * portals stay synchronized when leaves are applied, approved, rejected, or cancelled.
  */
 export function subscribeToLeaveRequests(
   onChange: () => void,
@@ -76,7 +76,7 @@ export function subscribeToLeaveRequests(
 }
 
 /**
- * Subscribe to real-time changes on public.leave_cancellations (optionally scoped to one staffId).
+ * Subscribe to real-time changes on public.leave_cancellations.
  */
 export function subscribeToLeaveCancellations(
   onChange: () => void,
@@ -111,6 +111,24 @@ export function subscribeToStaffLoginStatus(onChange: () => void): () => void {
       onChange();
     })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'staff' }, () => {
+      onChange();
+    })
+    .subscribe();
+
+  return () => {
+    void supabase.removeChannel(channel);
+  };
+}
+
+/**
+ * Subscribe to real-time changes on public.expense_claims so HR & CEO payroll
+ * reflects newly approved expense/incentive/outdoor/extra-hours/holiday claims instantly.
+ */
+export function subscribeToExpenseClaims(onChange: () => void): () => void {
+  const channelName = `expense_claims:${++channelSeq}`;
+  const channel = supabase
+    .channel(channelName)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'expense_claims' }, () => {
       onChange();
     })
     .subscribe();

@@ -128,6 +128,18 @@ export function computeLiveSalaryEstimate(params: ComputeLiveSalaryParams): Live
         )
         .reduce((sum, req) => sum + (Number(req.leaveHours) || 0), 0);
 
+  const approvedExpenseClaimsFromList = roundToPaise(
+    expenseClaims
+      .filter((c) => c.status === 'APPROVED' && c.expenseDate.slice(0, 7) === month)
+      .reduce((sum, c) => sum + (Number(c.amount) || 0), 0)
+  );
+
+  // Avoid double-counting claims already synced into payrollRecord columns
+  const hasSyncedPayroll = Boolean(payrollRecord);
+  const unsyncedReimbursements = hasSyncedPayroll
+    ? 0
+    : approvedExpenseClaimsFromList;
+
   const inputs: PayrollInputFields = {
     monthlySalary: payrollRecord?.monthlySalary ?? staffProfile.monthlySalary,
     salarySegments,
@@ -145,17 +157,18 @@ export function computeLiveSalaryEstimate(params: ComputeLiveSalaryParams): Live
     outstationNightStayDays: (payrollRecord?.outstationNightStayDays ?? 0) + simNightStayDays,
     outdoorClaim: payrollRecord?.outdoorClaim ?? 0,
     holidayWorkingHours: payrollRecord?.holidayWorkingHours ?? 0,
+    expenseClaimsTotal: payrollRecord?.expenseClaimsTotal ?? 0,
   };
 
   const breakdown = calculatePayroll(inputs, payrollDays, rules);
 
-  const approvedExpensesTotal = roundToPaise(
-    expenseClaims
-      .filter((c) => c.status === 'APPROVED' && c.expenseDate.slice(0, 7) === month)
-      .reduce((sum, c) => sum + (Number(c.amount) || 0), 0)
-  );
+  const approvedExpensesTotal = hasSyncedPayroll
+    ? roundToPaise(payrollRecord?.expenseClaimsTotal ?? 0)
+    : unsyncedReimbursements;
 
-  const estimatedTotalPayout = roundToPaise(breakdown.netSalary + approvedExpensesTotal);
+  const estimatedTotalPayout = hasSyncedPayroll
+    ? breakdown.netSalary
+    : roundToPaise(breakdown.netSalary + approvedExpensesTotal);
 
   return {
     month,

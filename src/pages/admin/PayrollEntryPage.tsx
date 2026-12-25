@@ -42,7 +42,7 @@ import {
   updatePayrollPeriod,
   updatePayrollRecord
 } from '../../lib/api';
-import { subscribeToLeaveRequests } from '../../lib/notificationService';
+import { subscribeToExpenseClaims, subscribeToLeaveRequests } from '../../lib/notificationService';
 import { logAuditEvent } from '../../lib/auditLogger';
 import { queueOrSendSalarySlipEmail } from '../../lib/emailService';
 import { generateSalarySlipPDF, getSalarySlipFileName } from '../../lib/pdfGenerator';
@@ -85,6 +85,8 @@ export const PayrollEntryPage: React.FC = () => {
         holidayDayPending: number;
         holidayHoursApproved: number;
         holidayHoursPending: number;
+        expenseApproved: number;
+        expensePending: number;
       }
     >
   >({});
@@ -118,12 +120,20 @@ export const PayrollEntryPage: React.FC = () => {
   }, [periodId]);
 
   useEffect(() => {
-    const unsubscribe = subscribeToLeaveRequests(() => {
+    const unsubscribeLeaves = subscribeToLeaveRequests(() => {
       if (!hasUnsavedChanges) {
         void loadPayrollData(periodId);
       }
     });
-    return () => unsubscribe();
+    const unsubscribeClaims = subscribeToExpenseClaims(() => {
+      if (!hasUnsavedChanges) {
+        void loadPayrollData(periodId);
+      }
+    });
+    return () => {
+      unsubscribeLeaves();
+      unsubscribeClaims();
+    };
   }, [periodId, hasUnsavedChanges]);
 
   async function loadPayrollData(pId: string) {
@@ -200,6 +210,8 @@ export const PayrollEntryPage: React.FC = () => {
           holidayDayPending: number;
           holidayHoursApproved: number;
           holidayHoursPending: number;
+          expenseApproved: number;
+          expensePending: number;
         }
       > = {};
       for (const claim of allExpenseClaims) {
@@ -216,6 +228,8 @@ export const PayrollEntryPage: React.FC = () => {
             holidayDayPending: 0,
             holidayHoursApproved: 0,
             holidayHoursPending: 0,
+            expenseApproved: 0,
+            expensePending: 0,
           });
         const amt = Number(claim.amount) || 0;
         if (claim.claimType === 'EXTRA_HOURS') {
@@ -230,6 +244,9 @@ export const PayrollEntryPage: React.FC = () => {
         } else if (claim.claimType === 'HOLIDAY_HOURS') {
           if (claim.status === 'APPROVED') entry.holidayHoursApproved = roundToPaise(entry.holidayHoursApproved + amt);
           else entry.holidayHoursPending = roundToPaise(entry.holidayHoursPending + amt);
+        } else {
+          if (claim.status === 'APPROVED') entry.expenseApproved = roundToPaise(entry.expenseApproved + amt);
+          else entry.expensePending = roundToPaise(entry.expensePending + amt);
         }
       }
       setClaimSummaryByStaff(nextClaimSummary);
@@ -283,6 +300,10 @@ export const PayrollEntryPage: React.FC = () => {
               outstationNightStayDays: existing.outstationNightStayDays ?? 0,
               outdoorClaim: existing.outdoorClaim ?? 0,
               holidayWorkingHours: existing.holidayWorkingHours,
+              expenseClaimsTotal: Math.max(
+                existing.expenseClaimsTotal ?? 0,
+                nextClaimSummary[staff.id]?.expenseApproved ?? 0
+              ),
             },
             days,
             loadedRules
@@ -324,6 +345,7 @@ export const PayrollEntryPage: React.FC = () => {
           outstationNightStayDays: 0,
           outdoorClaim: 0,
           holidayWorkingHours: 0,
+          expenseClaimsTotal: nextClaimSummary[staff.id]?.expenseApproved ?? 0,
           remarks: '',
         };
 
@@ -410,6 +432,7 @@ export const PayrollEntryPage: React.FC = () => {
             outstationNightStayDays: updated.outstationNightStayDays ?? 0,
             outdoorClaim: updated.outdoorClaim ?? 0,
             holidayWorkingHours: updated.holidayWorkingHours,
+            expenseClaimsTotal: updated.expenseClaimsTotal ?? 0,
           },
           period?.daysInMonth || 31,
           rules
@@ -631,11 +654,11 @@ export const PayrollEntryPage: React.FC = () => {
     if (records.length === 0) return;
     const days = period?.daysInMonth || getDaysInPeriod(periodId);
     const header =
-      'Employee Code,Full Name,Department,Base Salary,Present Days,LWP,CL,EL,Late,Extra Break Hrs,Early Leave Hrs,Extra Pay,OT Hrs,Extra Hours Claim,Hol Days,Outdoor Days,Night Stay Days,Outdoor Claim,Hol Hrs,+Additions,-Deductions,Net Payout,Remarks';
+      'Employee Code,Full Name,Department,Base Salary,Present Days,LWP,CL,EL,Late,Extra Break Hrs,Early Leave Hrs,Extra Pay,OT Hrs,Extra Hours Claim,Hol Days,Outdoor Days,Night Stay Days,Outdoor Claim,Hol Hrs,Expenses/Incentives,+Additions,-Deductions,Net Payout,Remarks';
     const rows = records.map((r) => {
       const presentDays = Math.max(0, roundToPaise(days - (r.lwpDays || 0) - (r.clDays || 0) - (r.elCount || 0)));
       const safeRemarks = (r.remarks || '').replace(/"/g, '""');
-      return `"${r.employeeCode}","${r.fullName}","${r.department}",${r.monthlySalary},${presentDays},${r.lwpDays || 0},${r.clDays || 0},${r.elCount || 0},${r.lateCount || 0},${r.extraBreakHours || 0},${r.earlyLeaveHours || 0},${r.extraPayment || 0},${r.extraHours || 0},${r.extraHoursClaim || 0},${r.holidayWorkingDays || 0},${r.outdoorWorkingDays || 0},${r.outstationNightStayDays || 0},${r.outdoorClaim || 0},${r.holidayWorkingHours || 0},${r.grossAdditions || 0},${r.totalDeductions || 0},${r.netSalary || 0},"${safeRemarks}"`;
+      return `"${r.employeeCode}","${r.fullName}","${r.department}",${r.monthlySalary},${presentDays},${r.lwpDays || 0},${r.clDays || 0},${r.elCount || 0},${r.lateCount || 0},${r.extraBreakHours || 0},${r.earlyLeaveHours || 0},${r.extraPayment || 0},${r.extraHours || 0},${r.extraHoursClaim || 0},${r.holidayWorkingDays || 0},${r.outdoorWorkingDays || 0},${r.outstationNightStayDays || 0},${r.outdoorClaim || 0},${r.holidayWorkingHours || 0},${r.expenseClaimsTotal || 0},${r.grossAdditions || 0},${r.totalDeductions || 0},${r.netSalary || 0},"${safeRemarks}"`;
     });
     const blob = new Blob([`${header}\n${rows.join('\n')}`], { type: 'text/csv;charset=utf-8;' });
     const link = document.createElement('a');
@@ -978,7 +1001,7 @@ export const PayrollEntryPage: React.FC = () => {
                 <th colSpan={2} className="py-1.5 px-3 text-center bg-[#3b526b] text-white border-r border-white/20">
                   Time Deductions
                 </th>
-                <th colSpan={8} className="py-1.5 px-3 text-center bg-[#4f772d] text-white border-r border-white/20">
+                <th colSpan={9} className="py-1.5 px-3 text-center bg-[#4f772d] text-white border-r border-white/20">
                   Additional Earnings
                 </th>
                 <th colSpan={1} className="py-1.5 px-3 text-center bg-[#0b3954] text-white border-r border-white/20">
@@ -1011,6 +1034,7 @@ export const PayrollEntryPage: React.FC = () => {
                 {renderSortHeader('Outdoor Night Stay', 'outstationNightStayDays', 'center')}
                 {renderSortHeader('Outdoor Claim (₹)', 'outdoorClaim', 'center')}
                 {renderSortHeader('Holiday Work Hours', 'holidayWorkingHours', 'center')}
+                {renderSortHeader('Expenses / Incentives (₹)', 'expenseClaimsTotal', 'center')}
                 {renderSortHeader('Net Salary', 'netSalary', 'right')}
                 {renderSortHeader('Remarks', 'remarks', 'center')}
               </tr>
@@ -1018,7 +1042,7 @@ export const PayrollEntryPage: React.FC = () => {
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {displayedRecords.length === 0 ? (
                 <tr>
-                  <td colSpan={19} className="py-8 text-center text-slate-400">
+                  <td colSpan={20} className="py-8 text-center text-slate-400">
                     No active staff found for this payroll cycle.
                   </td>
                 </tr>
@@ -1291,6 +1315,39 @@ export const PayrollEntryPage: React.FC = () => {
                       })()}
                     </td>
 
+                    {/* Approved Expenses & Incentives (Petrol, Food, Telecaller, Other) */}
+                    <td className="py-2 px-2 text-center">
+                      <DecimalInput
+                        value={r.expenseClaimsTotal || 0}
+                        disabled={isLocked}
+                        onChange={(value) => handleInputChange(r.staffId, 'expenseClaimsTotal', value)}
+                      />
+                      {(() => {
+                        const cs = claimSummaryByStaff[r.staffId];
+                        if (!cs || (cs.expenseApproved <= 0 && cs.expensePending <= 0)) return null;
+                        return (
+                          <div className="flex flex-col items-center mt-0.5 text-[9px] leading-tight font-mono whitespace-nowrap">
+                            {cs.expenseApproved > 0 && (
+                              <span
+                                className="text-emerald-600 dark:text-emerald-400"
+                                title="CEO-approved Petrol/Food/Incentive/Other claims auto-synced"
+                              >
+                                App: ₹{cs.expenseApproved}
+                              </span>
+                            )}
+                            {cs.expensePending > 0 && (
+                              <span
+                                className="text-amber-600 dark:text-amber-400"
+                                title="Pending / HR-approved Petrol/Food/Incentive/Other claims awaiting final approval"
+                              >
+                                Pend: ₹{cs.expensePending}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })()}
+                    </td>
+
                     {/* Net Salary Payable */}
                     <td className="py-2 px-3 text-right font-bold text-indigo-950 dark:text-indigo-200 bg-indigo-50/50 dark:bg-indigo-950/30 tabular-nums border-r border-slate-200/70 dark:border-slate-800">
                       {formatIndianCurrency(r.netSalary)}
@@ -1500,6 +1557,12 @@ export const PayrollEntryPage: React.FC = () => {
                     <span>Holiday Hourly ({previewRecord.holidayWorkingHours} hrs × ₹{rules.holidayHourlyRate}):</span>
                     <span className="font-mono tabular-nums">+{formatIndianCurrency(previewRecord.holidayHourlyPayment)}</span>
                   </div>
+                  {(previewRecord.expenseClaimsTotal || 0) > 0 && (
+                    <div className="p-2.5 flex justify-between">
+                      <span>Approved Expenses &amp; Incentives (Petrol / Food / Incentive / Other):</span>
+                      <span className="font-mono tabular-nums">+{formatIndianCurrency(previewRecord.expenseClaimsTotal || 0)}</span>
+                    </div>
+                  )}
                 </div>
               </div>
 

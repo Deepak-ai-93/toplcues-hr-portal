@@ -195,6 +195,7 @@ function normalizeRecord(raw: PayrollRecord): PayrollRecord {
     outstationNightStayDays: num(raw.outstationNightStayDays, 0),
     outdoorClaim: num(raw.outdoorClaim, 0),
     holidayWorkingHours: num(raw.holidayWorkingHours, 0),
+    expenseClaimsTotal: num(raw.expenseClaimsTotal, 0),
     payrollDays: Math.max(1, Math.round(num(raw.payrollDays, 30))),
     perDaySalary: num(raw.perDaySalary, 0),
     lwpDeduction: num(raw.lwpDeduction, 0),
@@ -370,6 +371,7 @@ export async function recalculateOpenPayrollPeriods(rules: PayrollRuleConfig): P
           outstationNightStayDays: record.outstationNightStayDays ?? 0,
           outdoorClaim: record.outdoorClaim ?? 0,
           holidayWorkingHours: record.holidayWorkingHours,
+          expenseClaimsTotal: record.expenseClaimsTotal ?? 0,
         },
         days,
         normalizedRules

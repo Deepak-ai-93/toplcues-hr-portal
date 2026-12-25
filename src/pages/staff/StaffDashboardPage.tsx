@@ -459,6 +459,12 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({ onOpenLi
                     <span className="font-semibold tabular-nums">+{formatIndianCurrency(latestRecord.holidayHourlyPayment)}</span>
                   </div>
                 )}
+                {(latestRecord.expenseClaimsTotal || 0) > 0 && (
+                  <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800 text-emerald-600">
+                    <span>Approved Expenses &amp; Incentives</span>
+                    <span className="font-semibold tabular-nums">+{formatIndianCurrency(latestRecord.expenseClaimsTotal || 0)}</span>
+                  </div>
+                )}
                 {latestRecord.lwpDeduction > 0 && (
                   <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800 text-amber-600">
                     <span>Leave Without Pay (LWP: {latestRecord.lwpDays} days)</span>
