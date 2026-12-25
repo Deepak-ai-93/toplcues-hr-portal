@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Camera, CheckCircle2, Loader2, ScanFace, Trash2, X } from 'lucide-react';
+import { Camera, CheckCircle2, Loader2, ScanFace, Trash2, Upload, X } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   deleteStaffFaceProfile,
@@ -34,13 +34,16 @@ export const FaceEnrollmentModal: React.FC<FaceEnrollmentModalProps> = ({
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [modelsReady, setModelsReady] = useState(false);
   const [descriptors, setDescriptors] = useState<number[][]>([]);
+  const [previewUrls, setPreviewUrls] = useState<string[]>([]);
   const [refBlob, setRefBlob] = useState<Blob | null>(null);
   const [pin, setPin] = useState('');
   const [consentChecked, setConsentChecked] = useState(true);
   const [capturing, setCapturing] = useState(false);
+  const [uploadingFiles, setUploadingFiles] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -93,15 +96,91 @@ export const FaceEnrollmentModal: React.FC<FaceEnrollmentModalProps> = ({
         setError('Lighting is too dark. Move to a brighter area and retry.');
         return;
       }
-      if (descriptors.length === 0) {
+      if (descriptors.length === 0 && videoRef.current) {
         const blob = await compressSelfieToJpeg(videoRef.current, 480, 0.72);
         setRefBlob(blob);
+        if (blob) setPreviewUrls((prev) => [...prev, URL.createObjectURL(blob)]);
+      } else if (videoRef.current) {
+        const blob = await compressSelfieToJpeg(videoRef.current, 240, 0.65);
+        if (blob) setPreviewUrls((prev) => [...prev, URL.createObjectURL(blob)]);
       }
       setDescriptors((prev) => [...prev, result.descriptor]);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Capture failed.');
     } finally {
       setCapturing(false);
+    }
+  }
+
+  async function handleUploadPhotos(e: React.ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (files.length === 0) return;
+
+    const remainingSlots = Math.max(0, 3 - descriptors.length);
+    if (remainingSlots === 0) {
+      setError('Already have 3 face angles. Remove or save first.');
+      return;
+    }
+
+    setError(null);
+    setUploadingFiles(true);
+    try {
+      const toProcess = files.slice(0, remainingSlots);
+      const addedDescriptors: number[][] = [];
+      const addedPreviews: string[] = [];
+      let nextRefBlob: Blob | null = refBlob;
+      const failedNames: string[] = [];
+
+      for (const file of toProcess) {
+        const objectUrl = URL.createObjectURL(file);
+        try {
+          const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+            const el = new Image();
+            el.onload = () => resolve(el);
+            el.onerror = () => reject(new Error(`Could not read ${file.name}`));
+            el.src = objectUrl;
+          });
+
+          const result = await extractFaceDescriptor(img, 416);
+          if (!result) {
+            failedNames.push(file.name);
+            URL.revokeObjectURL(objectUrl);
+            continue;
+          }
+
+          addedDescriptors.push(result.descriptor);
+          addedPreviews.push(objectUrl);
+
+          if (!nextRefBlob) {
+            const canvas = document.createElement('canvas');
+            const scale = Math.min(1, 480 / (img.naturalWidth || 480));
+            canvas.width = Math.round((img.naturalWidth || 480) * scale);
+            canvas.height = Math.round((img.naturalHeight || 480) * scale);
+            const ctx = canvas.getContext('2d');
+            if (ctx) {
+              ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+              nextRefBlob = await new Promise<Blob | null>((res) =>
+                canvas.toBlob((b) => res(b), 'image/jpeg', 0.72)
+              );
+            }
+          }
+        } catch {
+          failedNames.push(file.name);
+          URL.revokeObjectURL(objectUrl);
+        }
+      }
+
+      if (addedDescriptors.length > 0) {
+        setDescriptors((prev) => [...prev, ...addedDescriptors]);
+        setPreviewUrls((prev) => [...prev, ...addedPreviews]);
+        if (nextRefBlob && !refBlob) setRefBlob(nextRefBlob);
+      }
+      if (failedNames.length > 0) {
+        setError(`No clear face detected in: ${failedNames.join(', ')}. Try brighter front photos.`);
+      }
+    } finally {
+      setUploadingFiles(false);
     }
   }
 
@@ -187,7 +266,7 @@ export const FaceEnrollmentModal: React.FC<FaceEnrollmentModalProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
               {[0, 1, 2].map((idx) => (
                 <span
@@ -203,16 +282,60 @@ export const FaceEnrollmentModal: React.FC<FaceEnrollmentModalProps> = ({
                 </span>
               ))}
             </div>
-            <button
-              type="button"
-              disabled={!modelsReady || capturing || descriptors.length >= 3}
-              onClick={() => void handleCapture()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-semibold hover:bg-indigo-700 disabled:opacity-50"
-            >
-              {capturing || !modelsReady ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Camera className="w-3.5 h-3.5" />}
-              <span>{!modelsReady ? 'Loading AI...' : 'Capture Angle'}</span>
-            </button>
+            <div className="flex items-center gap-1.5">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                multiple
+                onChange={(e) => void handleUploadPhotos(e)}
+                className="hidden"
+              />
+              <button
+                type="button"
+                disabled={!modelsReady || uploadingFiles || descriptors.length >= 3}
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-semibold hover:bg-slate-50 disabled:opacity-50"
+              >
+                {uploadingFiles ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                <span>Upload Photos</span>
+              </button>
+              <button
+                type="button"
+                disabled={!modelsReady || capturing || uploadingFiles || descriptors.length >= 3}
+                onClick={() => void handleCapture()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-semibold hover:bg-indigo-700 disabled:opacity-50"
+              >
+                {capturing || !modelsReady ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Camera className="w-3.5 h-3.5" />}
+                <span>{!modelsReady ? 'Loading AI...' : 'Capture Angle'}</span>
+              </button>
+            </div>
           </div>
+
+          {previewUrls.length > 0 && (
+            <div className="flex items-center gap-2">
+              {previewUrls.map((url, idx) => (
+                <img
+                  key={`${url}-${idx}`}
+                  src={url}
+                  alt={`Angle ${idx + 1}`}
+                  className="w-16 h-16 rounded-lg object-cover border border-emerald-300 dark:border-emerald-700"
+                />
+              ))}
+              <button
+                type="button"
+                onClick={() => {
+                  setDescriptors([]);
+                  setPreviewUrls([]);
+                  setRefBlob(null);
+                  setError(null);
+                }}
+                className="text-[11px] text-slate-500 hover:text-rose-600 underline ml-1"
+              >
+                Clear
+              </button>
+            </div>
+          )}
 
           <div>
             <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
