@@ -19,6 +19,8 @@ import {
   LogOut,
   RefreshCw,
   Sun,
+  Volume2,
+  VolumeX,
   Wifi,
   WifiOff,
   X,
@@ -45,6 +47,15 @@ import {
   listOfflinePunches,
   removeOfflinePunch,
 } from '../../lib/worktimeOfflineQueue';
+import { pickWorkTimeGreeting, type FaceMood, type GreetingLanguage } from '../../lib/worktimeGreetings';
+import {
+  getStoredGreetingLanguage,
+  getStoredVoiceMuted,
+  setStoredGreetingLanguage,
+  setStoredVoiceMuted,
+  speakWorkTimeGreeting,
+  unlockSpeechOnUserTap,
+} from '../../lib/worktimeVoice';
 import type {
   AttendancePunchType,
   WorkTimeRosterMember,
@@ -121,19 +132,25 @@ export const WorkTimePunchPage: React.FC<WorkTimePunchPageProps> = ({ onExitToPo
   const [rosterError, setRosterError] = useState<string | null>(null);
   const [failedAttempts, setFailedAttempts] = useState<number>(0);
 
-  // Active matched employee waiting for punch confirmation
+  // Active matched employee waiting for punch confirmation (mood stays strictly local on-device!)
   const [matched, setMatched] = useState<{
     member: WorkTimeRosterMember;
     distance: number;
     liveness: number;
     action: AttendancePunchType;
+    mood: FaceMood;
   } | null>(null);
+
+  const [voiceMuted, setVoiceMuted] = useState<boolean>(() => getStoredVoiceMuted());
+  const [greetingLang, setGreetingLang] = useState<GreetingLanguage>(() => getStoredGreetingLanguage());
 
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [confirmBanner, setConfirmBanner] = useState<{
     ok: boolean;
     title: string;
     subtitle: string;
+    greetingText?: string;
+    greetingEmoji?: string;
   } | null>(null);
 
   // 4-digit PIN fallback modal
@@ -155,6 +172,7 @@ export const WorkTimePunchPage: React.FC<WorkTimePunchPageProps> = ({ onExitToPo
     } catch {
       // ignore
     }
+    unlockSpeechOnUserTap();
   }, []);
 
   const refreshRoster = useCallback(async () => {
@@ -370,6 +388,7 @@ export const WorkTimePunchPage: React.FC<WorkTimePunchPageProps> = ({ onExitToPo
           distance: match.distance,
           liveness: motionScore > 0 ? motionScore : 0.15,
           action: match.member.suggestedNextPunch,
+          mood: extraction.expression,
         });
       } catch {
         // Ignore single-frame errors
@@ -408,12 +427,24 @@ export const WorkTimePunchPage: React.FC<WorkTimePunchPageProps> = ({ onExitToPo
         selfiePath,
       });
 
-      playChime(audioCtxRef, true);
+      const greeting = pickWorkTimeGreeting({
+        fullName: member.fullName,
+        punchType: action,
+        mood: matched.mood,
+        language: greetingLang,
+      });
+      if (voiceMuted) {
+        playChime(audioCtxRef, true);
+      } else {
+        speakWorkTimeGreeting(greeting, false);
+      }
       setMatched(null);
       setConfirmBanner({
         ok: true,
         title: `${member.fullName} — ${ACTION_META[action].label}`,
         subtitle: `Recorded at ${formatIstTime(result.punch.punchedAt)} (${result.punch.trustStatus})`,
+        greetingText: greeting.text,
+        greetingEmoji: greeting.emoji,
       });
       void refreshRoster();
     } catch (err) {
@@ -475,13 +506,25 @@ export const WorkTimePunchPage: React.FC<WorkTimePunchPageProps> = ({ onExitToPo
         punchType: pinAction,
         selfiePath,
       });
-      playChime(audioCtxRef, true);
+      const greeting = pickWorkTimeGreeting({
+        fullName: result.staffName,
+        punchType: pinAction,
+        mood: 'neutral',
+        language: greetingLang,
+      });
+      if (voiceMuted) {
+        playChime(audioCtxRef, true);
+      } else {
+        speakWorkTimeGreeting(greeting, false);
+      }
       setPinModalOpen(false);
       setPinValue('');
       setConfirmBanner({
         ok: true,
         title: `${result.staffName} — ${ACTION_META[pinAction].label} (PIN)`,
         subtitle: `Recorded at ${formatIstTime(result.punch.punchedAt)} · Flagged for HR review`,
+        greetingText: greeting.text,
+        greetingEmoji: greeting.emoji,
       });
       void refreshRoster();
       window.setTimeout(() => setConfirmBanner(null), 3500);
@@ -652,6 +695,12 @@ export const WorkTimePunchPage: React.FC<WorkTimePunchPageProps> = ({ onExitToPo
             )}
             <div className="text-2xl font-bold">{confirmBanner.title}</div>
             <div className="text-sm text-white/80 mt-1 max-w-md">{confirmBanner.subtitle}</div>
+            {confirmBanner.greetingText && (
+              <div className="mt-4 px-5 py-2.5 rounded-2xl bg-white/15 border border-white/25 text-base sm:text-lg font-semibold text-white max-w-md">
+                <span className="mr-2">{confirmBanner.greetingEmoji}</span>
+                {confirmBanner.greetingText}
+              </div>
+            )}
           </div>
         )}
 
@@ -837,6 +886,62 @@ export const WorkTimePunchPage: React.FC<WorkTimePunchPageProps> = ({ onExitToPo
         <div className="fixed inset-0 z-50 bg-slate-950/85 flex items-center justify-center p-4">
           <div className="w-full max-w-xs bg-slate-900 border border-slate-700 rounded-2xl p-5 space-y-3 text-xs">
             <h3 className="text-sm font-bold">WorkTime Device Controls</h3>
+            <div className="p-3 rounded-xl bg-slate-800/80 border border-slate-700 space-y-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !voiceMuted;
+                  setVoiceMuted(next);
+                  setStoredVoiceMuted(next);
+                }}
+                className="w-full flex items-center justify-between text-left font-medium"
+              >
+                <span className="flex items-center gap-2">
+                  {voiceMuted ? (
+                    <VolumeX className="w-4 h-4 text-slate-400" />
+                  ) : (
+                    <Volume2 className="w-4 h-4 text-emerald-400" />
+                  )}
+                  Voice Greetings
+                </span>
+                <span className={voiceMuted ? 'text-slate-400' : 'text-emerald-400 font-semibold'}>
+                  {voiceMuted ? 'OFF' : 'ON'}
+                </span>
+              </button>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-400">Language</span>
+                <select
+                  value={greetingLang}
+                  onChange={(e) => {
+                    const next = e.target.value as GreetingLanguage;
+                    setGreetingLang(next);
+                    setStoredGreetingLanguage(next);
+                  }}
+                  className="px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-white text-[11px]"
+                >
+                  <option value="gujlish">Gujlish (Aje mast...)</option>
+                  <option value="gujarati">ગુજરાતી</option>
+                  <option value="hindi">हिन्दी</option>
+                  <option value="english">English</option>
+                </select>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  unlockAudio();
+                  const sample = pickWorkTimeGreeting({
+                    fullName: 'Team',
+                    punchType: 'IN',
+                    mood: 'neutral',
+                    language: greetingLang,
+                  });
+                  speakWorkTimeGreeting(sample, false);
+                }}
+                className="w-full py-1.5 rounded-lg bg-indigo-600/20 text-indigo-300 border border-indigo-500/30 font-medium"
+              >
+                Test Voice Greeting
+              </button>
+            </div>
             <button
               type="button"
               onClick={() => {

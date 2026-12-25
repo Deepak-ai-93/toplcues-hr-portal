@@ -8,6 +8,7 @@
 
 import * as faceapi from '@vladmandic/face-api';
 import type { WorkTimeRosterMember } from '../types';
+import type { FaceMood } from './worktimeGreetings';
 
 const MODEL_URL = '/models';
 let loadPromise: Promise<void> | null = null;
@@ -19,6 +20,8 @@ export interface FaceExtractionResult {
   landmarks: Array<{ x: number; y: number }>;
   brightness: number; // 0..255 average frame luminance
   score: number;
+  expression: FaceMood;
+  expressionScore: number;
 }
 
 export interface FaceMatchResult {
@@ -53,6 +56,7 @@ export async function ensureFaceModelsLoaded(): Promise<string> {
       faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
       faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
       faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL),
+      faceapi.nets.faceExpressionNet.loadFromUri(MODEL_URL),
     ]);
   })();
 
@@ -96,9 +100,25 @@ export async function extractFaceDescriptor(
       new faceapi.TinyFaceDetectorOptions({ inputSize, scoreThreshold: 0.5 })
     )
     .withFaceLandmarks()
+    .withFaceExpressions()
     .withFaceDescriptor();
 
   if (!detection) return null;
+
+  let topMood: FaceMood = 'neutral';
+  let topMoodScore = 0;
+  if (detection.expressions) {
+    const entries = Object.entries(detection.expressions) as Array<[FaceMood, number]>;
+    for (const [mood, val] of entries) {
+      if (typeof val === 'number' && val > topMoodScore) {
+        topMoodScore = val;
+        topMood = mood;
+      }
+    }
+    if (topMoodScore < 0.5) {
+      topMood = 'neutral';
+    }
+  }
 
   const brightness =
     source instanceof HTMLVideoElement || source instanceof HTMLCanvasElement
@@ -117,6 +137,8 @@ export async function extractFaceDescriptor(
     landmarks: pts,
     brightness,
     score: detection.detection.score,
+    expression: topMood,
+    expressionScore: Math.round(topMoodScore * 1000) / 1000,
   };
 }
 
