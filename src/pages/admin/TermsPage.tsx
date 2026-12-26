@@ -23,6 +23,7 @@ import { logAuditEvent } from '../../lib/auditLogger';
 import { formatKolkataDate, formatKolkataDateTime } from '../../lib/payrollCalculator';
 import { INITIAL_TERMS_V1 } from '../../lib/seedData';
 import { useAuth } from '../../lib/authContext';
+import { TermsExplainerVideo } from '../../components/terms/TermsExplainerVideo';
 
 export const TermsPage: React.FC = () => {
   const { userProfile, role } = useAuth();
@@ -336,6 +337,12 @@ export const TermsPage: React.FC = () => {
                 <div className="p-4 rounded-lg bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 font-mono text-[11px] text-slate-400">
                   Document Integrity Hash: {selectedVersion.contentHash}
                 </div>
+
+                <TermsExplainerVideo
+                  variant="inline"
+                  collapsible
+                  defaultExpanded={false}
+                />
 
                 <div className="prose dark:prose-invert max-w-none text-xs text-slate-700 dark:text-slate-300 whitespace-pre-wrap font-sans leading-relaxed">
                   {selectedVersion.content}

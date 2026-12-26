@@ -6,6 +6,7 @@
 import { CheckCircle2 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { InteractiveTermsViewer } from '../../components/terms/InteractiveTermsViewer';
+import { TermsExplainerVideo } from '../../components/terms/TermsExplainerVideo';
 import { getLatestPublishedTerms, getMyTermsAcceptance } from '../../lib/api';
 import { useAuth } from '../../lib/authContext';
 import { formatKolkataDate, formatKolkataDateTime } from '../../lib/payrollCalculator';
@@ -49,30 +50,36 @@ export const StaffTermsPage: React.FC = () => {
         </p>
       </div>
 
-      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-6 shadow-xs space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800 gap-2">
-          <div>
-            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-              {loading ? 'Loading Terms & Conditions...' : terms.title}
-            </h2>
-            <div className="text-xs text-slate-400 mt-0.5">
-              Version {terms.versionNumber} · Effective Date: {formatKolkataDate(terms.effectiveDate)}
+      <div className="flex flex-col lg:flex-row lg:items-start gap-6">
+        <div className="flex-1 min-w-0 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-6 shadow-xs space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800 gap-2">
+            <div>
+              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                {loading ? 'Loading Terms & Conditions...' : terms.title}
+              </h2>
+              <div className="text-xs text-slate-400 mt-0.5">
+                Version {terms.versionNumber} · Effective Date: {formatKolkataDate(terms.effectiveDate)}
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 self-start sm:self-center">
+              {acceptance && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  Accepted on {formatKolkataDateTime(acceptance.acceptedAt)}
+                </span>
+              )}
+              <span className="px-2.5 py-1 rounded text-xs font-mono font-medium bg-emerald-50 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                Currently Enforced
+              </span>
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2 self-start sm:self-center">
-            {acceptance && (
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                Accepted on {formatKolkataDateTime(acceptance.acceptedAt)}
-              </span>
-            )}
-            <span className="px-2.5 py-1 rounded text-xs font-mono font-medium bg-emerald-50 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-              Currently Enforced
-            </span>
-          </div>
+
+          <InteractiveTermsViewer content={terms.content} />
         </div>
 
-        <InteractiveTermsViewer content={terms.content} />
+        <aside className="order-first lg:order-last w-full lg:w-[330px] xl:w-[360px] shrink-0 lg:sticky lg:top-6">
+          <TermsExplainerVideo variant="card" />
+        </aside>
       </div>
     </div>
   );
