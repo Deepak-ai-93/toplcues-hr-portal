@@ -248,8 +248,8 @@ export const WorkTimePunchPage: React.FC<WorkTimePunchPageProps> = ({ onExitToPo
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
           facingMode: 'user',
-          width: { ideal: 640 },
-          height: { ideal: 480 },
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
         },
         audio: false,
       });
@@ -364,7 +364,7 @@ export const WorkTimePunchPage: React.FC<WorkTimePunchPageProps> = ({ onExitToPo
         const motionScore = computeFrameMotionScore(prevFrameRef.current, currentGray);
         prevFrameRef.current = currentGray;
 
-        const extraction = await extractFaceDescriptor(video, 224);
+        const extraction = await extractFaceDescriptor(video, 320);
         if (!extraction) {
           setLowLightWarning(false);
           return;
@@ -552,252 +552,274 @@ export const WorkTimePunchPage: React.FC<WorkTimePunchPageProps> = ({ onExitToPo
     timeZone: 'Asia/Kolkata',
   });
 
+  const frameCornerColor = !modelsReady
+    ? 'border-indigo-400/90'
+    : enrolledCount === 0
+    ? 'border-amber-400/90'
+    : 'border-emerald-400/90';
+
   return (
     <div
       onClick={unlockAudio}
-      className="h-dvh w-screen overflow-hidden bg-slate-950 text-white flex flex-col select-none"
-      style={{
-        paddingTop: 'env(safe-area-inset-top)',
-        paddingBottom: 'env(safe-area-inset-bottom)',
-        paddingLeft: 'env(safe-area-inset-left)',
-        paddingRight: 'env(safe-area-inset-right)',
-      }}
+      className="fixed inset-0 h-dvh w-screen overflow-hidden bg-black text-white select-none"
     >
-      {/* Top Status Bar */}
-      <div className="px-4 py-3 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
-        <div
-          onPointerDown={() => {
-            exitHoldTimerRef.current = window.setTimeout(() => setExitModalOpen(true), 1200);
-          }}
-          onPointerUp={() => {
-            if (exitHoldTimerRef.current) window.clearTimeout(exitHoldTimerRef.current);
-          }}
-          onPointerLeave={() => {
-            if (exitHoldTimerRef.current) window.clearTimeout(exitHoldTimerRef.current);
-          }}
-          className="cursor-pointer"
-          title="Hold to open device controls"
-        >
-          <div className="text-sm font-bold tracking-tight flex items-center gap-2">
-            <span>Topclues WorkTime</span>
-            <span className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-600/30 text-indigo-300 border border-indigo-500/40">
-              {enrolledCount}/{roster.length} enrolled
-            </span>
-          </div>
-          <div className="text-[10px] text-slate-400">
-            {settings.companyName} · {backendLabel ? `AI: ${backendLabel}` : 'Loading AI...'}
-          </div>
-        </div>
+      {/* Full-screen edge-to-edge live camera */}
+      <video
+        ref={videoRef}
+        autoPlay
+        muted
+        playsInline
+        className="absolute inset-0 h-full w-full object-cover -scale-x-100"
+      />
 
-        <div className="flex items-center gap-2 text-right">
-          <div className="hidden sm:block">
-            <div className="text-sm font-mono font-bold tabular-nums leading-none">{istTimeStr}</div>
-            <div className="text-[10px] text-slate-400 mt-0.5">{istDateStr}</div>
-          </div>
+      {/* Overlaid UI chrome */}
+      <div
+        className="relative z-10 h-full w-full flex flex-col"
+        style={{
+          paddingTop: 'env(safe-area-inset-top)',
+          paddingBottom: 'env(safe-area-inset-bottom)',
+          paddingLeft: 'env(safe-area-inset-left)',
+          paddingRight: 'env(safe-area-inset-right)',
+        }}
+      >
+        {/* Top Status Bar */}
+        <div className="px-4 py-3 bg-slate-950/55 backdrop-blur-md border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
           <div
-            className={`px-2 py-1 rounded-lg text-[10px] font-semibold flex items-center gap-1 ${
-              isOnline ? 'bg-emerald-500/15 text-emerald-300' : 'bg-amber-500/20 text-amber-300'
-            }`}
+            onPointerDown={() => {
+              exitHoldTimerRef.current = window.setTimeout(() => setExitModalOpen(true), 1200);
+            }}
+            onPointerUp={() => {
+              if (exitHoldTimerRef.current) window.clearTimeout(exitHoldTimerRef.current);
+            }}
+            onPointerLeave={() => {
+              if (exitHoldTimerRef.current) window.clearTimeout(exitHoldTimerRef.current);
+            }}
+            className="cursor-pointer"
+            title="Hold to open device controls"
           >
-            {isOnline ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
-            <span>{offlineCount > 0 ? `${offlineCount} queued` : isOnline ? 'Online' : 'Offline'}</span>
-          </div>
-          {isMgmt && onExitToPortal && (
-            <button
-              type="button"
-              onClick={onExitToPortal}
-              className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-medium flex items-center gap-1"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              Portal
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Main Live Camera Viewport */}
-      <div className="relative flex-1 bg-black overflow-hidden flex items-center justify-center">
-        <video
-          ref={videoRef}
-          autoPlay
-          muted
-          playsInline
-          className="h-full w-full object-cover -scale-x-100"
-        />
-
-        {/* Guide oval */}
-        {!cameraError && !matched && !confirmBanner && (
-          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center p-6">
-            <div className="w-60 h-72 sm:w-72 sm:h-88 rounded-[999px] border-4 border-white/60 shadow-[0_0_0_9999px_rgba(2,6,23,0.42)]" />
-            <div className="mt-5 px-4 py-1.5 rounded-full bg-slate-900/80 border border-white/15 text-xs font-medium flex items-center gap-2">
-              {!modelsReady ? (
-                <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-400" />
-                  <span>Loading face recognition models...</span>
-                </>
-              ) : enrolledCount === 0 ? (
-                <>
-                  <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />
-                  <span>No faces enrolled yet — enroll staff in HR Portal</span>
-                </>
-              ) : (
-                <>
-                  <Camera className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>Look at the camera to punch automatically</span>
-                </>
-              )}
+            <div className="text-sm font-bold tracking-tight flex items-center gap-2">
+              <span>Topclues WorkTime</span>
+              <span className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-600/35 text-indigo-200 border border-indigo-400/40">
+                {enrolledCount}/{roster.length} enrolled
+              </span>
             </div>
-            {lowLightWarning && (
-              <div className="mt-2 px-3 py-1 rounded-full bg-amber-600/90 text-[11px] font-semibold flex items-center gap-1.5">
-                <Sun className="w-3.5 h-3.5" />
-                <span>Move closer or improve lighting</span>
-              </div>
-            )}
+            <div className="text-[10px] text-slate-300/90">
+              {settings.companyName} · {backendLabel ? `AI: ${backendLabel}` : 'Loading AI...'}
+            </div>
           </div>
-        )}
 
-        {/* Mobile Clock Overlay */}
-        <div className="sm:hidden pointer-events-none absolute top-3 left-3 px-3 py-1.5 rounded-xl bg-slate-900/80 border border-white/10">
-          <div className="text-base font-mono font-bold tabular-nums leading-none flex items-center gap-1.5">
-            <Clock className="w-3.5 h-3.5 text-indigo-400" />
-            {istTimeStr}
-          </div>
-          <div className="text-[10px] text-slate-300 mt-0.5">{istDateStr}</div>
-        </div>
-
-        {/* Camera Error */}
-        {cameraError && (
-          <div className="absolute inset-0 bg-slate-950/95 flex flex-col items-center justify-center p-6 text-center space-y-4">
-            <Camera className="w-12 h-12 text-rose-400" />
-            <p className="text-sm text-slate-200 max-w-sm">{cameraError}</p>
-            <button
-              type="button"
-              onClick={() => void startCamera()}
-              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold flex items-center gap-1.5"
+          <div className="flex items-center gap-2 text-right">
+            <div className="hidden sm:block">
+              <div className="text-sm font-mono font-bold tabular-nums leading-none">{istTimeStr}</div>
+              <div className="text-[10px] text-slate-300/90 mt-0.5">{istDateStr}</div>
+            </div>
+            <div
+              className={`px-2 py-1 rounded-lg text-[10px] font-semibold flex items-center gap-1 ${
+                isOnline ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/25' : 'bg-amber-500/25 text-amber-200 border border-amber-400/30'
+              }`}
             >
-              <RefreshCw className="w-4 h-4" />
-              Retry Camera
-            </button>
-          </div>
-        )}
-
-        {/* Confirmation Banner */}
-        {confirmBanner && (
-          <div
-            className={`absolute inset-0 flex flex-col items-center justify-center p-6 text-center ${
-              confirmBanner.ok ? 'bg-emerald-950/92' : 'bg-rose-950/92'
-            }`}
-          >
-            {confirmBanner.ok ? (
-              <CheckCircle2 className="w-16 h-16 text-emerald-400 mb-3" />
-            ) : (
-              <AlertTriangle className="w-16 h-16 text-rose-400 mb-3" />
-            )}
-            <div className="text-2xl font-bold">{confirmBanner.title}</div>
-            <div className="text-sm text-white/80 mt-1 max-w-md">{confirmBanner.subtitle}</div>
-            {confirmBanner.greetingText && (
-              <div className="mt-4 px-5 py-2.5 rounded-2xl bg-white/15 border border-white/25 text-base sm:text-lg font-semibold text-white max-w-md">
-                <span className="mr-2">{confirmBanner.greetingEmoji}</span>
-                {confirmBanner.greetingText}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Matched Employee Action Card */}
-        {matched && !confirmBanner && (
-          <div className="absolute inset-0 bg-slate-950/85 backdrop-blur-xs flex items-center justify-center p-4">
-            <div className="w-full max-w-sm bg-slate-900 border border-slate-700 rounded-2xl p-5 shadow-2xl space-y-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <div className="text-xs text-emerald-400 font-semibold">Face Matched</div>
-                  <div className="text-xl font-bold">{matched.member.fullName}</div>
-                  <div className="text-xs text-slate-400 font-mono">
-                    {matched.member.employeeCode} · {matched.member.department}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setMatched(null)}
-                  className="p-1.5 rounded-lg bg-slate-800 text-slate-400 hover:text-white"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              {matched.member.lastPunchTypeToday && (
-                <div className="text-[11px] text-slate-300 bg-slate-800/80 px-3 py-1.5 rounded-lg">
-                  Last today: <strong>{matched.member.lastPunchTypeToday}</strong> at{' '}
-                  {formatIstTime(matched.member.lastPunchAtToday)}
-                </div>
-              )}
-
+              {isOnline ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
+              <span>{offlineCount > 0 ? `${offlineCount} queued` : isOnline ? 'Online' : 'Offline'}</span>
+            </div>
+            {isMgmt && onExitToPortal && (
               <button
                 type="button"
-                disabled={submitting}
-                onClick={() => void handleConfirmPunch(matched.action)}
-                className={`w-full py-3.5 rounded-xl font-bold text-base text-white shadow-lg flex items-center justify-center gap-2 disabled:opacity-50 ${ACTION_META[matched.action].color}`}
+                onClick={onExitToPortal}
+                className="px-2.5 py-1 rounded-lg bg-slate-900/75 hover:bg-slate-800 border border-white/15 text-[11px] font-medium flex items-center gap-1"
               >
-                {submitting ? (
-                  <Loader2 className="w-5 h-5 animate-spin" />
-                ) : (
-                  (() => {
-                    const Icon = ACTION_META[matched.action].icon;
-                    return <Icon className="w-5 h-5" />;
-                  })()
-                )}
-                <span>{ACTION_META[matched.action].label}</span>
+                <ArrowLeft className="w-3.5 h-3.5" />
+                Portal
               </button>
+            )}
+          </div>
+        </div>
 
-              <div className="grid grid-cols-4 gap-2">
-                {(['IN', 'BREAK_START', 'BREAK_END', 'OUT'] as AttendancePunchType[]).map((t) => (
-                  <button
-                    key={t}
-                    type="button"
-                    disabled={submitting}
-                    onClick={() => void handleConfirmPunch(t)}
-                    className={`py-2 rounded-lg text-[11px] font-semibold border transition-colors ${
-                      t === matched.action
-                        ? 'bg-white text-slate-900 border-white'
-                        : 'bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700'
-                    }`}
-                  >
-                    {ACTION_META[t].short}
-                  </button>
-                ))}
+        {/* Full-Screen Face Detection Frame */}
+        <div className="relative flex-1 min-h-0">
+          {!cameraError && !matched && !confirmBanner && (
+            <div className="pointer-events-none absolute inset-3 sm:inset-5 flex flex-col justify-between">
+              <div className="absolute inset-0 rounded-2xl border border-white/15">
+                <span className={`absolute -top-0.5 -left-0.5 w-10 h-10 sm:w-14 sm:h-14 border-t-4 border-l-4 rounded-tl-2xl ${frameCornerColor}`} />
+                <span className={`absolute -top-0.5 -right-0.5 w-10 h-10 sm:w-14 sm:h-14 border-t-4 border-r-4 rounded-tr-2xl ${frameCornerColor}`} />
+                <span className={`absolute -bottom-0.5 -left-0.5 w-10 h-10 sm:w-14 sm:h-14 border-b-4 border-l-4 rounded-bl-2xl ${frameCornerColor}`} />
+                <span className={`absolute -bottom-0.5 -right-0.5 w-10 h-10 sm:w-14 sm:h-14 border-b-4 border-r-4 rounded-br-2xl ${frameCornerColor}`} />
+              </div>
+
+              {/* Mobile Clock Overlay */}
+              <div className="relative z-10 p-2 sm:p-0">
+                <div className="sm:hidden inline-block px-3 py-1.5 rounded-xl bg-slate-950/65 backdrop-blur-md border border-white/15">
+                  <div className="text-base font-mono font-bold tabular-nums leading-none flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5 text-indigo-400" />
+                    {istTimeStr}
+                  </div>
+                  <div className="text-[10px] text-slate-300 mt-0.5">{istDateStr}</div>
+                </div>
+              </div>
+
+              {/* Status pill & lighting warning anchored at bottom so the full camera stays clear */}
+              <div className="relative z-10 pb-3 px-2 flex flex-col items-center gap-2 text-center">
+                <div className="px-4 py-1.5 rounded-full bg-slate-950/70 backdrop-blur-md border border-white/15 text-xs font-medium flex items-center gap-2">
+                  {!modelsReady ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-400" />
+                      <span>Loading face recognition models...</span>
+                    </>
+                  ) : enrolledCount === 0 ? (
+                    <>
+                      <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />
+                      <span>No faces enrolled yet — enroll staff in HR Portal</span>
+                    </>
+                  ) : (
+                    <>
+                      <Camera className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>Look at the camera to punch automatically</span>
+                    </>
+                  )}
+                </div>
+                {lowLightWarning && (
+                  <div className="px-3 py-1 rounded-full bg-amber-600/90 text-[11px] font-semibold flex items-center gap-1.5">
+                    <Sun className="w-3.5 h-3.5" />
+                    <span>Move closer or improve lighting</span>
+                  </div>
+                )}
               </div>
             </div>
-          </div>
-        )}
-      </div>
+          )}
 
-      {/* Bottom Bar: Roster Error + PIN Fallback */}
-      <div className="px-4 py-3 bg-slate-900/95 border-t border-slate-800 flex items-center justify-between gap-2 shrink-0">
-        <div className="text-[11px] text-slate-400 truncate">
-          {rosterError ? (
-            <span className="text-rose-400">{rosterError}</span>
-          ) : failedAttempts >= 2 ? (
-            <span className="text-amber-300">Face not recognized — try PIN fallback →</span>
-          ) : (
-            <span>Hold top-left title to lock/exit device</span>
+          {/* Camera Error */}
+          {cameraError && (
+            <div className="absolute inset-0 bg-slate-950/95 flex flex-col items-center justify-center p-6 text-center space-y-4">
+              <Camera className="w-12 h-12 text-rose-400" />
+              <p className="text-sm text-slate-200 max-w-sm">{cameraError}</p>
+              <button
+                type="button"
+                onClick={() => void startCamera()}
+                className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold flex items-center gap-1.5"
+              >
+                <RefreshCw className="w-4 h-4" />
+                Retry Camera
+              </button>
+            </div>
+          )}
+
+          {/* Confirmation Banner */}
+          {confirmBanner && (
+            <div
+              className={`absolute inset-0 flex flex-col items-center justify-center p-6 text-center ${
+                confirmBanner.ok ? 'bg-emerald-950/92' : 'bg-rose-950/92'
+              }`}
+            >
+              {confirmBanner.ok ? (
+                <CheckCircle2 className="w-16 h-16 text-emerald-400 mb-3" />
+              ) : (
+                <AlertTriangle className="w-16 h-16 text-rose-400 mb-3" />
+              )}
+              <div className="text-2xl font-bold">{confirmBanner.title}</div>
+              <div className="text-sm text-white/80 mt-1 max-w-md">{confirmBanner.subtitle}</div>
+              {confirmBanner.greetingText && (
+                <div className="mt-4 px-5 py-2.5 rounded-2xl bg-white/15 border border-white/25 text-base sm:text-lg font-semibold text-white max-w-md">
+                  <span className="mr-2">{confirmBanner.greetingEmoji}</span>
+                  {confirmBanner.greetingText}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Matched Employee Action Card */}
+          {matched && !confirmBanner && (
+            <div className="absolute inset-0 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4">
+              <div className="w-full max-w-sm bg-slate-900 border border-slate-700 rounded-2xl p-5 shadow-2xl space-y-4">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <div className="text-xs text-emerald-400 font-semibold">Face Matched</div>
+                    <div className="text-xl font-bold">{matched.member.fullName}</div>
+                    <div className="text-xs text-slate-400 font-mono">
+                      {matched.member.employeeCode} · {matched.member.department}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setMatched(null)}
+                    className="p-1.5 rounded-lg bg-slate-800 text-slate-400 hover:text-white"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {matched.member.lastPunchTypeToday && (
+                  <div className="text-[11px] text-slate-300 bg-slate-800/80 px-3 py-1.5 rounded-lg">
+                    Last today: <strong>{matched.member.lastPunchTypeToday}</strong> at{' '}
+                    {formatIstTime(matched.member.lastPunchAtToday)}
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => void handleConfirmPunch(matched.action)}
+                  className={`w-full py-3.5 rounded-xl font-bold text-base text-white shadow-lg flex items-center justify-center gap-2 disabled:opacity-50 ${ACTION_META[matched.action].color}`}
+                >
+                  {submitting ? (
+                    <Loader2 className="w-5 h-5 animate-spin" />
+                  ) : (
+                    (() => {
+                      const Icon = ACTION_META[matched.action].icon;
+                      return <Icon className="w-5 h-5" />;
+                    })()
+                  )}
+                  <span>{ACTION_META[matched.action].label}</span>
+                </button>
+
+                <div className="grid grid-cols-4 gap-2">
+                  {(['IN', 'BREAK_START', 'BREAK_END', 'OUT'] as AttendancePunchType[]).map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => void handleConfirmPunch(t)}
+                      className={`py-2 rounded-lg text-[11px] font-semibold border transition-colors ${
+                        t === matched.action
+                          ? 'bg-white text-slate-900 border-white'
+                          : 'bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700'
+                      }`}
+                    >
+                      {ACTION_META[t].short}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
           )}
         </div>
 
-        {settings.pinFallbackEnabled && (
-          <button
-            type="button"
-            onClick={() => {
-              setPinError(null);
-              setPinValue('');
-              if (!pinStaffId && roster.length > 0) setPinStaffId(roster[0].staffId);
-              setPinModalOpen(true);
-            }}
-            className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold flex items-center gap-1.5 shrink-0"
-          >
-            <KeyRound className="w-3.5 h-3.5 text-amber-400" />
-            Use 4-Digit PIN
-          </button>
-        )}
+        {/* Bottom Bar: Roster Error + PIN Fallback */}
+        <div className="px-4 py-3 bg-slate-950/60 backdrop-blur-md border-t border-white/10 flex items-center justify-between gap-2 shrink-0">
+          <div className="text-[11px] text-slate-200/90 truncate">
+            {rosterError ? (
+              <span className="text-rose-300">{rosterError}</span>
+            ) : failedAttempts >= 2 ? (
+              <span className="text-amber-300">Face not recognized — try PIN fallback →</span>
+            ) : (
+              <span>Hold top-left title to lock/exit device</span>
+            )}
+          </div>
+
+          {settings.pinFallbackEnabled && (
+            <button
+              type="button"
+              onClick={() => {
+                setPinError(null);
+                setPinValue('');
+                if (!pinStaffId && roster.length > 0) setPinStaffId(roster[0].staffId);
+                setPinModalOpen(true);
+              }}
+              className="px-3 py-1.5 rounded-xl bg-slate-900/75 hover:bg-slate-800 border border-white/15 text-xs font-semibold flex items-center gap-1.5 shrink-0"
+            >
+              <KeyRound className="w-3.5 h-3.5 text-amber-400" />
+              Use 4-Digit PIN
+            </button>
+          )}
+        </div>
       </div>
 
       {/* 4-Digit PIN Fallback Modal */}
