@@ -60,6 +60,7 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({ onOpenLi
   const [liveLeaves, setLiveLeaves] = useState<LeaveRequest[]>([]);
   const [liveExpenses, setLiveExpenses] = useState<ExpenseClaim[]>([]);
   const [liveSalaryHistory, setLiveSalaryHistory] = useState<SalaryHistoryEntry[]>([]);
+  const [liveCurrentRecord, setLiveCurrentRecord] = useState<PayrollRecord | null>(null);
   const isFetchingRef = useRef<boolean>(false);
 
   const loadStaffPortalData = useCallback(async () => {
@@ -83,6 +84,7 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({ onOpenLi
             setLiveLeaves(live.leaveRequests);
             setLiveExpenses(live.expenseClaims);
             setLiveSalaryHistory(live.salaryHistory);
+            setLiveCurrentRecord(live.record);
           })
           .catch(() => undefined);
       }
@@ -202,7 +204,12 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({ onOpenLi
       rules,
       salaryHistory: liveSalaryHistory,
       payrollPeriod: currentPeriod,
-      payrollRecord: latestRecord?.periodId === currentMonthKey ? latestRecord : null,
+      payrollRecord:
+        latestRecord?.periodId === currentMonthKey
+          ? latestRecord
+          : liveCurrentRecord?.periodId === currentMonthKey
+          ? liveCurrentRecord
+          : null,
       leaveRequests: liveLeaves,
       expenseClaims: liveExpenses,
       includePendingLeaves,
@@ -214,6 +221,7 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({ onOpenLi
     rules,
     liveSalaryHistory,
     latestRecord,
+    liveCurrentRecord,
     liveLeaves,
     liveExpenses,
     includePendingLeaves,
@@ -540,9 +548,9 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({ onOpenLi
                 </div>
 
                 <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-100 dark:border-slate-700">
-                  <div className="text-slate-400">OT / Hol Days / Outdoor / Hol Hrs</div>
+                  <div className="text-slate-400">OT / Hol / Outdoor / Night / Extra</div>
                   <div className="font-bold text-slate-800 dark:text-slate-200 mt-0.5 tabular-nums">
-                    {latestRecord.extraHours || 0}h · {latestRecord.holidayWorkingDays || 0}d · {latestRecord.outdoorWorkingDays || 0}d · {latestRecord.holidayWorkingHours || 0}h
+                    {latestRecord.extraHours || 0}h · {latestRecord.holidayWorkingDays || 0}d/{latestRecord.holidayWorkingHours || 0}h · {latestRecord.outdoorWorkingDays || 0}d · {latestRecord.outstationNightStayDays || 0}n · {formatIndianCurrency(latestRecord.extraPayment || 0)}
                   </div>
                 </div>
 

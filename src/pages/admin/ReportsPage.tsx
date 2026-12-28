@@ -91,14 +91,19 @@ export const ReportsPage: React.FC = () => {
     let rows: string[] = [];
 
     if (activeReport === 'SUMMARY' || activeReport === 'LEDGER') {
-      header = 'Employee Code,Employee Name,Department,Designation,Monthly Base,LWP Deduct,Excess CL Deduct,Extra EL Deduct,Late Deduct,Break Deduct,Early Leave Deduct,Overtime,Extra Hours Claim,Holiday Pymt,Outdoor Pymt,Night Stay Pymt,Outdoor Claim,Expenses/Incentives,Gross Additions,Total Deductions,Net Salary';
+      header = 'Employee Code,Employee Name,Department,Designation,Monthly Base,LWP Deduct,Excess CL Deduct,Extra EL Deduct,Late Deduct,Break Deduct,Early Leave Deduct,Extra Payment,Overtime,Extra Hours Claim,Holiday Day Pymt,Holiday Hourly Pymt,Outdoor Pymt,Night Stay Pymt,Outdoor Claim,Expenses/Incentives,Gross Additions,Total Deductions,Net Salary';
       rows = records.map((r) =>
-        `"${r.employeeCode}","${r.fullName}","${r.department}","${r.designation}",${r.monthlySalary},${r.lwpDeduction},${r.excessCLDeduction},${r.extraELDeduction},${r.lateDeduction},${r.extraBreakDeduction},${r.earlyLeaveDeduction},${r.extraHoursPayment},${r.extraHoursClaim || 0},${r.holidayDayPayment},${r.outdoorPayment},${r.outstationNightStayPayment || 0},${r.outdoorClaim || 0},${r.expenseClaimsTotal || 0},${r.grossAdditions},${r.totalDeductions},${r.netSalary}`
+        `"${r.employeeCode}","${r.fullName}","${r.department}","${r.designation}",${r.monthlySalary},${r.lwpDeduction},${r.excessCLDeduction},${r.extraELDeduction},${r.lateDeduction},${r.extraBreakDeduction},${r.earlyLeaveDeduction},${r.extraPayment || 0},${r.extraHoursPayment},${r.extraHoursClaim || 0},${r.holidayDayPayment},${r.holidayHourlyPayment || 0},${r.outdoorPayment},${r.outstationNightStayPayment || 0},${r.outdoorClaim || 0},${r.expenseClaimsTotal || 0},${r.grossAdditions},${r.totalDeductions},${r.netSalary}`
+      );
+    } else if (activeReport === 'ADDITIONS') {
+      header = 'Employee Code,Employee Name,Department,Extra Payment,OT Hrs,OT Pymt,Extra Hours Claim,Holiday Days,Holiday Day Pymt,Holiday Hrs,Holiday Hourly Pymt,Outdoor Days,Outdoor Pymt,Night Stay Days,Night Stay Pymt,Outdoor Claim,Expenses/Incentives,Gross Additions';
+      rows = records.map((r) =>
+        `"${r.employeeCode}","${r.fullName}","${r.department}",${r.extraPayment || 0},${r.extraHours || 0},${r.extraHoursPayment || 0},${r.extraHoursClaim || 0},${r.holidayWorkingDays || 0},${r.holidayDayPayment || 0},${r.holidayWorkingHours || 0},${r.holidayHourlyPayment || 0},${r.outdoorWorkingDays || 0},${r.outdoorPayment || 0},${r.outstationNightStayDays || 0},${r.outstationNightStayPayment || 0},${r.outdoorClaim || 0},${r.expenseClaimsTotal || 0},${r.grossAdditions || 0}`
       );
     } else if (activeReport === 'ATTENDANCE') {
-      header = 'Employee Code,Employee Name,Department,LWP Days,CL Days,EL Count,Late Count,Extra Break Hrs,Early Leave Hrs,OT Hrs,Holiday Days,Outdoor Days,Night Stay Days';
+      header = 'Employee Code,Employee Name,Department,LWP Days,CL Days,EL Count,Late Count,Extra Break Hrs,Early Leave Hrs,OT Hrs,Holiday Days,Holiday Hrs,Outdoor Days,Night Stay Days';
       rows = records.map((r) =>
-        `"${r.employeeCode}","${r.fullName}","${r.department}",${r.lwpDays || 0},${r.clDays || 0},${r.elCount || 0},${r.lateCount || 0},${r.extraBreakHours || 0},${r.earlyLeaveHours || 0},${r.extraHours || 0},${r.holidayWorkingDays || 0},${r.outdoorWorkingDays || 0},${r.outstationNightStayDays || 0}`
+        `"${r.employeeCode}","${r.fullName}","${r.department}",${r.lwpDays || 0},${r.clDays || 0},${r.elCount || 0},${r.lateCount || 0},${r.extraBreakHours || 0},${r.earlyLeaveHours || 0},${r.extraHours || 0},${r.holidayWorkingDays || 0},${r.holidayWorkingHours || 0},${r.outdoorWorkingDays || 0},${r.outstationNightStayDays || 0}`
       );
     } else {
       header = 'Employee Code,Employee Name,Department,Monthly Base,Gross Additions,Total Deductions,Net Salary';

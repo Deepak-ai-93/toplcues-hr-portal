@@ -6,7 +6,7 @@
 import { ArrowRight, Calculator, TrendingUp } from 'lucide-react';
 import React from 'react';
 import type { LiveSalaryEstimate } from '../../lib/liveSalaryCalculator';
-import { formatIndianCurrency } from '../../lib/payrollCalculator';
+import { formatIndianCurrency, roundToPaise } from '../../lib/payrollCalculator';
 
 interface LiveSalaryCardProps {
   estimate: LiveSalaryEstimate;
@@ -38,7 +38,11 @@ export const LiveSalaryCard: React.FC<LiveSalaryCardProps> = ({
 }) => {
   const badge = STATUS_BADGE[estimate.status];
   const baseSalary = estimate.inputs.monthlySalary;
-  const extraWorkAdditions = estimate.breakdown.grossAdditions;
+  // When synced from a payroll record, breakdown.grossAdditions already includes approvedExpensesTotal
+  const hasSyncedPayroll = estimate.status !== 'LIVE_ESTIMATE';
+  const extraWorkAdditions = hasSyncedPayroll
+    ? roundToPaise(Math.max(0, estimate.breakdown.grossAdditions - estimate.approvedExpensesTotal))
+    : estimate.breakdown.grossAdditions;
 
   return (
     <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 shadow-xs space-y-4">

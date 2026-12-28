@@ -127,6 +127,16 @@ export const StaffLiveSalaryPage: React.FC = () => {
                     {formatIndianCurrency(estimate.inputs.monthlySalary)}
                   </span>
                 </div>
+                {(estimate.inputs.extraPayment ?? 0) > 0 && (
+                  <div className="flex justify-between pt-2">
+                    <span className="text-slate-600 dark:text-slate-400">
+                      Extra Payment / Allowance
+                    </span>
+                    <span className="font-mono text-emerald-600">
+                      +{formatIndianCurrency(estimate.inputs.extraPayment ?? 0)}
+                    </span>
+                  </div>
+                )}
                 <div className="flex justify-between pt-2">
                   <span className="text-slate-600 dark:text-slate-400">
                     Overtime ({estimate.inputs.extraHours} hrs × ₹{rules.extraHoursRatePerHour})
@@ -145,20 +155,38 @@ export const StaffLiveSalaryPage: React.FC = () => {
                 )}
                 <div className="flex justify-between pt-2">
                   <span className="text-slate-600 dark:text-slate-400">
-                    Holiday Work ({estimate.inputs.holidayWorkingDays}d + {estimate.inputs.holidayWorkingHours}h)
+                    Full Holiday Work ({estimate.inputs.holidayWorkingDays}d × {rules.holidayWorkingDayMultiplier}×)
                   </span>
                   <span className="font-mono text-emerald-600">
-                    +{formatIndianCurrency(estimate.breakdown.holidayDayPayment + estimate.breakdown.holidayHourlyPayment)}
+                    +{formatIndianCurrency(estimate.breakdown.holidayDayPayment)}
                   </span>
                 </div>
                 <div className="flex justify-between pt-2">
                   <span className="text-slate-600 dark:text-slate-400">
-                    Outstation ({estimate.inputs.outdoorWorkingDays}d × ₹{rules.outdoorWorkRatePerDay}) &amp; Night Stay ({estimate.inputs.outstationNightStayDays ?? 0}d × ₹{rules.outstationNightStayRate ?? 500})
+                    Holiday Hourly Work ({estimate.inputs.holidayWorkingHours}h × ₹{rules.holidayHourlyRate})
                   </span>
                   <span className="font-mono text-emerald-600">
-                    +{formatIndianCurrency(estimate.breakdown.outdoorPayment + (estimate.breakdown.outstationNightStayPayment ?? 0))}
+                    +{formatIndianCurrency(estimate.breakdown.holidayHourlyPayment)}
                   </span>
                 </div>
+                <div className="flex justify-between pt-2">
+                  <span className="text-slate-600 dark:text-slate-400">
+                    Outdoor Duty ({estimate.inputs.outdoorWorkingDays}d × ₹{rules.outdoorWorkRatePerDay})
+                  </span>
+                  <span className="font-mono text-emerald-600">
+                    +{formatIndianCurrency(estimate.breakdown.outdoorPayment)}
+                  </span>
+                </div>
+                {(estimate.inputs.outstationNightStayDays ?? 0) > 0 && (
+                  <div className="flex justify-between pt-2">
+                    <span className="text-slate-600 dark:text-slate-400">
+                      Outstation Night Stay ({estimate.inputs.outstationNightStayDays ?? 0} nights × ₹{rules.outstationNightStayRate ?? 500})
+                    </span>
+                    <span className="font-mono text-emerald-600">
+                      +{formatIndianCurrency(estimate.breakdown.outstationNightStayPayment ?? 0)}
+                    </span>
+                  </div>
+                )}
                 {(estimate.inputs.outdoorClaim ?? 0) > 0 && (
                   <div className="flex justify-between pt-2">
                     <span className="text-slate-600 dark:text-slate-400">Outdoor Claim</span>
