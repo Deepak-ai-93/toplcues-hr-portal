@@ -1,9 +1,30 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import 'dotenv/config';
+import fs from 'fs';
 import path from 'path';
 import { defineConfig, type ViteDevServer } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
+
+const GAME_SLUG_PATTERN = /^\/game(?:\/|\.html)?$/;
+
+function createGameMiddleware(filePath: string) {
+  return (req: { url?: string }, res: { statusCode: number; setHeader: (k: string, v: string) => void; end: (b: Buffer | string) => void }, next: () => void) => {
+    const pathname = (req.url || '').split('?')[0];
+    if (!GAME_SLUG_PATTERN.test(pathname)) {
+      next();
+      return;
+    }
+    try {
+      const html = fs.readFileSync(filePath);
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.end(html);
+    } catch {
+      next();
+    }
+  };
+}
 
 export default defineConfig(() => {
   return {
@@ -68,6 +89,15 @@ export default defineConfig(() => {
               res.end(JSON.stringify({ error: err instanceof Error ? err.message : 'Dev email error' }));
             }
           });
+        },
+      },
+      {
+        name: 'serve-game-slug',
+        configureServer(server: ViteDevServer) {
+          server.middlewares.use(createGameMiddleware(path.resolve(__dirname, 'public/game.html')));
+        },
+        configurePreviewServer(server) {
+          server.middlewares.use(createGameMiddleware(path.resolve(__dirname, 'dist/game.html')));
         },
       },
     ],

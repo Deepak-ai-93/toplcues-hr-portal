@@ -1,0 +1,1815 @@
+<!DOCTYPE html>
+<html lang="gu">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#fdf6e3">
+<meta name="description" content="Topclues HR game — approve genuine leaves, reject fake excuses, protect payroll and team morale.">
+<title>ટોપક્લૂઝ: રજા, કૃપા કરીને! — HR હીરો ગેમ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+Bhai+2:wght@500;600;700;800&family=Bangers&family=Noto+Sans+Gujarati:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --ink:#0b0b0b;
+    --paper:#fdf6e3;
+    --card:#fffdf5;
+    --red:#e23636;
+    --blue:#274b8f;
+    --yellow:#ffd23f;
+    --green:#2f9e44;
+    --orange:#e8590c;
+    --muted:#5b5648;
+    --shadow:5px 5px 0 var(--ink);
+    --shadow-sm:2px 2px 0 var(--ink);
+  }
+  /* NOTE: never combine overflow-x:hidden on html/body with overscroll-behavior:none —
+     that turns body into a non-scrolling scroll container and blocks wheel/touch
+     scrolling of the page. overflow-x:clip only clips sideways, it never creates
+     a scroll container and never interferes with vertical page scrolling. */
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  button,summary,.act{touch-action:manipulation}
+  html{overflow-x:clip}
+  body{
+    overflow-x:clip;
+    margin:0;
+    padding:12px 12px 30px;
+    font-family:'Noto Sans Gujarati','Baloo Bhai 2',system-ui,sans-serif;
+    color:var(--ink);
+    background-color:var(--paper);
+    background-image:radial-gradient(rgba(11,11,11,.085) 1.2px, transparent 1.3px);
+    background-size:16px 16px;
+    min-height:100vh;
+    min-height:100dvh;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+  }
+  html.modal-open,body.modal-open{overflow:hidden}
+  button{font:inherit;color:inherit}
+  button:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+  .wrap{width:100%;max-width:880px;display:flex;flex-direction:column;gap:12px}
+
+  /* ---------- HEADER ---------- */
+  .top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap}
+  .brand{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1}
+  .kicker{
+    align-self:flex-start;background:var(--ink);color:var(--yellow);
+    font-family:'Bangers','Baloo Bhai 2',cursive;letter-spacing:1.5px;
+    font-size:.72rem;padding:3px 9px;border-radius:4px;transform:rotate(-1.5deg);
+  }
+  h1{
+    margin:2px 0 0;
+    font-family:'Baloo Bhai 2','Noto Sans Gujarati',sans-serif;
+    font-weight:800;line-height:1.15;
+    font-size:clamp(1.3rem,4.6vw,1.85rem);
+  }
+  h1 .hl{background:linear-gradient(transparent 58%, var(--yellow) 58%);padding:0 4px;border-radius:4px}
+  .subtitle{margin:0;font-size:.84rem;font-weight:600;color:var(--muted);line-height:1.4}
+  .top-btns{display:flex;gap:7px;flex-shrink:0}
+  .icon-btn{
+    display:inline-flex;align-items:center;justify-content:center;gap:5px;
+    font-family:'Baloo Bhai 2','Noto Sans Gujarati',sans-serif;font-weight:700;
+    font-size:.82rem;padding:0 11px;min-height:42px;min-width:44px;line-height:1;
+    border:2.5px solid var(--ink);border-radius:10px;background:#fff;
+    box-shadow:var(--shadow-sm);cursor:pointer;color:var(--ink);
+  }
+  .icon-btn:active{transform:translate(2px,2px);box-shadow:none}
+  .icon-btn svg{width:19px;height:19px;flex:none;display:block}
+  .icon-btn .snd-off{display:none}
+  .icon-btn.muted .snd-on{display:none}
+  .icon-btn.muted .snd-off{display:block}
+
+  /* ---------- HUD ---------- */
+  .hud{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
+  .hud-item{
+    background:var(--card);border:2.5px solid var(--ink);border-radius:12px;
+    box-shadow:var(--shadow-sm);padding:7px 8px;display:flex;flex-direction:column;
+    gap:2px;min-width:0;
+  }
+  .hud-k{font-size:.64rem;font-weight:700;color:var(--muted);display:flex;align-items:center;gap:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .hud-v{
+    font-family:'Baloo Bhai 2','Noto Sans Gujarati',sans-serif;font-weight:800;
+    font-size:.92rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  }
+  /* The day counter wraps onto two tidy lines instead of getting cut off with "…" */
+  #hudProgress{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.25}
+  .nowrap{white-space:nowrap}
+  .hud-v.money{color:var(--green)}
+  .hud-v.money.low{color:var(--red)}
+  .hud-v.slot-free{color:var(--green)}
+  .hud-v.slot-used{color:var(--red)}
+  .morale-track{height:7px;background:#e7e0cc;border:1.5px solid var(--ink);border-radius:99px;overflow:hidden;margin-top:2px}
+  .morale-fill{height:100%;width:100%;background:var(--green);border-radius:99px;transition:width .45s ease, background .45s ease}
+  .pulse{animation:pulse .45s ease}
+  @keyframes pulse{0%{transform:scale(1)}40%{transform:scale(1.14)}100%{transform:scale(1)}}
+
+  /* ---------- PLAY ROW ---------- */
+  .play-row{display:grid;grid-template-columns:1.45fr 1fr;gap:12px;align-items:stretch}
+
+  /* 2D STAGE — tall enough that the bubble never collides with window/clock */
+  .stage{
+    position:relative;border:3px solid var(--ink);border-radius:18px;overflow:hidden;
+    min-height:350px;box-shadow:var(--shadow);background:#b9dcff;
+  }
+  .scene{position:absolute;inset:0;overflow:hidden;background:linear-gradient(180deg,#d9efff 0%,#b9dcff 100%);transition:background .5s}
+  .stage.dusk .scene{background:linear-gradient(180deg,#2b3a5c 0%,#44557c 100%)}
+  .floor{
+    position:absolute;left:0;right:0;bottom:0;height:54px;
+    background:repeating-linear-gradient(90deg,#d79b5b 0 46px,#c98a4b 46px 92px);
+    border-top:3px solid var(--ink);
+  }
+  /* window */
+  .window{
+    position:absolute;top:12px;left:12px;width:96px;height:86px;
+    border:3px solid var(--ink);border-radius:10px;overflow:hidden;
+    background:linear-gradient(#7ec8ff,#d9f1ff);box-shadow:var(--shadow-sm);
+    transition:background .5s;z-index:1;
+  }
+  .window::before,.window::after{content:"";position:absolute;background:var(--ink);z-index:2}
+  .window::before{left:50%;top:0;bottom:0;width:3px;transform:translateX(-50%)}
+  .window::after{top:50%;left:0;right:0;height:3px;transform:translateY(-50%)}
+  .stage.dusk .window{background:linear-gradient(#182642,#3c4f78)}
+  .sun{position:absolute;font-size:24px;left:8px;top:22px;transition:left .6s ease, top .6s ease;z-index:3;filter:drop-shadow(0 2px 0 rgba(0,0,0,.15))}
+  .cloud{position:absolute;background:#fff;border:2px solid var(--ink);border-radius:99px;opacity:.95;z-index:1}
+  .cloud.c1{width:32px;height:12px;top:56px;left:46px;animation:drift 7s ease-in-out infinite alternate}
+  .cloud.c2{width:24px;height:10px;top:34px;left:4px;animation:drift 9s ease-in-out infinite alternate-reverse}
+  @keyframes drift{to{transform:translateX(16px)}}
+  .stage.dusk .cloud{background:#9fb0d0}
+  /* wall clock */
+  .wallclock{position:absolute;top:12px;right:12px;width:80px;text-align:center;z-index:1}
+  .clock-face{
+    position:relative;width:62px;height:62px;margin:0 auto;border:3px solid var(--ink);
+    border-radius:50%;background:#fff;box-shadow:var(--shadow-sm);
+  }
+  .hand{position:absolute;left:50%;bottom:50%;transform-origin:bottom center;background:var(--ink);border-radius:99px;transition:transform .5s ease}
+  .hand.hour{width:4px;height:16px;margin-left:-2px}
+  .hand.min{width:3px;height:23px;margin-left:-1.5px;background:var(--red)}
+  .clock-dot{position:absolute;left:50%;top:50%;width:7px;height:7px;background:var(--ink);border-radius:50%;transform:translate(-50%,-50%)}
+  .clock-label{
+    display:inline-block;margin-top:4px;background:var(--ink);color:var(--yellow);
+    font-family:'Bangers','Baloo Bhai 2',cursive;font-size:.72rem;letter-spacing:.5px;
+    padding:1px 7px;border-radius:6px;
+  }
+  /* desk */
+  .desk{
+    position:absolute;left:7%;right:7%;bottom:18px;height:46px;z-index:4;
+    background:#c98a4b;border:3px solid var(--ink);border-radius:10px 10px 8px 8px;
+    box-shadow:0 5px 0 rgba(11,11,11,.28);
+  }
+  .desk::before{content:"";position:absolute;left:6px;right:6px;top:6px;height:33px;border:2px solid rgba(11,11,11,.35);border-radius:6px;background:linear-gradient(#d79b5b,#b97a3c)}
+  .desk-note{
+    position:absolute;left:12px;top:-15px;z-index:5;background:#fff7c2;border:2px solid var(--ink);
+    border-radius:6px;padding:2px 6px;font-size:.58rem;font-weight:800;line-height:1.25;
+    transform:rotate(-2deg);box-shadow:2px 2px 0 rgba(11,11,11,.4);max-width:112px;
+  }
+  .desk-tag{
+    position:absolute;right:14px;bottom:5px;font-family:'Bangers','Baloo Bhai 2',cursive;
+    font-size:1.05rem;color:#fff;text-shadow:2px 2px 0 var(--ink);letter-spacing:1px;
+  }
+  /* worker + bubble */
+  .worker{
+    position:absolute;left:50%;bottom:54px;transform:translateX(-50%);
+    display:flex;flex-direction:column;align-items:center;gap:4px;
+    z-index:3;opacity:0;pointer-events:none;
+  }
+  .worker.enter{animation:walkIn .48s cubic-bezier(.22,1.2,.36,1) both}
+  .worker.leave{animation:walkOut .28s ease both}
+  @keyframes walkIn{
+    0%{opacity:0;transform:translate(calc(-50% + 150px), 0) rotate(5deg)}
+    60%{opacity:1;transform:translate(calc(-50% - 8px), -12px) rotate(-2deg)}
+    100%{opacity:1;transform:translate(-50%, 0)}
+  }
+  @keyframes walkOut{
+    to{opacity:0;transform:translate(calc(-50% + 160px), 0)}
+  }
+  .bubble{
+    position:relative;background:#fff;border:3px solid var(--ink);border-radius:14px;
+    padding:8px 12px;font-weight:700;font-size:.82rem;line-height:1.35;
+    max-width:235px;text-align:center;box-shadow:var(--shadow-sm);animation:popIn .28s ease;
+  }
+  .bubble::after{
+    content:"";position:absolute;left:50%;bottom:-9px;width:14px;height:14px;background:#fff;
+    border-right:3px solid var(--ink);border-bottom:3px solid var(--ink);
+    transform:translateX(-50%) rotate(45deg);
+  }
+  @keyframes popIn{from{transform:scale(.72);opacity:0}}
+  .char-name{
+    background:var(--yellow);border:2.5px solid var(--ink);border-radius:99px;
+    padding:1px 10px;font-weight:800;font-size:.78rem;box-shadow:var(--shadow-sm);
+    white-space:nowrap;position:relative;z-index:1;
+  }
+  .char{
+    width:86px;height:86px;border:3px solid var(--ink);border-radius:50%;
+    background:radial-gradient(circle at 35% 30%,#ffffff,#ffe58a 72%);
+    display:grid;place-items:center;font-size:48px;line-height:1;
+    box-shadow:var(--shadow);animation:bob 1.6s ease-in-out infinite;
+  }
+  @keyframes bob{50%{transform:translateY(-4px)}}
+  /* stamp slam */
+  .slam{
+    position:absolute;left:50%;top:44%;transform:translate(-50%,-50%);
+    z-index:6;opacity:0;pointer-events:none;white-space:nowrap;
+    font-family:'Bangers','Baloo Bhai 2',cursive;font-weight:800;letter-spacing:2px;
+    font-size:clamp(2.1rem,6.4vw,3.2rem);line-height:1.15;
+    padding:2px 16px;border:5px solid currentColor;border-radius:10px;
+    background:rgba(255,253,245,.94);
+  }
+  .slam.show{opacity:1;animation:slamIn .32s cubic-bezier(.2,1.4,.4,1) both}
+  @keyframes slamIn{
+    0%{transform:translate(-50%,-50%) scale(2.6) rotate(-28deg);opacity:0}
+    70%{transform:translate(-50%,-50%) scale(.94) rotate(-11deg);opacity:1}
+    100%{transform:translate(-50%,-50%) scale(1) rotate(-11deg);opacity:1}
+  }
+  .slam.good::after,.slam.warn::after,.slam.bad::after{
+    position:absolute;right:-16px;bottom:-16px;width:34px;height:34px;border-radius:50%;
+    border:3px solid var(--ink);color:#fff;display:grid;place-items:center;
+    font-family:'Baloo Bhai 2',sans-serif;font-size:1.15rem;letter-spacing:0;
+  }
+  .slam.good::after{content:"✓";background:var(--green)}
+  .slam.warn::after{content:"!";background:var(--yellow);color:var(--ink)}
+  .slam.bad::after{content:"✗";background:var(--red)}
+  .stage.shake{animation:shake .42s ease}
+  @keyframes shake{
+    0%,100%{transform:translateX(0)}
+    20%{transform:translateX(-7px) rotate(-.4deg)}
+    45%{transform:translateX(6px) rotate(.4deg)}
+    70%{transform:translateX(-4px)}
+    85%{transform:translateX(3px)}
+  }
+  /* floating deltas */
+  .delta-layer{position:absolute;inset:0;z-index:7;pointer-events:none}
+  .delta{
+    position:absolute;white-space:nowrap;padding:2px 9px;border-radius:99px;
+    border:2px solid var(--ink);box-shadow:var(--shadow-sm);
+    font-family:'Baloo Bhai 2','Noto Sans Gujarati',sans-serif;font-weight:800;font-size:.92rem;
+    animation:floatUp 1.2s ease-out forwards;
+  }
+  .delta.plus{background:#b2f2bb}
+  .delta.minus{background:#ffc9c9}
+  @keyframes floatUp{
+    0%{opacity:0;transform:translateY(10px) scale(.8)}
+    22%{opacity:1;transform:translateY(0) scale(1)}
+    100%{opacity:0;transform:translateY(-46px) scale(1)}
+  }
+
+  /* TICKET PANEL */
+  .ticket{
+    position:relative;background:var(--card);border:3px solid var(--ink);border-radius:16px;
+    box-shadow:var(--shadow);padding:16px 14px 12px;display:flex;flex-direction:column;gap:7px;
+  }
+  .ticket::before{
+    content:"";position:absolute;top:-10px;left:50%;transform:translateX(-50%) rotate(-2deg);
+    width:66px;height:18px;background:rgba(255,210,63,.92);border:2px solid var(--ink);border-radius:3px;
+  }
+  .ticket-top{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .ticket-badge{font-size:.68rem;font-weight:800;background:var(--blue);color:#fff;padding:2px 9px;border-radius:99px;border:2px solid var(--ink);white-space:nowrap}
+  .ticket-time{font-family:'Bangers','Baloo Bhai 2',cursive;font-size:.92rem;letter-spacing:.5px;background:var(--yellow);border:2px solid var(--ink);padding:1px 8px;border-radius:6px;white-space:nowrap}
+  .t-dots{display:flex;gap:4px;align-items:center;margin-left:auto}
+  .t-dots i{display:block;width:9px;height:9px;border-radius:50%;border:2px solid var(--ink);background:#fff;transition:background .2s, transform .2s}
+  .t-dots i.now{background:var(--yellow);transform:scale(1.15)}
+  .t-dots i.done{background:var(--green)}
+  .t-dots i.bad{background:var(--red)}
+  .ticket h3{margin:2px 0 0;font-family:'Baloo Bhai 2','Noto Sans Gujarati',sans-serif;font-weight:800;font-size:1.05rem}
+  .t-row{margin:0;font-size:.86rem;font-weight:600}
+  .t-row b{font-weight:800}
+  .t-warn,.t-note{display:none;margin:0;border-radius:8px;padding:5px 8px;font-size:.8rem;font-weight:800;line-height:1.35}
+  .t-warn{background:#ffe3e3;border:2px solid var(--red);color:#a61e1e}
+  .t-warn.show{display:block;animation:warnBlink 1.1s ease-in-out infinite}
+  @keyframes warnBlink{50%{background:#fff3f3}}
+  .t-note{background:#fff7d6;border:2px dashed var(--ink)}
+  .t-note.show{display:block}
+  .t-cue{
+    margin-top:auto;background:#eef4ff;border:2px solid var(--blue);border-radius:10px;
+    padding:8px 10px;font-size:.78rem;font-weight:600;color:#1c3566;line-height:1.45;
+  }
+  .t-cue b{font-weight:800}
+  .t-status{font-size:.78rem;font-weight:800;color:var(--muted);min-height:1.1em}
+  .t-status.good{color:var(--green)}
+  .t-status.warn{color:var(--orange)}
+  .t-status.bad{color:var(--red)}
+
+  /* ---------- ACTIONS ---------- */
+  .actions{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+  .act{
+    position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    gap:1px;padding:10px 8px 9px;min-height:80px;cursor:pointer;user-select:none;
+    border:3px solid var(--ink);border-radius:14px;box-shadow:4px 4px 0 var(--ink);
+    font-family:'Baloo Bhai 2','Noto Sans Gujarati',sans-serif;font-weight:800;
+    color:var(--ink);line-height:1.18;text-align:center;
+    transition:transform .08s, box-shadow .08s, filter .15s, background .15s;
+  }
+  .act .ico{font-size:.95rem;line-height:1}
+  .act .name{font-size:1.02rem}
+  .act .sub{font-size:.67rem;font-weight:700;opacity:.82;line-height:1.28}
+  .act kbd{
+    position:absolute;top:5px;right:6px;font-family:inherit;font-weight:800;font-size:.6rem;
+    background:rgba(0,0,0,.12);border-radius:4px;padding:0 4px;line-height:1.5;
+  }
+  .act:active:not(:disabled){transform:translate(4px,4px);box-shadow:0 0 0 var(--ink)}
+  .act:disabled{opacity:.5;cursor:default;filter:grayscale(.35)}
+  .act.cl{background:#d3f9d8}
+  .act.el{background:#fff3bf}
+  .act.lwp{background:#ffe3e3}
+  .act.reject{background:#e9ecef}
+  .act.cl:hover:not(:disabled){background:#b2f2bb}
+  .act.el:hover:not(:disabled){background:#ffe8a1}
+  .act.lwp:hover:not(:disabled){background:#ffc9c9}
+  .act.reject:hover:not(:disabled){background:#dee2e6}
+
+  /* ---------- VERDICT ---------- */
+  .verdict{
+    display:flex;gap:10px;align-items:flex-start;background:var(--card);
+    border:3px solid var(--ink);border-radius:14px;box-shadow:4px 4px 0 var(--ink);
+    padding:10px 12px;min-height:64px;
+  }
+  .verdict.good{background:#e6f9ea;border-color:var(--green)}
+  .verdict.warn{background:#fff7d6;border-color:var(--orange)}
+  .verdict.bad{background:#ffe9e9;border-color:var(--red)}
+  .verdict.info{background:#eef4ff;border-color:var(--blue)}
+  .verdict-ico{font-size:1.45rem;line-height:1.25}
+  .verdict-title{font-family:'Baloo Bhai 2','Noto Sans Gujarati',sans-serif;font-weight:800;font-size:.96rem;line-height:1.3}
+  .verdict-msg{font-size:.82rem;font-weight:600;color:#333;line-height:1.42;margin-top:1px}
+
+  /* ---------- RULEBOOK ---------- */
+  .rulebook{background:var(--card);border:3px solid var(--ink);border-radius:16px;box-shadow:var(--shadow);overflow:hidden}
+  .rulebook summary{
+    list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;
+    gap:8px;padding:11px 14px;background:var(--yellow);
+    font-family:'Baloo Bhai 2','Noto Sans Gujarati',sans-serif;font-weight:800;font-size:.98rem;
+  }
+  .rulebook summary::-webkit-details-marker{display:none}
+  .rulebook summary .chev{transition:transform .2s;font-size:.9rem}
+  .rulebook[open] summary .chev{transform:rotate(180deg)}
+  .rules{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:12px}
+  .rule{display:flex;gap:9px;align-items:flex-start;background:#fff;border:2.5px solid var(--ink);border-radius:12px;padding:10px}
+  .rule .n{
+    flex:0 0 28px;height:28px;border-radius:50%;background:var(--ink);color:var(--yellow);
+    display:grid;place-items:center;font-family:'Bangers','Baloo Bhai 2',cursive;font-size:.95rem;
+  }
+  .rule h4{margin:0 0 2px;font-family:'Baloo Bhai 2','Noto Sans Gujarati',sans-serif;font-size:.87rem;line-height:1.3}
+  .rule p{margin:0;font-size:.77rem;font-weight:600;color:#3c382e;line-height:1.45}
+  .rule .ex{
+    display:inline-block;margin-top:5px;font-size:.69rem;font-weight:800;
+    background:#fff7d6;border:1.5px solid var(--ink);border-radius:6px;padding:2px 7px;
+  }
+  .rules-foot{
+    grid-column:1/-1;background:var(--ink);color:#fff;border-radius:10px;
+    padding:8px 12px;font-size:.75rem;font-weight:700;text-align:center;line-height:1.45;
+  }
+
+  /* ---------- MODAL ---------- */
+  .overlay{
+    position:fixed;inset:0;background:rgba(11,11,11,.72);z-index:50;
+    display:none;overflow-y:auto;padding:16px;
+  }
+  .overlay.show{display:flex;animation:fadeIn .2s ease}
+  @keyframes fadeIn{from{opacity:0}}
+  .modal{
+    margin:auto;flex:none;width:100%;max-width:440px;background:var(--paper);border:3px solid var(--ink);
+    border-radius:20px;box-shadow:7px 7px 0 var(--ink);padding:20px;text-align:center;
+    animation:modalPop .35s cubic-bezier(.2,1.4,.4,1);
+  }
+  @keyframes modalPop{from{transform:scale(.85);opacity:0}}
+  .modal-ico{font-size:2.4rem;line-height:1.1}
+  .modal h2{margin:6px 0 4px;font-family:'Baloo Bhai 2','Noto Sans Gujarati',sans-serif;font-weight:800;font-size:1.32rem;line-height:1.25}
+  .modal p{margin:6px 0;font-size:.88rem;font-weight:600;color:#3c382e;line-height:1.5}
+  .modal-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0 4px}
+  .modal-stats .stat{background:#fff;border:2.5px solid var(--ink);border-radius:10px;padding:7px 4px;box-shadow:var(--shadow-sm)}
+  .modal-stats .k{font-size:.64rem;font-weight:700;color:var(--muted)}
+  .modal-stats .v{font-family:'Baloo Bhai 2','Noto Sans Gujarati',sans-serif;font-weight:800;font-size:.95rem}
+  .modal button{
+    margin-top:10px;width:100%;min-height:50px;padding:12px;
+    border:3px solid var(--ink);border-radius:12px;background:var(--yellow);
+    box-shadow:4px 4px 0 var(--ink);cursor:pointer;
+    font-family:'Baloo Bhai 2','Noto Sans Gujarati',sans-serif;font-weight:800;font-size:1rem;color:var(--ink);
+  }
+  .modal button:active{transform:translate(4px,4px);box-shadow:none}
+
+  /* fixed FX canvas (confetti) */
+  #fx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:60}
+
+  /* ---------- RESPONSIVE ---------- */
+  @media (max-width:760px){
+    .hud{grid-template-columns:repeat(3,1fr)}
+    .play-row{grid-template-columns:1fr}
+    .stage{min-height:360px}
+    .rules{grid-template-columns:1fr}
+  }
+  @media (max-width:540px){
+    .actions{grid-template-columns:1fr 1fr}
+    .act{min-height:74px;padding:8px 6px 7px}
+    .act .name{font-size:.95rem}
+    .act .sub{font-size:.63rem}
+    .rulebook summary{font-size:.9rem}
+  }
+  @media (max-width:400px){
+    body{padding:10px 10px 24px}
+    .hud{gap:6px}
+    .hud-item{padding:6px}
+    .hud-v{font-size:.85rem}
+    .stage{min-height:320px}
+    .window{width:78px;height:70px;top:10px;left:10px}
+    .sun{font-size:20px}
+    .wallclock{top:10px;right:10px;width:64px}
+    .clock-face{width:52px;height:52px}
+    .hand.hour{height:13px}
+    .hand.min{height:19px}
+    .clock-label{font-size:.62rem}
+    .bubble{max-width:205px;font-size:.76rem;padding:7px 10px}
+    .char{width:70px;height:70px;font-size:38px}
+    .char-name{font-size:.72rem}
+    .worker{bottom:50px}
+    .floor{height:50px}
+    .desk-note{font-size:.52rem;max-width:96px;left:8px;top:-13px}
+    .verdict{padding:9px 10px}
+    .verdict-title{font-size:.88rem}
+    .verdict-msg{font-size:.76rem}
+    .icon-btn{padding:0 9px;min-height:40px}
+  }
+  /* Very small phones (≤340px, e.g. 320px or folded phones): stack the header so the
+     title gets the full width, and use a 2-column HUD so no value gets truncated. */
+  @media (max-width:340px){
+    .top{gap:8px}
+    .brand{flex:1 1 100%}
+    .top-btns{margin-left:auto}
+    .hud{grid-template-columns:repeat(2,1fr)}
+    .hud-v{font-size:.9rem}
+    .act .sub{font-size:.6rem}
+    .verdict-ico{font-size:1.25rem}
+  }
+  /* Large desktop monitors: put the extra room to use instead of a narrow column. */
+  @media (min-width:1200px) and (min-height:820px){
+    .wrap{max-width:980px}
+    .stage{min-height:382px}
+  }
+  @media (hover:none),(pointer:coarse){
+    .act kbd{display:none}
+  }
+  @media (prefers-reduced-motion:reduce){
+    *,*::before,*::after{
+      animation-duration:.01ms !important;
+      animation-iteration-count:1 !important;
+      transition-duration:.01ms !important;
+    }
+  }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+
+  <!-- HEADER -->
+  <header class="top">
+    <div class="brand">
+      <span class="kicker">TOPCLUES HR GAME</span>
+      <h1 data-i18n="title">ટોપક્લૂઝ: <span class="hl">રજા, કૃપા કરીને!</span></h1>
+      <p class="subtitle" data-i18n="subtitle">HR હીરો બનો — સાચો સ્ટેમ્પ મારો અને પગાર તથા ટીમનો ઉત્સાહ બચાવો!</p>
+    </div>
+    <div class="top-btns">
+      <button class="icon-btn" id="langBtn" type="button" title="Switch to English">English</button>
+      <button class="icon-btn" id="soundBtn" type="button" title="અવાજ બંધ કરો" aria-label="અવાજ બંધ કરો" aria-pressed="true">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/>
+          <path class="snd-on" d="M15.5 8.7a4.7 4.7 0 0 1 0 6.6M18 6.2a8.2 8.2 0 0 1 0 11.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          <path class="snd-off" d="M16 9l5 6M21 9l-5 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+      </button>
+      <button class="icon-btn" id="restartBtn" type="button" title="ગેમ ફરી શરૂ કરો" aria-label="ગેમ ફરી શરૂ કરો">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M20 12a8 8 0 1 1-2.6-5.9" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+          <path d="M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- HUD -->
+  <section class="hud">
+    <div class="hud-item">
+      <div class="hud-k">📅 <span data-i18n="hud_day_k">દિવસ</span></div>
+      <div class="hud-v" id="hudProgress">—</div>
+    </div>
+    <div class="hud-item">
+      <div class="hud-k">🕐 <span data-i18n="hud_clock_k">સમય</span></div>
+      <div class="hud-v" id="hudClock">—</div>
+    </div>
+    <div class="hud-item">
+      <div class="hud-k">🎫 <span data-i18n="hud_slot_k">પેઇડ સ્લોટ</span></div>
+      <div class="hud-v" id="hudSlot">—</div>
+    </div>
+    <div class="hud-item">
+      <div class="hud-k">💰 <span data-i18n="hud_pay_k">પગાર</span></div>
+      <div class="hud-v money" id="hudMoney">—</div>
+    </div>
+    <div class="hud-item">
+      <div class="hud-k">💛 <span data-i18n="hud_morale_k">ઉત્સાહ</span></div>
+      <div class="hud-v" id="hudMorale">—</div>
+      <div class="morale-track"><div class="morale-fill" id="moraleFill"></div></div>
+    </div>
+    <div class="hud-item">
+      <div class="hud-k">⭐ <span data-i18n="hud_score_k">સ્કોર</span></div>
+      <div class="hud-v" id="hudScore">0</div>
+    </div>
+  </section>
+
+  <!-- PLAY ROW: 2D SCENE + TICKET -->
+  <main class="play-row">
+    <div class="stage" id="stage">
+      <div class="scene" id="scene">
+        <div class="floor"></div>
+
+        <div class="window" aria-hidden="true">
+          <div class="sun" id="sun">☀️</div>
+          <div class="cloud c1"></div>
+          <div class="cloud c2"></div>
+        </div>
+
+        <div class="wallclock" aria-hidden="true">
+          <div class="clock-face">
+            <span class="hand hour" id="handHour"></span>
+            <span class="hand min" id="handMin"></span>
+            <span class="clock-dot"></span>
+          </div>
+          <span class="clock-label" id="clockLabel">10:00 AM</span>
+        </div>
+
+        <div class="desk" aria-hidden="true">
+          <div class="desk-note" data-i18n="board"><b>1 પેઇડ રજા</b> દર મહિને</div>
+          <div class="desk-tag">HR</div>
+        </div>
+
+        <div class="worker" id="worker">
+          <div class="bubble"><span id="bubbleText">…</span></div>
+          <div class="char-name" id="charName"></div>
+          <div class="char" id="char">🕴️</div>
+        </div>
+
+        <div class="slam" id="slam" aria-hidden="true"></div>
+        <div class="delta-layer" id="deltaLayer" aria-hidden="true"></div>
+      </div>
+    </div>
+
+    <aside class="ticket" id="ticket" aria-label="Leave request">
+      <div class="ticket-top">
+        <span class="ticket-badge" data-i18n="ticket_badge">રજા અરજી</span>
+        <span class="t-dots" id="ticketDots" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        <span class="ticket-time" id="ticketTime">10:00 AM</span>
+      </div>
+      <h3 data-i18n="ticket_title">આજ માટે રજા</h3>
+      <p class="t-row"><span data-i18n="type_k">પ્રકાર:</span> <b id="ticketType">—</b></p>
+      <p class="t-warn" id="ticketWarn"></p>
+      <p class="t-note" id="ticketNote"></p>
+      <div class="t-cue" id="ticketCue"></div>
+      <div class="t-status" id="ticketStatus" aria-live="polite"></div>
+    </aside>
+  </main>
+
+  <!-- STAMP BUTTONS -->
+  <section class="actions" id="actions" aria-label="Stamp decisions">
+    <button class="act cl" data-stamp="CL" type="button">
+      <kbd>1</kbd>
+      <span class="ico">🟢</span>
+      <span class="name" data-i18n="act_cl_name">CL મંજૂર</span>
+      <span class="sub" data-i18n="act_cl_sub">સામાન્ય પેઇડ રજા</span>
+    </button>
+    <button class="act el" data-stamp="EL" type="button">
+      <kbd>2</kbd>
+      <span class="ico">🟡</span>
+      <span class="name" data-i18n="act_el_name">EL મંજૂર</span>
+      <span class="sub" data-i18n="act_el_sub">ટૂંકી નોટિસ / ઈમર્જન્સી</span>
+    </button>
+    <button class="act lwp" data-stamp="LWP" type="button">
+      <kbd>3</kbd>
+      <span class="ico">🔴</span>
+      <span class="name" data-i18n="act_lwp_name">LWP મંજૂર</span>
+      <span class="sub" data-i18n="act_lwp_sub">પગાર વગરની રજા</span>
+    </button>
+    <button class="act reject" data-stamp="REJECT" type="button">
+      <kbd>4</kbd>
+      <span class="ico">⛔</span>
+      <span class="name" data-i18n="act_rej_name">ના પાડો</span>
+      <span class="sub" data-i18n="act_rej_sub">બનાવટી બહાનું</span>
+    </button>
+  </section>
+
+  <!-- VERDICT / FEEDBACK -->
+  <section class="verdict" id="verdict" aria-live="polite">
+    <div class="verdict-ico" id="verdictIco">👉</div>
+    <div>
+      <div class="verdict-title" id="verdictTitle"></div>
+      <div class="verdict-msg" id="verdictMsg"></div>
+    </div>
+  </section>
+
+  <!-- RULEBOOK -->
+  <details class="rulebook" id="rulebook" open>
+    <summary>
+      <span data-i18n="rules_summary">📖 નિયમોની ચીટ-શીટ (સહેલી ભાષામાં)</span>
+      <span class="chev" aria-hidden="true">▾</span>
+    </summary>
+    <div class="rules" id="rulesList"></div>
+    <div class="rules-foot" data-i18n="rules_foot"></div>
+  </details>
+
+</div><!-- /wrap -->
+
+<!-- DAY END / GAME OVER MODAL -->
+<div class="overlay" id="overlay" role="dialog" aria-modal="true" aria-labelledby="modalTitle" aria-describedby="modalBody">
+  <div class="modal">
+    <div class="modal-ico" id="modalIcon" aria-hidden="true">🌇</div>
+    <h2 id="modalTitle"></h2>
+    <p id="modalBody"></p>
+    <div class="modal-stats" id="modalStats"></div>
+    <button type="button" id="modalBtn"></button>
+  </div>
+</div>
+
+<!-- FX CANVAS (confetti) -->
+<canvas id="fx" aria-hidden="true"></canvas>
+
+<script>
+/* =========================================================
+   TOPCLUES: LEAVE, PLEASE! — HR Hero Game
+   Single file, no dependencies, Gujarati first + English toggle.
+
+   Rules: 1 paid leave slot per month (CL or EL).
+   After 7:00 PM = short notice: CL not allowed; EL if slot
+   free, otherwise LWP. First-half short notice = 1.0 day.
+   Fake excuses must be rejected. Giving LWP while the slot
+   is free is "valid but strict" (morale -5, small score).
+   ========================================================= */
+
+/* ---------------- CONFIG ---------------- */
+const TOTAL_DAYS = 10;              // 2 months
+const DAYS_PER_MONTH = 5;
+const PER_DAY = 4;
+const TIMES = [10, 13, 17, 19.5];   // 7:30 PM = short-notice slot
+const SHORT_FROM = 19;              // 7:00 PM cutoff
+const START_MONEY = 10000;
+const START_MORALE = 100;
+const FEEDBACK_MS = 1700;
+const EXIT_MS = 280;
+const SPAWN_MS = 360;
+const MAX_COMBO = 5;                // max streak bonus points
+const AVATARS = ['🧑‍💻','👩‍💻','🧑‍🎨','🧑‍🔧','🧑‍🚀','🧑‍🍳','🦸‍♀️','🕵️‍♂️'];
+const SLAM_COLOR = { CL: '#2f9e44', EL: '#e8590c', LWP: '#e23636', REJECT: '#0b0b0b' };
+const FX_COLORS = ['#e23636', '#274b8f', '#ffd23f', '#2f9e44', '#7b2cbf', '#e8590c'];
+const STORE_PREFS = 'topclues_hr_prefs_v1';
+const STORE_BEST = 'topclues_hr_best_v1';
+
+/* ---------------- TRANSLATIONS ---------------- */
+const I18N = {
+  gu: {
+    page_title: 'ટોપક્લૂઝ: રજા, કૃપા કરીને! — HR હીરો ગેમ',
+    title: 'ટોપક્લૂઝ: <span class="hl">રજા, કૃપા કરીને!</span>',
+    subtitle: 'HR હીરો બનો — સાચો સ્ટેમ્પ મારો અને પગાર તથા ટીમનો ઉત્સાહ બચાવો!',
+    hud_day_k: 'દિવસ', hud_clock_k: 'સમય', hud_slot_k: 'પેઇડ સ્લોટ',
+    hud_pay_k: 'પગાર', hud_morale_k: 'ઉત્સાહ', hud_score_k: 'સ્કોર',
+    progress: 'મહિનો {m} • દિવસ {d}/{total}',
+    slot_free: 'ખાલી ✓', slot_used: 'વપરાયો ✗',
+    board: '<b>1 પેઇડ રજા</b> દર મહિને',
+    ticket_badge: 'રજા અરજી', ticket_title: 'આજ માટે રજા', type_k: 'પ્રકાર:',
+    type_full: 'પૂરો દિવસ', type_half: 'પહેલો હાફ',
+    warn_short: '⚠️ ટૂંકી નોટિસ — 7:00 પછીની અરજી',
+    note_half: 'પહેલો હાફ = પૂરો દિવસ (1.0) ગણાશે',
+    cue_normal: '💡 <b>સામાન્ય અરજી (7:00 પહેલાં):</b> પેઇડ સ્લોટ ખાલી હોય તો CL/EL, ભરાયેલો હોય તો LWP. બનાવટી બહાનું લાગે તો ના પાડો.',
+    cue_short: '💡 <b>ટૂંકી નોટિસ (7:00 પછી):</b> CL માન્ય નથી. સ્લોટ ખાલી હોય તો EL, ભરાયેલો હોય તો LWP. બનાવટી બહાનું લાગે તો ના પાડો.',
+    status_wait: 'તમારો નિર્ણય?', status_ok: 'સાચો નિર્ણય ✅', status_bad: 'ખોટો નિર્ણય ❌', status_warn: 'યોગ્ય, પણ કડક ⚠️',
+    act_cl_name: 'CL મંજૂર', act_cl_sub: 'સામાન્ય પેઇડ રજા',
+    act_el_name: 'EL મંજૂર', act_el_sub: 'ટૂંકી નોટિસ / ઈમર્જન્સી',
+    act_lwp_name: 'LWP મંજૂર', act_lwp_sub: 'પગાર વગરની રજા',
+    act_rej_name: 'ના પાડો', act_rej_sub: 'બનાવટી બહાનું',
+    slam_reject: 'ના',
+    default_title: 'નિયમ જોઈને સ્ટેમ્પ મારો!',
+    default_msg: 'સાચી રજા મંજૂર કરો • બનાવટી બહાનું નકારો • પેઇડ સ્લોટ યાદ રાખો.',
+    rules_summary: '📖 નિયમોની ચીટ-શીટ (સહેલી ભાષામાં)',
+    rules: [
+      {
+        t: 'માસિક પેઇડ સ્લોટ = 1',
+        d: 'દર મહિને ફક્ત 1 પેઇડ રજા — CL અથવા EL. એક વાર વાપર્યા પછી બીજી રજા LWP જ થશે. સ્લોટ ખાલી હોય છતાં LWP આપો તો ઉત્સાહ -5.',
+        ex: '1 CL ✅ • 1 EL ✅ • CL + EL ❌'
+      },
+      {
+        t: '7:00 પછી = ટૂંકી નોટિસ',
+        d: 'સાંજે 7:00 પછી આવેલી અરજીમાં CL માન્ય નથી. પેઇડ સ્લોટ ખાલી હોય તો EL, નહીં તો LWP.',
+        ex: 'ટૂંકી નોટિસ + CL ❌'
+      },
+      {
+        t: 'પહેલો હાફ = પૂરો દિવસ',
+        d: 'ટૂંકી નોટિસમાં પહેલા હાફની રજા પણ 1.0 પૂરો દિવસ ગણાય — અડધો નહીં.',
+        ex: '0.5 નહીં, 1.0 દિવસ'
+      },
+      {
+        t: 'સાચી રજા vs બનાવટી બહાનું',
+        d: 'લગ્ન, બીમારી, ડૉક્ટર, કટોકટી = સાચી રજા → મંજૂર કરો. મજા-મસ્તી કે મનગમતાં બહાનાં = બનાવટી → ના પાડો.',
+        ex: 'બનાવટી મંજૂર = ઉત્સાહ -15'
+      }
+    ],
+    rules_foot: 'ખોટા નિર્ણયનો દંડ: પગાર -₹500 થી -₹1,000 • ઉત્સાહ -5 થી -20 • સળંગ સાચા નિર્ણય પર બોનસ સ્કોર 🔥',
+    fb: {
+      fake_catch:       { t: 'બનાવટી બહાનું પકડાયું! 🎯', m: 'આ સાચી રજા નહીં હતી — તમે સમયસર ના પાડી. ઉત્સાહ +5.' },
+      fake_approved:    { t: 'બનાવટી બહાનું મંજૂર થયું! ❌', m: 'આ તો મસ્તીનું બહાનું હતું, સાચી રજા નહીં. ઉત્સાહ -15.' },
+      short_cl:         { t: 'ટૂંકી નોટિસમાં CL નહીં! ❌', m: '7:00 પછીની અરજીમાં CL માન્ય નથી. પેઇડ સ્લોટ ખાલી હોય તો EL, નહીં તો LWP. પગાર -₹500.' },
+      short_el_ok:      { t: 'સાચું! ટૂંકી નોટિસમાં EL ✅', m: 'EL મંજૂર — આ મહિનાનો પેઇડ સ્લોટ વપરાયો.' },
+      short_el_used:    { t: 'પેઇડ સ્લોટ પહેલેથી વપરાયો! ❌', m: 'આ મહિને 1 પેઇડ રજા આપી દીધી છે, હવે LWP જ ચાલે. પગાર -₹1,000.' },
+      short_lwp_ok:     { t: 'સાચું! ટૂંકી નોટિસમાં LWP ✅', m: 'પેઇડ સ્લોટ વપરાયેલો છે એટલે LWP યોગ્ય નિર્ણય છે.' },
+      short_strict_lwp: { t: 'યોગ્ય, પણ કડક! ⚠️', m: 'પેઇડ સ્લોટ ખાલી હતો — ટૂંકી નોટિસમાં EL આપી શકાતું હતું. કડક નિર્ણયથી ઉત્સાહ -5.' },
+      lwp_ok:           { t: 'સાચું! LWP આપ્યું ✅', m: 'માસિક પેઇડ સ્લોટ વપરાઈ ગયો છે — LWP યોગ્ય છે.' },
+      strict_lwp:       { t: 'યોગ્ય, પણ કડક! ⚠️', m: 'પેઇડ સ્લોટ ખાલી હતો — CL કે EL આપી શકાતું હતું. કડક નિર્ણયથી ઉત્સાહ -5.' },
+      valid_reject:     { t: 'સાચી રજા નકારી! ❌', m: 'આ સાચી અરજી હતી. નકારવાથી ટીમનો ઉત્સાહ -20.' },
+      short_reject:     { t: 'સાચી ઈમર્જન્સી નકારી! ❌', m: 'તેને તાત્કાલિક રજા જોઈતી હતી. ઉત્સાહ -20.' },
+      paid_ok:          { t: 'સાચું! {type} મંજૂર ✅', m: 'પેઇડ રજા મંજૂર — આ મહિનાનો પેઇડ સ્લોટ વપરાયો.' },
+      slot_used:        { t: 'માસિક સ્લોટ વપરાયો છે! ❌', m: 'આ મહિને પહેલેથી 1 પેઇડ રજા આપી છે. હવે LWP જ. પગાર -₹1,000.' }
+    },
+    half_note: ' પહેલો હાફ છતાં 1.0 પૂરો દિવસ ગણાયો.',
+    delta_score_plus: '+{n} સ્કોર',
+    delta_money: '-₹{n} પગાર',
+    delta_morale_plus: '+{n} ઉત્સાહ',
+    delta_morale_minus: '-{n} ઉત્સાહ',
+    new_month_title: 'નવો મહિનો શરૂ!',
+    new_month_msg: 'પેઇડ સ્લોટ ફરી ખાલી — આ મહિને 1 પેઇડ રજા આપી શકશો.',
+    day_complete: 'દિવસ {day} પૂરો!',
+    day_sub: 'સરસ! ટીમ હજી ટકી છે. આગળ વધો.',
+    next_day: 'આગળનો દિવસ →',
+    game_over: 'ગેમ ઓવર!',
+    game_over_morale: 'ટીમનો ઉત્સાહ 0% થયો — બધા કર્મચારીઓએ નોકરી છોડી દીધી!',
+    game_over_money: 'પગાર ₹0 થયો — કંપની નાદાર જાહેર થઈ!',
+    restart: 'ફરી રમો 🔄',
+    restart_title: 'ગેમ ફરી શરૂ કરો',
+    sound_mute: 'અવાજ બંધ કરો',
+    sound_unmute: 'અવાજ ચાલુ કરો',
+    win_title: 'વિજય! તમે HR હીરો છો! 🏆',
+    win_msg: 'તમે {days} દિવસ સુધી પગાર અને ટીમનો ઉત્સાહ બચાવ્યો!',
+    win_rank_hero: 'રેન્ક: HR હીરો 🏆',
+    win_rank_good: 'રેન્ક: સારા HR ⭐',
+    win_rank_learn: 'રેન્ક: શીખતા HR 📘',
+    win_acc: 'સાચા નિર્ણય: {acc}%',
+    best_score: 'બેસ્ટ સ્કોર: {n}',
+    new_best: '🎉 નવો બેસ્ટ સ્કોર!',
+    names: ['આરવ','દિયા','રોહન','સ્નેહા','કબીર','અનન્યા','વિકી (બોસ!)','ઈશાન'],
+    valid_excuses: [
+      'મારા કઝિનના લગ્નમાં જવાનું છે.',
+      'ડેન્ટિસ્ટની પહેલેથી નક્કી કરેલી એપોઇન્ટમેન્ટ છે.',
+      'તબિયત બરાબર નથી — ડૉક્ટરે આરામ કરવા કહ્યું છે.',
+      'ઘરમાં અગત્યનું કામ છે, ગામ જવું પડે છે.',
+      'દીકરાની સ્કૂલની મહત્ત્વની મીટિંગ છે.',
+      'બેંકનું અગત્યનું કામ છે, બ્રાન્ચે જવું પડે છે.'
+    ],
+    fake_excuses: [
+      'મારો WiFi રાઉટર જાતે જ બંધ થઈ ગયો છે.',
+      'મારી ફેવરિટ સિરિઝનો આજે ફાઇનલ એપિસોડ છે.',
+      'મારી બિલાડી મૂડમાં નથી — મારે મેન્ટલ હેલ્થ ડે જોઈએ છે.',
+      'ટેલર સ્વિફ્ટના કોન્સર્ટની ટિકિટ મળી છે, જવું જ પડે!',
+      'આજે તો સોમવાર છે, શરૂઆત જ ના કરવી.'
+    ]
+  },
+
+  en: {
+    page_title: 'Topclues: Leave, Please! — HR Hero Game',
+    title: 'Topclues: <span class="hl">Leave, Please!</span>',
+    subtitle: 'Become the HR Hero — stamp right, protect payroll and team morale!',
+    hud_day_k: 'DAY', hud_clock_k: 'TIME', hud_slot_k: 'PAID SLOT',
+    hud_pay_k: 'PAYROLL', hud_morale_k: 'MORALE', hud_score_k: 'SCORE',
+    progress: 'Month {m} • Day {d}/{total}',
+    slot_free: 'Free ✓', slot_used: 'Used ✗',
+    board: '<b>1 paid leave</b> per month',
+    ticket_badge: 'LEAVE REQUEST', ticket_title: 'Leave for today', type_k: 'Type:',
+    type_full: 'Full Day', type_half: 'First Half',
+    warn_short: '⚠️ Short notice — applied after 7:00 PM',
+    note_half: 'First half = full day (1.0)',
+    cue_normal: '💡 <b>Normal request (before 7:00 PM):</b> if the paid slot is free use CL/EL, else LWP. Reject if the excuse looks fake.',
+    cue_short: '💡 <b>Short notice (after 7:00 PM):</b> CL is not allowed. Use EL if the slot is free, else LWP. Reject if the excuse looks fake.',
+    status_wait: 'Your decision?', status_ok: 'Correct decision ✅', status_bad: 'Wrong decision ❌', status_warn: 'Valid, but strict ⚠️',
+    act_cl_name: 'Stamp CL', act_cl_sub: 'Normal paid leave',
+    act_el_name: 'Stamp EL', act_el_sub: 'Short notice / emergency',
+    act_lwp_name: 'Stamp LWP', act_lwp_sub: 'Unpaid leave',
+    act_rej_name: 'Reject', act_rej_sub: 'Fake excuse',
+    slam_reject: 'NO',
+    default_title: 'Read the rule, then stamp!',
+    default_msg: 'Approve genuine leaves • Reject fake excuses • Watch the paid slot.',
+    rules_summary: '📖 Rulebook cheat-sheet (simple words)',
+    rules: [
+      {
+        t: 'Monthly paid slot = 1',
+        d: 'Only 1 paid leave per month — either CL or EL. After that, any leave is LWP. Giving LWP while the slot is free costs Morale -5.',
+        ex: '1 CL ✅ • 1 EL ✅ • CL + EL ❌'
+      },
+      {
+        t: 'After 7:00 PM = short notice',
+        d: 'CL is not allowed for requests after 7:00 PM. Use EL if the paid slot is free, otherwise LWP.',
+        ex: 'Short notice + CL ❌'
+      },
+      {
+        t: 'First half = full day',
+        d: 'A first-half short-notice leave still counts as a full 1.0 day — not 0.5.',
+        ex: 'Not 0.5 — 1.0 day'
+      },
+      {
+        t: 'Genuine vs fake excuse',
+        d: 'Wedding, illness, dentist, family urgency = genuine → approve. Fun or silly excuses = fake → reject.',
+        ex: 'Fake approved = Morale -15'
+      }
+    ],
+    rules_foot: 'Wrong decision fines: Payroll -₹500 to -₹1,000 • Morale -5 to -20 • Streak bonus for consecutive correct calls 🔥',
+    fb: {
+      fake_catch:       { t: 'Fake excuse caught! 🎯', m: 'That was not a genuine leave — you rejected it in time. Morale +5.' },
+      fake_approved:    { t: 'Fake excuse approved! ❌', m: 'That was a prank excuse, not a real leave. Morale -15.' },
+      short_cl:         { t: 'No CL on short notice! ❌', m: 'CL is not allowed after 7:00 PM. Use EL if the paid slot is free, else LWP. Payroll -₹500.' },
+      short_el_ok:      { t: 'Correct! Short-notice EL ✅', m: 'EL approved — this month\'s paid slot is now used.' },
+      short_el_used:    { t: 'Paid slot already used! ❌', m: 'You already gave 1 paid leave this month — short notice must be LWP now. Payroll -₹1,000.' },
+      short_lwp_ok:     { t: 'Correct! Short-notice LWP ✅', m: 'The paid slot is used, so LWP is the right call.' },
+      short_strict_lwp: { t: 'Valid, but strict! ⚠️', m: 'The paid slot was free — short notice could have been approved as EL. Strict call: Morale -5.' },
+      lwp_ok:           { t: 'Correct! LWP applied ✅', m: 'This month\'s paid slot is used — LWP is right.' },
+      strict_lwp:       { t: 'Valid, but strict! ⚠️', m: 'The paid slot was free — you could have given CL or EL. Strict call: Morale -5.' },
+      valid_reject:     { t: 'Genuine leave rejected! ❌', m: 'This was a real request. Rejecting it costs Morale -20.' },
+      short_reject:     { t: 'Real emergency rejected! ❌', m: 'They needed urgent leave. Morale -20.' },
+      paid_ok:          { t: 'Correct! {type} approved ✅', m: 'Paid leave approved — this month\'s paid slot is now used.' },
+      slot_used:        { t: 'Monthly slot already used! ❌', m: 'You already gave 1 paid leave this month. Use LWP now. Payroll -₹1,000.' }
+    },
+    half_note: ' First-half still counts as a full 1.0 day.',
+    delta_score_plus: '+{n} score',
+    delta_money: '-₹{n} payroll',
+    delta_morale_plus: '+{n} morale',
+    delta_morale_minus: '-{n} morale',
+    new_month_title: 'New month started!',
+    new_month_msg: 'Paid slot is free again — 1 paid leave available this month.',
+    day_complete: 'Day {day} complete!',
+    day_sub: 'Nice! The team is still holding on. Keep going.',
+    next_day: 'Next Day →',
+    game_over: 'Game Over!',
+    game_over_morale: 'Team morale hit 0% — everyone quit!',
+    game_over_money: 'Payroll hit ₹0 — the company went bankrupt!',
+    restart: 'Play Again 🔄',
+    restart_title: 'Restart game',
+    sound_mute: 'Mute sound',
+    sound_unmute: 'Unmute sound',
+    win_title: 'Victory! You are the HR Hero! 🏆',
+    win_msg: 'You protected payroll and team morale for {days} days!',
+    win_rank_hero: 'Rank: HR Hero 🏆',
+    win_rank_good: 'Rank: Good HR ⭐',
+    win_rank_learn: 'Rank: Learning HR 📘',
+    win_acc: 'Correct decisions: {acc}%',
+    best_score: 'Best score: {n}',
+    new_best: '🎉 New best score!',
+    names: ['Aarav','Diya','Rohan','Sneha','Kabir','Ananya','Vicki (Boss!)','Ishaan'],
+    valid_excuses: [
+      'I have to attend my cousin\'s wedding.',
+      'I have a pre-booked dentist appointment.',
+      'I am unwell — the doctor advised rest.',
+      'Family urgency at home, I need to travel.',
+      'Important meeting at my child\'s school.',
+      'Urgent bank work — I must visit the branch.'
+    ],
+    fake_excuses: [
+      'My WiFi router gave up on life.',
+      'It is the season finale of my favourite show.',
+      'My cat is in a mood — I need a mental-health day.',
+      'I got Taylor Swift concert tickets. It is mandatory!',
+      'It is Monday. I would rather not start the week.'
+    ]
+  }
+};
+
+/* ---------------- PREFS ---------------- */
+function storeGet(key, fallback) {
+  try {
+    const raw = window.localStorage.getItem(key);
+    return raw === null ? fallback : JSON.parse(raw);
+  } catch (e) { return fallback; }
+}
+function storeSet(key, value) {
+  try { window.localStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* storage unavailable */ }
+}
+
+const saved = storeGet(STORE_PREFS, {});
+let lang = saved && saved.lang === 'en' ? 'en' : 'gu';
+let soundOn = !(saved && saved.sound === false);
+let bestScore = Math.max(0, Number(storeGet(STORE_BEST, 0)) || 0);
+let audioCtx = null;
+
+/* ---------------- STATE ---------------- */
+const state = {
+  day: 1,
+  paidSlotUsed: false,
+  money: START_MONEY,
+  morale: START_MORALE,
+  score: 0, correct: 0, total: 0, streak: 0,
+  phase: 'boot',              // boot | wait | ask | feedback | modal | over
+  queue: [], empIndex: 0, current: null, dayResults: [],
+  lastVerdict: null,
+  lastExcuse: { fake: null, idx: -1 },
+  lastEmpName: -1, lastAvatar: -1,
+  timer: 0
+};
+
+/* ---------------- DOM ---------------- */
+function $(id) { return document.getElementById(id); }
+const stage = $('stage'), worker = $('worker'), bubbleText = $('bubbleText');
+const charEl = $('char'), charName = $('charName'), slam = $('slam');
+const deltaLayer = $('deltaLayer'), sun = $('sun');
+const handHour = $('handHour'), handMin = $('handMin'), clockLabel = $('clockLabel');
+const hudProgress = $('hudProgress'), hudClock = $('hudClock'), hudSlot = $('hudSlot');
+const hudMoney = $('hudMoney'), hudMorale = $('hudMorale'), moraleFill = $('moraleFill');
+const hudScore = $('hudScore');
+const ticketDots = $('ticketDots').children;
+const ticketTime = $('ticketTime'), ticketType = $('ticketType');
+const ticketWarn = $('ticketWarn'), ticketNote = $('ticketNote');
+const ticketCue = $('ticketCue'), ticketStatus = $('ticketStatus');
+const verdict = $('verdict'), verdictIco = $('verdictIco');
+const verdictTitle = $('verdictTitle'), verdictMsg = $('verdictMsg');
+const rulesList = $('rulesList'), rulebook = $('rulebook');
+const langBtn = $('langBtn'), soundBtn = $('soundBtn'), restartBtn = $('restartBtn');
+const overlay = $('overlay'), modalIcon = $('modalIcon'), modalTitle = $('modalTitle');
+const modalBody = $('modalBody'), modalStats = $('modalStats'), modalBtn = $('modalBtn');
+const canvas = $('fx'), fxc = canvas.getContext('2d');
+const actBtns = Array.prototype.slice.call(document.querySelectorAll('.act'));
+
+/* ---------------- SMALL HELPERS ---------------- */
+function T(key) {
+  const parts = key.split('.');
+  let v = I18N[lang];
+  for (let i = 0; i < parts.length && v != null; i++) v = v[parts[i]];
+  return v === undefined ? key : v;
+}
+
+function fmtTime(h) {
+  const hh = Math.floor(h), mm = Math.round((h - hh) * 60);
+  const ampm = hh >= 12 ? 'PM' : 'AM';
+  const h12 = hh % 12 || 12;
+  return h12 + ':' + String(mm).padStart(2, '0') + ' ' + ampm;
+}
+
+function fmtMoney(n) {
+  return '₹' + Math.round(n).toLocaleString('en-IN');
+}
+
+function monthOf(day) { return Math.floor((day - 1) / DAYS_PER_MONTH) + 1; }
+function dayOfMonth(day) { return ((day - 1) % DAYS_PER_MONTH) + 1; }
+
+/* One pending game step at a time — restarting can never leave stale timers behind. */
+function step(fn, ms) {
+  if (state.timer) clearTimeout(state.timer);
+  state.timer = setTimeout(function () { state.timer = 0; fn(); }, ms);
+}
+function clearStep() {
+  if (state.timer) { clearTimeout(state.timer); state.timer = 0; }
+}
+
+function pick(n, avoid) {
+  if (n <= 1) return 0;
+  let v = Math.floor(Math.random() * n);
+  if (v === avoid) v = (v + 1 + Math.floor(Math.random() * (n - 1))) % n;
+  return v;
+}
+
+function shuffle(arr) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = arr[i]; arr[i] = arr[j]; arr[j] = tmp;
+  }
+  return arr;
+}
+
+let motionQuery = null;
+try { motionQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null; } catch (e) { motionQuery = null; }
+function reduceMotion() { return !!(motionQuery && motionQuery.matches); }
+
+/* =========================================================
+   DAILY REQUEST QUEUE
+   Every day: 4 requests at 10:00, 13:00, 17:00 and 19:30.
+   The 19:30 slot is short notice. Each day has 1–2 fake
+   excuses. On day 1 the first and the short-notice request
+   are always genuine, so both core rules get taught safely.
+   ========================================================= */
+function buildQueue(day) {
+  const fakeFlags = [false, false, false, false];
+  const fakeCount = Math.random() < 0.5 ? 1 : 2;
+  const slots = shuffle(day === 1 ? [1, 2] : [0, 1, 2, 3]);
+  for (let i = 0; i < fakeCount; i++) fakeFlags[slots[i]] = true;
+
+  return TIMES.map(function (time, i) {
+    const isShort = time >= SHORT_FROM;
+    return {
+      time: time,
+      isShort: isShort,
+      isFake: fakeFlags[i],
+      isFirstHalf: isShort && Math.random() < 0.45
+    };
+  });
+}
+
+/* =========================================================
+   RULES ENGINE (pure — easy to verify)
+   Returns { ok, kind:'good'|'warn'|'bad', key, base, money, morale, useSlot, type }
+   ========================================================= */
+function resolve(emp, stamp, slotUsed) {
+  const free = !slotUsed;
+
+  /* 1) Fake excuse — only Reject is right */
+  if (emp.isFake) {
+    if (stamp === 'REJECT') return { ok: true, kind: 'good', key: 'fake_catch', base: 10, morale: 5 };
+    return { ok: false, kind: 'bad', key: 'fake_approved', morale: -15 };
+  }
+
+  /* 2) Genuine short-notice request (after 7:00 PM) */
+  if (emp.isShort) {
+    if (stamp === 'CL') return { ok: false, kind: 'bad', key: 'short_cl', money: -500 };
+    if (stamp === 'EL') {
+      if (free) return { ok: true, kind: 'good', key: 'short_el_ok', base: 10, useSlot: true };
+      return { ok: false, kind: 'bad', key: 'short_el_used', money: -1000 };
+    }
+    if (stamp === 'LWP') {
+      if (free) return { ok: true, kind: 'warn', key: 'short_strict_lwp', base: 5, morale: -5 };
+      return { ok: true, kind: 'good', key: 'short_lwp_ok', base: 10 };
+    }
+    return { ok: false, kind: 'bad', key: 'short_reject', morale: -20 };
+  }
+
+  /* 3) Genuine normal request (before 7:00 PM) */
+  if (stamp === 'CL' || stamp === 'EL') {
+    if (free) return { ok: true, kind: 'good', key: 'paid_ok', base: 10, useSlot: true, type: stamp };
+    return { ok: false, kind: 'bad', key: 'slot_used', money: -1000 };
+  }
+  if (stamp === 'LWP') {
+    if (free) return { ok: true, kind: 'warn', key: 'strict_lwp', base: 5, morale: -5 };
+    return { ok: true, kind: 'good', key: 'lwp_ok', base: 10 };
+  }
+  return { ok: false, kind: 'bad', key: 'valid_reject', morale: -20 };
+}
+
+/* =========================================================
+   LANGUAGE
+   ========================================================= */
+function applyLang() {
+  document.documentElement.lang = lang;
+  document.title = T('page_title');
+
+  document.querySelectorAll('[data-i18n]').forEach(function (el) {
+    const v = T(el.getAttribute('data-i18n'));
+    if (typeof v === 'string') el.innerHTML = v;
+  });
+
+  langBtn.textContent = lang === 'gu' ? 'English' : 'ગુજરાતી';
+  langBtn.title = lang === 'gu' ? 'Switch to English' : 'ગુજરાતીમાં બદલો';
+  refreshSoundBtn();
+  restartBtn.title = T('restart_title');
+  restartBtn.setAttribute('aria-label', T('restart_title'));
+
+  renderRules();
+  updateHUD();
+  renderVerdict();
+  refreshSlam();
+  renderTicket();
+  sizeCanvas();
+}
+
+/* Keep the big stamp in sync if the language changes while it is still on screen. */
+function refreshSlam() {
+  const lv = state.lastVerdict;
+  if (lv && lv.stamp && slam.classList.contains('show')) {
+    slam.textContent = lv.stamp === 'REJECT' ? T('slam_reject') : lv.stamp;
+  }
+}
+
+function refreshSoundBtn() {
+  soundBtn.classList.toggle('muted', !soundOn);
+  soundBtn.setAttribute('aria-pressed', String(soundOn));
+  const label = T(soundOn ? 'sound_mute' : 'sound_unmute');
+  soundBtn.title = label;
+  soundBtn.setAttribute('aria-label', label);
+}
+
+function setLang(l) {
+  lang = l;
+  storeSet(STORE_PREFS, { lang: lang, sound: soundOn });
+  applyLang();
+}
+
+/* =========================================================
+   RENDERING
+   ========================================================= */
+function renderRules() {
+  rulesList.innerHTML = T('rules').map(function (r, i) {
+    return '<div class="rule">' +
+      '<span class="n">' + (i + 1) + '</span>' +
+      '<div><h4>' + r.t + '</h4><p>' + r.d + '</p><span class="ex">' + r.ex + '</span></div>' +
+      '</div>';
+  }).join('');
+}
+
+function setStatus(text, cls) {
+  ticketStatus.textContent = text;
+  ticketStatus.className = 't-status' + (cls ? ' ' + cls : '');
+}
+
+function renderDots() {
+  const cur = state.current;
+  for (let i = 0; i < ticketDots.length; i++) {
+    let cls = '';
+    if (i < state.empIndex) {
+      cls = state.dayResults[i] === 'bad' ? 'bad' : 'done';
+    } else if (i === state.empIndex && cur && cur.judged) {
+      cls = cur.judged.kind === 'bad' ? 'bad' : 'done';
+    } else if (i === state.empIndex && cur && state.phase === 'ask') {
+      cls = 'now';
+    }
+    ticketDots[i].className = cls;
+  }
+}
+
+function renderTicket() {
+  renderDots();
+  const emp = state.current;
+
+  if (!emp) {
+    ticketTime.textContent = fmtTime(TIMES[0]);
+    ticketType.textContent = '—';
+    ticketWarn.classList.remove('show');
+    ticketNote.classList.remove('show');
+    ticketCue.innerHTML = T('cue_normal');
+    setStatus(T('status_wait'), '');
+    return;
+  }
+
+  const names = T('names');
+  const excuses = T(emp.isFake ? 'fake_excuses' : 'valid_excuses');
+
+  charEl.textContent = AVATARS[emp.avatarIdx];
+  charName.textContent = names[emp.nameIdx];
+  bubbleText.textContent = '“' + excuses[emp.excuseIdx] + '”';
+
+  ticketTime.textContent = fmtTime(emp.time);
+  ticketType.textContent = emp.isFirstHalf ? T('type_half') : T('type_full');
+  ticketWarn.textContent = T('warn_short');
+  ticketWarn.classList.toggle('show', !!emp.isShort);
+  ticketNote.textContent = T('note_half');
+  ticketNote.classList.toggle('show', !!emp.isFirstHalf);
+  ticketCue.innerHTML = T(emp.isShort ? 'cue_short' : 'cue_normal');
+
+  if (emp.judged) {
+    if (emp.judged.kind === 'bad') setStatus(T('status_bad'), 'bad');
+    else if (emp.judged.kind === 'warn') setStatus(T('status_warn'), 'warn');
+    else setStatus(T('status_ok'), 'good');
+  } else {
+    setStatus(T('status_wait'), '');
+  }
+}
+
+function renderVerdict() {
+  const lv = state.lastVerdict;
+  if (!lv) { resetVerdict(); return; }
+
+  if (lv.info) {
+    verdict.className = 'verdict info';
+    verdictIco.textContent = lv.icon;
+    verdictTitle.textContent = T(lv.titleKey);
+    verdictMsg.textContent = lv.msgKey ? T(lv.msgKey) : '';
+    return;
+  }
+
+  const fb = T('fb')[lv.key] || { t: lv.key, m: '' };
+  verdict.className = 'verdict ' + (lv.kind || (lv.ok ? 'good' : 'bad'));
+  verdictIco.textContent = lv.kind === 'warn' ? '⚠️' : (lv.ok ? '✅' : '❌');
+
+  let title = fb.t;
+  let msg = fb.m;
+  if (lv.type) {
+    title = title.replace('{type}', lv.type);
+    msg = msg.replace('{type}', lv.type);
+  }
+  if (lv.half) msg += T('half_note');
+  verdictTitle.textContent = title + (lv.ok && lv.streak >= 2 ? '  🔥 x' + lv.streak : '');
+  verdictMsg.textContent = msg;
+}
+
+function resetVerdict() {
+  state.lastVerdict = null;
+  verdict.className = 'verdict';
+  verdictIco.textContent = '👉';
+  verdictTitle.textContent = T('default_title');
+  verdictMsg.textContent = T('default_msg');
+}
+
+function updateHUD() {
+  /* Split on the bullet so narrow HUD cells wrap at "•" into two whole chunks
+     ("મહિનો 1 •" / "દિવસ 1/5") instead of breaking in the middle of "દિવસ 1/5". */
+  hudProgress.innerHTML = T('progress')
+    .replace('{m}', monthOf(state.day))
+    .replace('{d}', dayOfMonth(state.day))
+    .replace('{total}', DAYS_PER_MONTH)
+    .split('•')
+    .map(function (s) { return '<span class="nowrap">' + s.trim() + '</span>'; })
+    .join(' • ');
+
+  hudSlot.textContent = state.paidSlotUsed ? T('slot_used') : T('slot_free');
+  hudSlot.classList.toggle('slot-used', state.paidSlotUsed);
+  hudSlot.classList.toggle('slot-free', !state.paidSlotUsed);
+
+  hudMoney.textContent = fmtMoney(state.money);
+  hudMoney.classList.toggle('low', state.money <= 2000);
+  hudMorale.textContent = state.morale + '%';
+  moraleFill.style.width = state.morale + '%';
+  moraleFill.style.background = state.morale > 50 ? 'var(--green)' : state.morale > 25 ? 'var(--orange)' : 'var(--red)';
+  hudScore.textContent = state.score;
+}
+
+function pulse(el) {
+  el.classList.remove('pulse');
+  void el.offsetWidth;
+  el.classList.add('pulse');
+}
+
+function setClock(h) {
+  const hh = Math.floor(h), mm = Math.round((h - hh) * 60);
+  const ampm = hh >= 12 ? 'PM' : 'AM';
+  const h12 = hh % 12 || 12;
+  const str = h12 + ':' + String(mm).padStart(2, '0') + ' ' + ampm;
+
+  clockLabel.textContent = str;
+  const icon = hh >= SHORT_FROM ? '🌙' : hh >= 17 ? '🌇' : '☀️';
+  hudClock.textContent = icon + ' ' + str;
+
+  handHour.style.transform = 'rotate(' + ((hh % 12) * 30 + mm * 0.5) + 'deg)';
+  handMin.style.transform = 'rotate(' + (mm * 6) + 'deg)';
+
+  const p = Math.min(1, Math.max(0, (h - 9) / 12));
+  if (hh >= 18) {
+    sun.textContent = '🌙';
+    sun.style.left = '10px';
+    sun.style.top = '8px';
+  } else {
+    sun.textContent = '☀️';
+    sun.style.left = (8 + p * 50) + 'px';
+    sun.style.top = (22 - p * 14) + 'px';
+  }
+}
+
+/* =========================================================
+   GAME FLOW
+   ========================================================= */
+function setButtonsEnabled(on) {
+  actBtns.forEach(function (b) { b.disabled = !on; });
+}
+
+function spawnEmployee() {
+  if (state.phase === 'over' || state.phase === 'modal') return;
+  const tpl = state.queue[state.empIndex];
+  if (!tpl) return;
+
+  const wave = T(tpl.isFake ? 'fake_excuses' : 'valid_excuses');
+  const samePool = state.lastExcuse.fake === tpl.isFake;
+  const excuseIdx = pick(wave.length, samePool ? state.lastExcuse.idx : -1);
+  const nameIdx = pick(T('names').length, state.lastEmpName);
+  const avatarIdx = pick(AVATARS.length, state.lastAvatar);
+
+  state.lastExcuse = { fake: tpl.isFake, idx: excuseIdx };
+  state.lastEmpName = nameIdx;
+  state.lastAvatar = avatarIdx;
+
+  state.current = {
+    time: tpl.time,
+    isShort: tpl.isShort,
+    isFake: tpl.isFake,
+    isFirstHalf: tpl.isFirstHalf,
+    excuseIdx: excuseIdx,
+    nameIdx: nameIdx,
+    avatarIdx: avatarIdx,
+    judged: null
+  };
+  state.phase = 'ask';
+
+  slam.className = 'slam';
+  stage.classList.remove('shake');
+  stage.classList.toggle('dusk', tpl.time >= 18);
+  setClock(tpl.time);
+
+  worker.className = 'worker';
+  void worker.offsetWidth;
+  worker.className = 'worker enter';
+
+  renderTicket();
+  updateHUD();
+  setButtonsEnabled(true);
+}
+
+function judge(stamp) {
+  if (state.phase !== 'ask' || !state.current || state.current.judged) return;
+  const emp = state.current;
+  state.phase = 'feedback';
+  setButtonsEnabled(false);
+
+  const res = resolve(emp, stamp, state.paidSlotUsed);
+  const before = { money: state.money, morale: state.morale, score: state.score };
+
+  state.total++;
+  if (res.ok) {
+    state.correct++;
+    state.streak++;
+    const combo = Math.min(state.streak - 1, MAX_COMBO);
+    state.score += (res.base || 10) + combo;
+  } else {
+    state.streak = 0;
+  }
+  if (res.useSlot) state.paidSlotUsed = true;
+  if (res.money) state.money = Math.max(0, state.money + res.money);
+  if (res.morale) state.morale = Math.max(0, Math.min(100, state.morale + res.morale));
+
+  /* Only show changes that actually happened (clamping can reduce them). */
+  const dScore = state.score - before.score;
+  const dMoney = state.money - before.money;
+  const dMorale = state.morale - before.morale;
+
+  emp.judged = { ok: res.ok, kind: res.kind };
+  state.dayResults[state.empIndex] = res.kind;
+  state.lastVerdict = {
+    key: res.key,
+    stamp: stamp,
+    ok: res.ok,
+    kind: res.kind,
+    type: res.type || '',
+    half: !!(emp.isFirstHalf && res.key === 'short_el_ok'),
+    streak: res.ok ? state.streak : 0
+  };
+
+  renderVerdict();
+  renderTicket();
+  slamShow(stamp, res.kind);
+
+  if (res.kind === 'good') { sfx('correct'); confettiBurst(); }
+  else if (res.kind === 'warn') { sfx('warn'); }
+  else { sfx('wrong'); shakeStage(); }
+
+  if (dScore > 0) floater(T('delta_score_plus').replace('{n}', dScore), 'plus');
+  if (dMorale > 0) floater(T('delta_morale_plus').replace('{n}', dMorale), 'plus');
+  if (dMorale < 0) floater(T('delta_morale_minus').replace('{n}', Math.abs(dMorale)), 'minus');
+  if (dMoney < 0) floater(T('delta_money').replace('{n}', Math.abs(dMoney).toLocaleString('en-IN')), 'minus');
+
+  updateHUD();
+  if (dScore > 0) pulse(hudScore);
+  if (dMoney !== 0) pulse(hudMoney);
+  if (dMorale !== 0) pulse(hudMorale);
+  if (res.useSlot) pulse(hudSlot);
+
+  step(afterJudge, FEEDBACK_MS);
+}
+
+function afterJudge() {
+  if (state.morale <= 0 || state.money <= 0) { endGame(); return; }
+  if (state.empIndex >= PER_DAY - 1) { endDay(); return; }
+
+  worker.className = 'worker leave';
+  step(function () {
+    state.empIndex++;
+    state.current = null;
+    spawnEmployee();
+  }, EXIT_MS);
+}
+
+function endDay() {
+  state.phase = 'modal';
+  setButtonsEnabled(false);
+  if (state.day >= TOTAL_DAYS) { winGame(); return; }
+
+  showModal({
+    icon: '🌇',
+    title: T('day_complete').replace('{day}', state.day),
+    body: T('day_sub'),
+    stats: [
+      { k: T('hud_pay_k'), v: fmtMoney(state.money) },
+      { k: T('hud_morale_k'), v: state.morale + '%' },
+      { k: T('hud_score_k'), v: state.score }
+    ],
+    btn: T('next_day'),
+    onBtn: nextDay
+  });
+}
+
+function nextDay() {
+  hideModal();
+  state.day++;
+  const newMonth = (state.day - 1) % DAYS_PER_MONTH === 0;
+  if (newMonth) state.paidSlotUsed = false;
+
+  state.queue = buildQueue(state.day);
+  state.empIndex = 0;
+  state.current = null;
+  state.dayResults = [];
+  state.phase = 'wait';
+
+  worker.className = 'worker';
+  slam.className = 'slam';
+  stage.classList.remove('shake');
+  setButtonsEnabled(false);
+
+  state.lastVerdict = newMonth
+    ? { info: true, icon: '🗓️', titleKey: 'new_month_title', msgKey: 'new_month_msg' }
+    : null;
+
+  renderVerdict();
+  renderTicket();
+  updateHUD();
+  step(spawnEmployee, SPAWN_MS);
+}
+
+/* Save the best score once per finished run. Returns true if it is a new best. */
+function commitBest() {
+  if (state.score > bestScore) {
+    bestScore = state.score;
+    storeSet(STORE_BEST, bestScore);
+    return true;
+  }
+  return false;
+}
+
+function winGame() {
+  state.phase = 'over';
+  setButtonsEnabled(false);
+
+  const acc = state.total ? Math.round(state.correct / state.total * 100) : 0;
+  const rank = acc >= 85 ? T('win_rank_hero') : acc >= 65 ? T('win_rank_good') : T('win_rank_learn');
+  const newBest = commitBest();
+
+  showModal({
+    icon: '🏆',
+    title: T('win_title'),
+    body: T('win_msg').replace('{days}', TOTAL_DAYS) +
+      '<br><b>' + rank + '</b> • ' + T('win_acc').replace('{acc}', acc) +
+      '<br>' + (newBest ? T('new_best') + ' ' : '') + T('best_score').replace('{n}', bestScore),
+    stats: [
+      { k: T('hud_score_k'), v: state.score },
+      { k: T('hud_pay_k'), v: fmtMoney(state.money) },
+      { k: T('hud_morale_k'), v: state.morale + '%' }
+    ],
+    btn: T('restart'),
+    onBtn: resetGame
+  });
+
+  sfx('win');
+  confettiRain(140);
+}
+
+function endGame() {
+  state.phase = 'over';
+  setButtonsEnabled(false);
+
+  const moraleOut = state.morale <= 0;
+  const newBest = commitBest();
+
+  showModal({
+    icon: moraleOut ? '😡' : '💸',
+    title: T('game_over'),
+    body: (moraleOut ? T('game_over_morale') : T('game_over_money')) +
+      '<br>' + (newBest ? T('new_best') + ' ' : '') + T('best_score').replace('{n}', bestScore),
+    stats: [
+      { k: T('hud_pay_k'), v: fmtMoney(state.money) },
+      { k: T('hud_morale_k'), v: state.morale + '%' },
+      { k: T('hud_score_k'), v: state.score }
+    ],
+    btn: T('restart'),
+    onBtn: resetGame
+  });
+
+  sfx('lose');
+  shakeStage();
+}
+
+function showModal(o) {
+  modalIcon.textContent = o.icon || '';
+  modalTitle.textContent = o.title || '';
+  modalBody.innerHTML = o.body || '';
+
+  if (o.stats && o.stats.length) {
+    modalStats.style.display = 'grid';
+    modalStats.innerHTML = o.stats.map(function (s) {
+      return '<div class="stat"><div class="k">' + s.k + '</div><div class="v">' + s.v + '</div></div>';
+    }).join('');
+  } else {
+    modalStats.style.display = 'none';
+    modalStats.innerHTML = '';
+  }
+
+  modalBtn.textContent = o.btn || 'OK';
+  modalBtn.onclick = function () {
+    sfx('click');
+    if (o.onBtn) o.onBtn();
+  };
+
+  overlay.classList.add('show');
+  document.documentElement.classList.add('modal-open');
+  document.body.classList.add('modal-open');
+
+  setTimeout(function () {
+    if (!overlay.classList.contains('show')) return;
+    try { modalBtn.focus({ preventScroll: true }); } catch (e) { modalBtn.focus(); }
+  }, 60);
+}
+
+function hideModal() {
+  overlay.classList.remove('show');
+  document.documentElement.classList.remove('modal-open');
+  document.body.classList.remove('modal-open');
+  modalBtn.onclick = null;
+}
+
+function resetGame() {
+  clearStep();
+  hideModal();
+  clearFx();
+  deltaLayer.innerHTML = '';
+
+  state.day = 1;
+  state.paidSlotUsed = false;
+  state.money = START_MONEY;
+  state.morale = START_MORALE;
+  state.score = 0;
+  state.correct = 0;
+  state.total = 0;
+  state.streak = 0;
+  state.phase = 'wait';
+  state.queue = buildQueue(1);
+  state.empIndex = 0;
+  state.current = null;
+  state.dayResults = [];
+  state.lastVerdict = null;
+  state.lastExcuse = { fake: null, idx: -1 };
+  state.lastEmpName = -1;
+  state.lastAvatar = -1;
+
+  worker.className = 'worker';
+  slam.className = 'slam';
+  stage.classList.remove('dusk', 'shake');
+  bubbleText.textContent = '…';
+  charName.textContent = '';
+  charEl.textContent = '🕴️';
+  floatIdx = 0;
+
+  setButtonsEnabled(false);
+  resetVerdict();
+  renderTicket();
+  updateHUD();
+  setClock(TIMES[0]);
+  sizeCanvas();
+
+  step(spawnEmployee, SPAWN_MS);
+}
+
+/* =========================================================
+   STAMP / FLOATING FX
+   ========================================================= */
+function slamShow(stamp, kind) {
+  slam.textContent = stamp === 'REJECT' ? T('slam_reject') : stamp;
+  slam.style.color = kind === 'warn' ? '#b35c00' : (SLAM_COLOR[stamp] || '#0b0b0b');
+  slam.className = 'slam';
+  void slam.offsetWidth;
+  slam.className = 'slam show ' + (kind === 'good' ? 'good' : kind === 'warn' ? 'warn' : 'bad');
+}
+
+let shakeTimer = 0;
+function shakeStage() {
+  if (reduceMotion()) return;
+  stage.classList.remove('shake');
+  void stage.offsetWidth;
+  stage.classList.add('shake');
+  clearTimeout(shakeTimer);
+  shakeTimer = setTimeout(function () { stage.classList.remove('shake'); }, 480);
+}
+
+/* Right-hand slots are anchored to the right edge so long labels (e.g. "-₹1,000 payroll")
+   never get clipped on narrow phones. */
+const FLOAT_POS = [
+  { left: '5%', top: '38%' },
+  { right: '4%', top: '42%' },
+  { left: '6%', top: '25%' },
+  { right: '4%', top: '26%' }
+];
+let floatIdx = 0;
+
+function floater(text, kind) {
+  const el = document.createElement('div');
+  const p = FLOAT_POS[floatIdx % FLOAT_POS.length];
+  floatIdx++;
+  el.className = 'delta ' + kind;
+  el.textContent = text;
+  if (p.left) el.style.left = p.left;
+  if (p.right) el.style.right = p.right;
+  el.style.top = p.top;
+  deltaLayer.appendChild(el);
+  setTimeout(function () { el.remove(); }, 1300);
+}
+
+/* =========================================================
+   CONFETTI (canvas)
+   ========================================================= */
+let dpr = 1;
+let parts = [];
+let fxRaf = 0;
+
+function sizeCanvas() {
+  dpr = Math.min(2, window.devicePixelRatio || 1);
+  const w = window.innerWidth, h = window.innerHeight;
+  canvas.width = Math.max(1, Math.round(w * dpr));
+  canvas.height = Math.max(1, Math.round(h * dpr));
+  fxc.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+function confettiBurst(x, y) {
+  if (reduceMotion()) return;
+  if (x == null || y == null) {
+    const r = stage.getBoundingClientRect();
+    x = r.left + r.width / 2;
+    y = r.top + r.height * 0.42;
+  }
+  for (let i = 0; i < 60; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const sp = 2 + Math.random() * 5.5;
+    parts.push({
+      x: x, y: y,
+      vx: Math.cos(a) * sp,
+      vy: Math.sin(a) * sp - 2.5,
+      g: 0.16 + Math.random() * 0.08,
+      s: 5 + Math.random() * 6,
+      r: Math.random() * Math.PI,
+      vr: (Math.random() - 0.5) * 0.3,
+      c: FX_COLORS[(Math.random() * FX_COLORS.length) | 0],
+      life: 1,
+      decay: 0.012
+    });
+  }
+  if (!fxRaf) fxLoop();
+}
+
+function confettiRain(n) {
+  if (reduceMotion()) return;
+  const w = window.innerWidth, h = window.innerHeight;
+  for (let i = 0; i < n; i++) {
+    parts.push({
+      x: Math.random() * w,
+      y: -20 - Math.random() * h * 0.5,
+      vx: (Math.random() - 0.5) * 1.2,
+      vy: 1.6 + Math.random() * 2.4,
+      g: 0.03,
+      s: 5 + Math.random() * 7,
+      r: Math.random() * Math.PI,
+      vr: (Math.random() - 0.5) * 0.28,
+      c: FX_COLORS[(Math.random() * FX_COLORS.length) | 0],
+      life: 1,
+      decay: 0.005 + Math.random() * 0.003
+    });
+  }
+  if (!fxRaf) fxLoop();
+}
+
+function fxLoop() {
+  const w = window.innerWidth, h = window.innerHeight;
+  fxc.clearRect(0, 0, w, h);
+
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const p = parts[i];
+    p.vy += p.g;
+    p.x += p.vx;
+    p.y += p.vy;
+    p.vx *= 0.992;
+    p.r += p.vr;
+    p.life -= p.decay;
+    if (p.life <= 0 || p.y > h + 30) { parts.splice(i, 1); continue; }
+
+    fxc.save();
+    fxc.globalAlpha = Math.max(0, Math.min(1, p.life * 1.4));
+    fxc.translate(p.x, p.y);
+    fxc.rotate(p.r);
+    fxc.fillStyle = p.c;
+    fxc.fillRect(-p.s / 2, -p.s / 2, p.s, p.s * 0.62);
+    fxc.restore();
+  }
+
+  if (parts.length) {
+    fxRaf = requestAnimationFrame(fxLoop);
+  } else {
+    fxc.clearRect(0, 0, w, h);
+    fxRaf = 0;
+  }
+}
+
+function clearFx() {
+  parts.length = 0;
+  if (fxRaf) { cancelAnimationFrame(fxRaf); fxRaf = 0; }
+  fxc.clearRect(0, 0, window.innerWidth, window.innerHeight);
+}
+
+/* =========================================================
+   SOUND (WebAudio, no files)
+   ========================================================= */
+function ac() {
+  if (!audioCtx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    audioCtx = new AC();
+  }
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  return audioCtx;
+}
+
+function tone(freq, start, dur, type, vol, slideTo) {
+  if (!soundOn) return;
+  try {
+    const ctx = ac();
+    if (!ctx) return;
+    const t0 = ctx.currentTime + start;
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = type || 'square';
+    o.frequency.setValueAtTime(freq, t0);
+    if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t0 + dur);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(vol || 0.06, t0 + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(g);
+    g.connect(ctx.destination);
+    o.start(t0);
+    o.stop(t0 + dur + 0.04);
+  } catch (e) { /* audio not available */ }
+}
+
+function sfx(kind) {
+  if (!soundOn) return;
+  if (kind === 'click') { tone(520, 0, 0.05, 'square', 0.035); return; }
+
+  if (kind === 'correct') {
+    tone(150, 0, 0.08, 'square', 0.07, 80);     // stamp thud
+    tone(660, 0.07, 0.10, 'square', 0.05);
+    tone(880, 0.17, 0.14, 'square', 0.05);
+    tone(1100, 0.29, 0.18, 'square', 0.04);
+    return;
+  }
+  if (kind === 'warn') {
+    tone(150, 0, 0.08, 'square', 0.07, 80);     // stamp thud
+    tone(520, 0.08, 0.12, 'triangle', 0.055);
+    tone(440, 0.21, 0.16, 'triangle', 0.055);
+    return;
+  }
+  if (kind === 'wrong') {
+    tone(150, 0, 0.08, 'square', 0.07, 80);     // stamp thud
+    tone(220, 0.07, 0.16, 'sawtooth', 0.055, 140);
+    tone(160, 0.25, 0.24, 'sawtooth', 0.055, 90);
+    return;
+  }
+  if (kind === 'win') {
+    [523, 659, 784, 1046, 1318].forEach(function (f, i) { tone(f, i * 0.11, 0.22, 'square', 0.05); });
+    return;
+  }
+  if (kind === 'lose') {
+    [330, 262, 196, 131].forEach(function (f, i) { tone(f, i * 0.15, 0.3, 'sawtooth', 0.055); });
+    return;
+  }
+}
+
+/* =========================================================
+   EVENTS & BOOT
+   ========================================================= */
+actBtns.forEach(function (btn) {
+  btn.addEventListener('click', function () {
+    judge(btn.dataset.stamp);
+  });
+});
+
+langBtn.addEventListener('click', function () {
+  sfx('click');
+  setLang(lang === 'gu' ? 'en' : 'gu');
+});
+
+soundBtn.addEventListener('click', function () {
+  soundOn = !soundOn;
+  storeSet(STORE_PREFS, { lang: lang, sound: soundOn });
+  refreshSoundBtn();
+  if (soundOn) sfx('click');
+});
+
+restartBtn.addEventListener('click', function () {
+  sfx('click');
+  resetGame();
+});
+
+window.addEventListener('keydown', function (e) {
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (state.phase !== 'ask') return;
+  const map = { '1': 'CL', '2': 'EL', '3': 'LWP', '4': 'REJECT' };
+  const stamp = map[e.key];
+  if (!stamp) return;
+  e.preventDefault();
+  judge(stamp);
+});
+
+window.addEventListener('resize', sizeCanvas);
+window.addEventListener('orientationchange', function () {
+  setTimeout(sizeCanvas, 150);
+});
+
+/* On phones the cheat-sheet starts folded so the game is the first thing you see. */
+if (window.innerWidth <= 760) rulebook.open = false;
+
+applyLang();
+resetGame();
+</script>
+</body>
+</html>

@@ -72,18 +72,41 @@ const navigationNetworkFirst = new NetworkFirst({
   networkTimeoutSeconds: 4,
 });
 
+// Standalone HR Hero game at /game (must never fall back to SPA index.html)
+const GAME_ROUTE_ALLOWLIST = [/^\/game(?:\/|\.html)?(?:\?|$)/];
+
 registerRoute(
-  new NavigationRoute(async (params) => {
-    try {
-      const response = await navigationNetworkFirst.handle(params);
-      if (response) return response;
-    } catch {
-      // Fall through to precached index.html
-    }
-    const cached = await matchPrecache('/index.html');
-    if (cached) return cached;
-    return fetch('/index.html');
-  })
+  new NavigationRoute(
+    async (params) => {
+      try {
+        const response = await navigationNetworkFirst.handle(params);
+        if (response) return response;
+      } catch {
+        // Fall through to precached game.html
+      }
+      const cached = await matchPrecache('/game.html');
+      if (cached) return cached;
+      return fetch('/game.html');
+    },
+    { allowlist: GAME_ROUTE_ALLOWLIST }
+  )
+);
+
+registerRoute(
+  new NavigationRoute(
+    async (params) => {
+      try {
+        const response = await navigationNetworkFirst.handle(params);
+        if (response) return response;
+      } catch {
+        // Fall through to precached index.html
+      }
+      const cached = await matchPrecache('/index.html');
+      if (cached) return cached;
+      return fetch('/index.html');
+    },
+    { denylist: GAME_ROUTE_ALLOWLIST }
+  )
 );
 
 // Background Web Push handler

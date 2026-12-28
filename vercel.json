@@ -11,11 +11,31 @@
       "headers": [
         { "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }
       ]
+    },
+    {
+      "source": "/game",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }
+      ]
+    },
+    {
+      "source": "/game.html",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }
+      ]
     }
   ],
   "rewrites": [
     {
-      "source": "/((?!api/|assets/|icons/|brand/|models/|manifest\\.webmanifest|sw\\.js|workbox-.*\\.js|favicon-64\\.png|apple-touch-icon\\.png|TCS@Logo-03\\.png).*)",
+      "source": "/game",
+      "destination": "/game.html"
+    },
+    {
+      "source": "/game/",
+      "destination": "/game.html"
+    },
+    {
+      "source": "/((?!api/|assets/|icons/|brand/|models/|game(?:\\.html|/)?$|manifest\\.webmanifest|sw\\.js|workbox-.*\\.js|favicon-64\\.png|apple-touch-icon\\.png|TCS@Logo-03\\.png).*)",
       "destination": "/index.html"
     }
   ]
