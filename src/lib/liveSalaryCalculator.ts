@@ -134,8 +134,29 @@ export function computeLiveSalaryEstimate(params: ComputeLiveSalaryParams): Live
       .reduce((sum, c) => sum + (Number(c.amount) || 0), 0)
   );
 
-  // Avoid double-counting claims already synced into payrollRecord columns
+  // Reimbursement/incentive claims that map into expenseClaimsTotal (excludes unit-synced OT/Outdoor/Holiday claims)
+  const approvedReimbursementsOnly = roundToPaise(
+    expenseClaims
+      .filter(
+        (c) =>
+          c.status === 'APPROVED' &&
+          c.expenseDate.slice(0, 7) === month &&
+          (c.claimType === 'PETROL_FUEL' ||
+            c.claimType === 'FOOD' ||
+            c.claimType === 'TELECALLER_INCENTIVE' ||
+            c.claimType === 'OTHER_EXPENSE')
+      )
+      .reduce((sum, c) => sum + (Number(c.amount) || 0), 0)
+  );
+
+  // Avoid double-counting claims already synced into payrollRecord columns.
+  // For mutable drafts, still reflect newly approved reimbursements if the draft row is behind (matches PayrollEntryPage).
   const hasSyncedPayroll = Boolean(payrollRecord);
+  const effectiveExpenseClaimsTotal = hasSyncedPayroll
+    ? isFinalized
+      ? roundToPaise(payrollRecord?.expenseClaimsTotal ?? 0)
+      : roundToPaise(Math.max(payrollRecord?.expenseClaimsTotal ?? 0, approvedReimbursementsOnly))
+    : 0;
   const unsyncedReimbursements = hasSyncedPayroll
     ? 0
     : approvedExpenseClaimsFromList;
@@ -157,13 +178,13 @@ export function computeLiveSalaryEstimate(params: ComputeLiveSalaryParams): Live
     outstationNightStayDays: (payrollRecord?.outstationNightStayDays ?? 0) + simNightStayDays,
     outdoorClaim: payrollRecord?.outdoorClaim ?? 0,
     holidayWorkingHours: payrollRecord?.holidayWorkingHours ?? 0,
-    expenseClaimsTotal: payrollRecord?.expenseClaimsTotal ?? 0,
+    expenseClaimsTotal: effectiveExpenseClaimsTotal,
   };
 
   const breakdown = calculatePayroll(inputs, payrollDays, rules);
 
   const approvedExpensesTotal = hasSyncedPayroll
-    ? roundToPaise(payrollRecord?.expenseClaimsTotal ?? 0)
+    ? effectiveExpenseClaimsTotal
     : unsyncedReimbursements;
 
   const estimatedTotalPayout = hasSyncedPayroll

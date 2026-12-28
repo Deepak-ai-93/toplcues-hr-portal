@@ -31,7 +31,7 @@ import {
 } from '../../lib/api';
 import { computeLiveSalaryEstimate } from '../../lib/liveSalaryCalculator';
 import { DEFAULT_COMPANY_TIMEZONE, getLocalDateAndTime } from '../../lib/leaveRules';
-import { subscribeToLeaveRequests } from '../../lib/notificationService';
+import { subscribeToExpenseClaims, subscribeToLeaveRequests } from '../../lib/notificationService';
 import { generateSalarySlipPDF, getSalarySlipFileName } from '../../lib/pdfGenerator';
 import {
   calculatePayroll,
@@ -137,10 +137,16 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({ onOpenLi
 
   useEffect(() => {
     if (!staffProfile?.id) return;
-    const unsubscribe = subscribeToLeaveRequests(() => {
+    const unsubscribeLeaves = subscribeToLeaveRequests(() => {
       void loadStaffPortalData();
     }, staffProfile.id);
-    return () => unsubscribe();
+    const unsubscribeClaims = subscribeToExpenseClaims(() => {
+      void loadStaffPortalData();
+    });
+    return () => {
+      unsubscribeLeaves();
+      unsubscribeClaims();
+    };
   }, [staffProfile?.id, loadStaffPortalData]);
 
   useEffect(() => {
@@ -509,6 +515,18 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({ onOpenLi
                     <span className="font-semibold tabular-nums">-{formatIndianCurrency(latestRecord.earlyLeaveDeduction)}</span>
                   </div>
                 )}
+                <div className="flex justify-between py-1.5 border-t border-slate-200 dark:border-slate-700 text-emerald-700 dark:text-emerald-400 font-semibold">
+                  <span>Total Additions</span>
+                  <span className="tabular-nums">+{formatIndianCurrency(latestRecord.grossAdditions)}</span>
+                </div>
+                <div className="flex justify-between py-1.5 text-amber-700 dark:text-amber-400 font-semibold">
+                  <span>Total Deductions</span>
+                  <span className="tabular-nums">-{formatIndianCurrency(latestRecord.totalDeductions)}</span>
+                </div>
+                <div className="flex justify-between pt-2 border-t border-slate-200 dark:border-slate-700 text-sm font-bold text-slate-900 dark:text-slate-100">
+                  <span>Net Salary Payable</span>
+                  <span className="tabular-nums">{formatIndianCurrency(latestRecord.netSalary)}</span>
+                </div>
               </div>
             </div>
 

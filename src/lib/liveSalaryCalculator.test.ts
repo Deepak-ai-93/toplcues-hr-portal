@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { computeLiveSalaryEstimate } from './liveSalaryCalculator';
 import { DEFAULT_PAYROLL_RULES } from './payrollCalculator';
-import type { ExpenseClaim, LeaveRequest } from '../types';
+import type { ExpenseClaim, LeaveRequest, PayrollRecord } from '../types';
 
 const staff = { id: 's1', monthlySalary: 31000 }; // 31 days in Dec -> 1000/day
 
@@ -97,4 +97,150 @@ test('computeLiveSalaryEstimate combines OT, outstation, night stay, and approve
   assert.equal(res.breakdown.grossAdditions, 1150);
   assert.equal(res.approvedExpensesTotal, 300);
   assert.equal(res.estimatedTotalPayout, 31000 + 1150 + 300);
+});
+
+test('computeLiveSalaryEstimate keeps extraPayment and avoids double-counting approved claims on draft payroll', () => {
+  const draftRecord = {
+    id: 's1',
+    periodId: '2026-12',
+    staffId: 's1',
+    employeeCode: 'EMP-1',
+    fullName: 'Test Staff',
+    department: 'Ops',
+    designation: 'Exec',
+    dateOfJoining: '2025-01-01',
+    monthlySalary: 31000,
+    lwpDays: 0,
+    clDays: 0,
+    elCount: 0,
+    lateCount: 0,
+    extraBreakHours: 0,
+    earlyLeaveHours: 0,
+    extraPayment: 70,
+    extraHours: 2,
+    extraHoursClaim: 0,
+    holidayWorkingDays: 0,
+    outdoorWorkingDays: 0,
+    outstationNightStayDays: 0,
+    outdoorClaim: 0,
+    holidayWorkingHours: 0,
+    expenseClaimsTotal: 820,
+    payrollDays: 31,
+    perDaySalary: 1000,
+    lwpDeduction: 0,
+    allowedELWithinCL: 0,
+    excessCLDays: 0,
+    excessCLDeduction: 0,
+    extraELCount: 0,
+    extraELDeduction: 0,
+    chargeableLateDays: 0,
+    lateDeduction: 0,
+    extraBreakDeduction: 0,
+    earlyLeaveDeduction: 0,
+    extraHoursPayment: 200,
+    holidayDayPayment: 0,
+    outdoorPayment: 0,
+    outstationNightStayPayment: 0,
+    holidayHourlyPayment: 0,
+    grossAdditions: 1090,
+    grossEarnings: 32090,
+    totalDeductions: 0,
+    netSalary: 32090,
+    slipVersion: 1,
+    slipStatus: 'NotGenerated',
+    emailStatus: 'NotSent',
+    termsVersionId: 'terms-v1.0',
+    ruleVersionId: 'rules-v1.0',
+    updatedAt: '2026-12-28T00:00:00Z',
+  } as PayrollRecord;
+
+  const claims: ExpenseClaim[] = [
+    makeExpense({ id: 'c1', claimType: 'OTHER_EXPENSE', amount: 820, status: 'APPROVED' }),
+  ];
+
+  const res = computeLiveSalaryEstimate({
+    staffProfile: staff,
+    month: '2026-12',
+    rules: DEFAULT_PAYROLL_RULES,
+    payrollRecord: draftRecord,
+    expenseClaims: claims,
+  });
+
+  assert.equal(res.status, 'DRAFT_PAYROLL');
+  assert.equal(res.inputs.extraPayment, 70);
+  assert.equal(res.approvedExpensesTotal, 820);
+  assert.equal(res.breakdown.grossAdditions, 1090); // 70 + 200 + 820 (no double count!)
+  assert.equal(res.estimatedTotalPayout, 32090);
+});
+
+test('computeLiveSalaryEstimate picks up newly approved reimbursement when draft expenseClaimsTotal is stale', () => {
+  const staleDraft = {
+    id: 's1',
+    periodId: '2026-12',
+    staffId: 's1',
+    employeeCode: 'EMP-1',
+    fullName: 'Test Staff',
+    department: 'Ops',
+    designation: 'Exec',
+    dateOfJoining: '2025-01-01',
+    monthlySalary: 31000,
+    lwpDays: 0,
+    clDays: 0,
+    elCount: 0,
+    lateCount: 0,
+    extraBreakHours: 0,
+    earlyLeaveHours: 0,
+    extraPayment: 80,
+    extraHours: 0,
+    extraHoursClaim: 0,
+    holidayWorkingDays: 0,
+    outdoorWorkingDays: 0,
+    outstationNightStayDays: 0,
+    outdoorClaim: 0,
+    holidayWorkingHours: 0,
+    expenseClaimsTotal: 0,
+    payrollDays: 31,
+    perDaySalary: 1000,
+    lwpDeduction: 0,
+    allowedELWithinCL: 0,
+    excessCLDays: 0,
+    excessCLDeduction: 0,
+    extraELCount: 0,
+    extraELDeduction: 0,
+    chargeableLateDays: 0,
+    lateDeduction: 0,
+    extraBreakDeduction: 0,
+    earlyLeaveDeduction: 0,
+    extraHoursPayment: 0,
+    holidayDayPayment: 0,
+    outdoorPayment: 0,
+    outstationNightStayPayment: 0,
+    holidayHourlyPayment: 0,
+    grossAdditions: 80,
+    grossEarnings: 31080,
+    totalDeductions: 0,
+    netSalary: 31080,
+    slipVersion: 1,
+    slipStatus: 'NotGenerated',
+    emailStatus: 'NotSent',
+    termsVersionId: 'terms-v1.0',
+    ruleVersionId: 'rules-v1.0',
+    updatedAt: '2026-12-28T00:00:00Z',
+  } as PayrollRecord;
+
+  const claims: ExpenseClaim[] = [
+    makeExpense({ id: 'c1', claimType: 'PETROL_FUEL', amount: 500, status: 'APPROVED' }),
+  ];
+
+  const res = computeLiveSalaryEstimate({
+    staffProfile: staff,
+    month: '2026-12',
+    rules: DEFAULT_PAYROLL_RULES,
+    payrollRecord: staleDraft,
+    expenseClaims: claims,
+  });
+
+  assert.equal(res.approvedExpensesTotal, 500);
+  assert.equal(res.breakdown.grossAdditions, 580);
+  assert.equal(res.estimatedTotalPayout, 31580);
 });

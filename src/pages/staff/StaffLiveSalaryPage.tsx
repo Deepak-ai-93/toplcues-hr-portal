@@ -10,7 +10,7 @@ import { getMyLiveSalaryData } from '../../lib/api';
 import { useAuth } from '../../lib/authContext';
 import { computeLiveSalaryEstimate } from '../../lib/liveSalaryCalculator';
 import { DEFAULT_COMPANY_TIMEZONE, getLocalDateAndTime } from '../../lib/leaveRules';
-import { DEFAULT_PAYROLL_RULES, formatIndianCurrency } from '../../lib/payrollCalculator';
+import { DEFAULT_PAYROLL_RULES, formatIndianCurrency, formatKolkataDate, roundToPaise } from '../../lib/payrollCalculator';
 import type {
   ExpenseClaim,
   LeaveRequest,
@@ -203,28 +203,72 @@ export const StaffLiveSalaryPage: React.FC = () => {
                     +{formatIndianCurrency(estimate.approvedExpensesTotal)}
                   </span>
                 </div>
-                <div className="flex justify-between pt-2">
-                  <span className="text-slate-600 dark:text-slate-400">
-                    LWP &amp; Excess Leave Deductions (CL: {estimate.inputs.clDays}, EL: {estimate.inputs.elCount}, LWP: {estimate.inputs.lwpDays})
-                  </span>
-                  <span className="font-mono text-rose-600">
-                    -{formatIndianCurrency(
-                      estimate.breakdown.lwpDeduction +
-                        estimate.breakdown.excessCLDeduction +
-                        estimate.breakdown.extraELDeduction
+                <div className="flex justify-between pt-2 font-semibold text-emerald-700 dark:text-emerald-400">
+                  <span>Total Additions</span>
+                  <span className="font-mono">
+                    +{formatIndianCurrency(
+                      estimate.status === 'LIVE_ESTIMATE'
+                        ? roundToPaise(estimate.breakdown.grossAdditions + estimate.approvedExpensesTotal)
+                        : estimate.breakdown.grossAdditions
                     )}
                   </span>
                 </div>
                 <div className="flex justify-between pt-2">
                   <span className="text-slate-600 dark:text-slate-400">
-                    Late ({estimate.inputs.lateCount}), Early Leave ({estimate.inputs.earlyLeaveHours}h) &amp; Extra Break ({estimate.inputs.extraBreakHours}h)
+                    LWP ({estimate.inputs.lwpDays}d × ₹{estimate.breakdown.perDaySalary})
                   </span>
                   <span className="font-mono text-rose-600">
-                    -{formatIndianCurrency(
-                      estimate.breakdown.lateDeduction +
-                        estimate.breakdown.earlyLeaveDeduction +
-                        estimate.breakdown.extraBreakDeduction
-                    )}
+                    -{formatIndianCurrency(estimate.breakdown.lwpDeduction)}
+                  </span>
+                </div>
+                {estimate.breakdown.excessCLDeduction > 0 && (
+                  <div className="flex justify-between pt-2">
+                    <span className="text-slate-600 dark:text-slate-400">
+                      Excess CL ({estimate.breakdown.excessCLDays}d beyond {rules.clAllowedPerMonth} allowed)
+                    </span>
+                    <span className="font-mono text-rose-600">
+                      -{formatIndianCurrency(estimate.breakdown.excessCLDeduction)}
+                    </span>
+                  </div>
+                )}
+                {estimate.breakdown.extraELDeduction > 0 && (
+                  <div className="flex justify-between pt-2">
+                    <span className="text-slate-600 dark:text-slate-400">
+                      Excess EL ({estimate.breakdown.extraELCount} × {rules.excessELMultiplier}× per-day)
+                    </span>
+                    <span className="font-mono text-rose-600">
+                      -{formatIndianCurrency(estimate.breakdown.extraELDeduction)}
+                    </span>
+                  </div>
+                )}
+                <div className="flex justify-between pt-2">
+                  <span className="text-slate-600 dark:text-slate-400">
+                    Late Arrivals ({estimate.inputs.lateCount} late, {estimate.breakdown.chargeableLateDays}d chg)
+                  </span>
+                  <span className="font-mono text-rose-600">
+                    -{formatIndianCurrency(estimate.breakdown.lateDeduction)}
+                  </span>
+                </div>
+                <div className="flex justify-between pt-2">
+                  <span className="text-slate-600 dark:text-slate-400">
+                    Early / Hourly Leave ({estimate.inputs.earlyLeaveHours}h × ₹{rules.earlyLeaveRatePerHour})
+                  </span>
+                  <span className="font-mono text-rose-600">
+                    -{formatIndianCurrency(estimate.breakdown.earlyLeaveDeduction)}
+                  </span>
+                </div>
+                <div className="flex justify-between pt-2">
+                  <span className="text-slate-600 dark:text-slate-400">
+                    Extra Break ({estimate.inputs.extraBreakHours}h × ₹{rules.extraBreakRatePerHour})
+                  </span>
+                  <span className="font-mono text-rose-600">
+                    -{formatIndianCurrency(estimate.breakdown.extraBreakDeduction)}
+                  </span>
+                </div>
+                <div className="flex justify-between pt-2 font-semibold text-rose-700 dark:text-rose-400">
+                  <span>Total Deductions</span>
+                  <span className="font-mono">
+                    -{formatIndianCurrency(estimate.breakdown.totalDeductions)}
                   </span>
                 </div>
                 <div className="flex justify-between pt-3 font-bold text-sm text-slate-900 dark:text-slate-100">
@@ -235,6 +279,64 @@ export const StaffLiveSalaryPage: React.FC = () => {
                 </div>
               </div>
             </div>
+
+          {/* Claims submitted for selected month */}
+          {(() => {
+            const monthClaims = expenseClaims.filter((c) => c.expenseDate.slice(0, 7) === month);
+            if (monthClaims.length === 0) return null;
+            return (
+              <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 space-y-3 text-xs">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                    My Claims ({month})
+                  </h2>
+                  <span className="text-[11px] text-slate-500">
+                    {monthClaims.length} claim{monthClaims.length === 1 ? '' : 's'}
+                  </span>
+                </div>
+                <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {monthClaims.map((claim) => {
+                    const badgeCls =
+                      claim.status === 'APPROVED'
+                        ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
+                        : claim.status === 'HR_APPROVED'
+                        ? 'bg-sky-50 text-sky-700 dark:bg-sky-950/40 dark:text-sky-300'
+                        : claim.status === 'REJECTED'
+                        ? 'bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300'
+                        : 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300';
+                    const badgeLbl =
+                      claim.status === 'APPROVED'
+                        ? 'Approved'
+                        : claim.status === 'HR_APPROVED'
+                        ? 'HR Approved (Pending CEO)'
+                        : claim.status === 'REJECTED'
+                        ? 'Rejected'
+                        : 'Pending HR';
+                    return (
+                      <div key={claim.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-semibold text-slate-800 dark:text-slate-200">
+                            {claim.claimType.replace(/_/g, ' ')} · {formatKolkataDate(claim.expenseDate)}
+                          </div>
+                          <div className="text-[11px] text-slate-500 truncate max-w-md">
+                            {claim.description}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
+                            +{formatIndianCurrency(claim.amount)}
+                          </span>
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${badgeCls}`}>
+                            {badgeLbl}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
         </>
       )}
     </div>

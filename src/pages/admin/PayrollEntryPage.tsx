@@ -79,8 +79,10 @@ export const PayrollEntryPage: React.FC = () => {
       {
         extraApproved: number;
         extraPending: number;
-        outdoorApproved: number;
-        outdoorPending: number;
+        outdoorDayApproved: number;
+        outdoorDayPending: number;
+        outdoorNightApproved: number;
+        outdoorNightPending: number;
         holidayDayApproved: number;
         holidayDayPending: number;
         holidayHoursApproved: number;
@@ -204,8 +206,10 @@ export const PayrollEntryPage: React.FC = () => {
         {
           extraApproved: number;
           extraPending: number;
-          outdoorApproved: number;
-          outdoorPending: number;
+          outdoorDayApproved: number;
+          outdoorDayPending: number;
+          outdoorNightApproved: number;
+          outdoorNightPending: number;
           holidayDayApproved: number;
           holidayDayPending: number;
           holidayHoursApproved: number;
@@ -222,8 +226,10 @@ export const PayrollEntryPage: React.FC = () => {
           (nextClaimSummary[claim.staffId] = {
             extraApproved: 0,
             extraPending: 0,
-            outdoorApproved: 0,
-            outdoorPending: 0,
+            outdoorDayApproved: 0,
+            outdoorDayPending: 0,
+            outdoorNightApproved: 0,
+            outdoorNightPending: 0,
             holidayDayApproved: 0,
             holidayDayPending: 0,
             holidayHoursApproved: 0,
@@ -235,9 +241,12 @@ export const PayrollEntryPage: React.FC = () => {
         if (claim.claimType === 'EXTRA_HOURS') {
           if (claim.status === 'APPROVED') entry.extraApproved = roundToPaise(entry.extraApproved + amt);
           else entry.extraPending = roundToPaise(entry.extraPending + amt);
-        } else if (claim.claimType === 'OUTDOOR_DAY' || claim.claimType === 'OUTDOOR_NIGHT_STAY') {
-          if (claim.status === 'APPROVED') entry.outdoorApproved = roundToPaise(entry.outdoorApproved + amt);
-          else entry.outdoorPending = roundToPaise(entry.outdoorPending + amt);
+        } else if (claim.claimType === 'OUTDOOR_DAY') {
+          if (claim.status === 'APPROVED') entry.outdoorDayApproved = roundToPaise(entry.outdoorDayApproved + amt);
+          else entry.outdoorDayPending = roundToPaise(entry.outdoorDayPending + amt);
+        } else if (claim.claimType === 'OUTDOOR_NIGHT_STAY') {
+          if (claim.status === 'APPROVED') entry.outdoorNightApproved = roundToPaise(entry.outdoorNightApproved + amt);
+          else entry.outdoorNightPending = roundToPaise(entry.outdoorNightPending + amt);
         } else if (claim.claimType === 'HOLIDAY_DAY') {
           if (claim.status === 'APPROVED') entry.holidayDayApproved = roundToPaise(entry.holidayDayApproved + amt);
           else entry.holidayDayPending = roundToPaise(entry.holidayDayPending + amt);
@@ -1160,32 +1169,30 @@ export const PayrollEntryPage: React.FC = () => {
                         disabled={isLocked}
                         onChange={(value) => handleInputChange(r.staffId, 'extraHours', value)}
                       />
-                    </td>
-
-                    {/* Extra Hours Claim (₹) */}
-                    <td className="py-2 px-2 text-center">
-                      <DecimalInput
-                        value={r.extraHoursClaim || 0}
-                        disabled={isLocked}
-                        onChange={(value) => handleInputChange(r.staffId, 'extraHoursClaim', value)}
-                      />
                       {(() => {
                         const cs = claimSummaryByStaff[r.staffId];
-                        if (!cs || (cs.extraApproved <= 0 && cs.extraPending <= 0)) return null;
                         return (
                           <div className="flex flex-col items-center mt-0.5 text-[9px] leading-tight font-mono whitespace-nowrap">
-                            {cs.extraApproved > 0 && (
+                            {r.extraHoursPayment > 0 && (
                               <span
-                                className="text-emerald-600 dark:text-emerald-400"
-                                title="CEO-approved extra hours claim already synced to Extra Hours"
+                                className="text-emerald-700 dark:text-emerald-400 font-semibold"
+                                title={`${r.extraHours} hr × ₹${rules.extraHoursRatePerHour}/hr`}
                               >
-                                App: ₹{cs.extraApproved}
+                                = ₹{r.extraHoursPayment}
                               </span>
                             )}
-                            {cs.extraPending > 0 && (
+                            {cs && cs.extraApproved > 0 && (
+                              <span
+                                className="text-emerald-600 dark:text-emerald-400"
+                                title="CEO-approved EXTRA_HOURS claim auto-synced into Extra Hours"
+                              >
+                                Claim ✓ ₹{cs.extraApproved}
+                              </span>
+                            )}
+                            {cs && cs.extraPending > 0 && (
                               <span
                                 className="text-amber-600 dark:text-amber-400"
-                                title="Pending / HR-approved extra hours claim awaiting final approval"
+                                title="Pending / HR-approved EXTRA_HOURS claim (not synced yet)"
                               >
                                 Pend: ₹{cs.extraPending}
                               </span>
@@ -1193,6 +1200,21 @@ export const PayrollEntryPage: React.FC = () => {
                           </div>
                         );
                       })()}
+                    </td>
+
+                    {/* Extra Hours Claim (₹) — manual adjustment only */}
+                    <td className="py-2 px-2 text-center">
+                      <DecimalInput
+                        value={r.extraHoursClaim || 0}
+                        disabled={isLocked}
+                        onChange={(value) => handleInputChange(r.staffId, 'extraHoursClaim', value)}
+                      />
+                      <div
+                        className="text-[9px] text-slate-400 font-mono mt-0.5 whitespace-nowrap"
+                        title="Approved Extra Hours claims auto-sync to the Extra Hours column on the left. Use this field only for manual extra ₹."
+                      >
+                        manual extra ₹
+                      </div>
                     </td>
 
                     {/* Holiday Working Days */}
@@ -1204,21 +1226,28 @@ export const PayrollEntryPage: React.FC = () => {
                       />
                       {(() => {
                         const cs = claimSummaryByStaff[r.staffId];
-                        if (!cs || (cs.holidayDayApproved <= 0 && cs.holidayDayPending <= 0)) return null;
                         return (
                           <div className="flex flex-col items-center mt-0.5 text-[9px] leading-tight font-mono whitespace-nowrap">
-                            {cs.holidayDayApproved > 0 && (
+                            {r.holidayDayPayment > 0 && (
                               <span
-                                className="text-emerald-600 dark:text-emerald-400"
-                                title="CEO-approved Holiday Day claim auto-synced to Holiday Work Days"
+                                className="text-emerald-700 dark:text-emerald-400 font-semibold"
+                                title={`${r.holidayWorkingDays} day × ${rules.holidayWorkingDayMultiplier}× per-day`}
                               >
-                                App: ₹{cs.holidayDayApproved}
+                                = ₹{r.holidayDayPayment}
                               </span>
                             )}
-                            {cs.holidayDayPending > 0 && (
+                            {cs && cs.holidayDayApproved > 0 && (
+                              <span
+                                className="text-emerald-600 dark:text-emerald-400"
+                                title="CEO-approved HOLIDAY_DAY claim auto-synced into Holiday Work Days"
+                              >
+                                Claim ✓ ₹{cs.holidayDayApproved}
+                              </span>
+                            )}
+                            {cs && cs.holidayDayPending > 0 && (
                               <span
                                 className="text-amber-600 dark:text-amber-400"
-                                title="Pending / HR-approved Holiday Day claim awaiting final approval"
+                                title="Pending / HR-approved HOLIDAY_DAY claim (not synced yet)"
                               >
                                 Pend: ₹{cs.holidayDayPending}
                               </span>
@@ -1235,6 +1264,39 @@ export const PayrollEntryPage: React.FC = () => {
                         disabled={isLocked}
                         onChange={(value) => handleInputChange(r.staffId, 'outdoorWorkingDays', value)}
                       />
+                      {(() => {
+                        const cs = claimSummaryByStaff[r.staffId];
+                        return (
+                          <div className="flex flex-col items-center mt-0.5 text-[9px] leading-tight font-mono whitespace-nowrap">
+                            {r.outdoorPayment > 0 ? (
+                              <span
+                                className="text-emerald-700 dark:text-emerald-400 font-semibold"
+                                title={`${r.outdoorWorkingDays} day × ₹${rules.outdoorWorkRatePerDay}/day`}
+                              >
+                                = ₹{r.outdoorPayment}
+                              </span>
+                            ) : (
+                              <span className="text-slate-400">₹{rules.outdoorWorkRatePerDay}/day</span>
+                            )}
+                            {cs && cs.outdoorDayApproved > 0 && (
+                              <span
+                                className="text-emerald-600 dark:text-emerald-400"
+                                title="CEO-approved OUTDOOR_DAY claim auto-synced into Outdoor Work Days"
+                              >
+                                Claim ✓ ₹{cs.outdoorDayApproved}
+                              </span>
+                            )}
+                            {cs && cs.outdoorDayPending > 0 && (
+                              <span
+                                className="text-amber-600 dark:text-amber-400"
+                                title="Pending / HR-approved OUTDOOR_DAY claim (not synced yet)"
+                              >
+                                Pend: ₹{cs.outdoorDayPending}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </td>
 
                     {/* Outdoor Night Stay Days */}
@@ -1244,42 +1306,54 @@ export const PayrollEntryPage: React.FC = () => {
                         disabled={isLocked}
                         onChange={(value) => handleInputChange(r.staffId, 'outstationNightStayDays', value)}
                       />
-                      <div className="text-[9px] text-slate-400 font-mono mt-0.5 whitespace-nowrap">
-                        ₹{rules.outstationNightStayRate ?? 500}/night
-                      </div>
+                      {(() => {
+                        const cs = claimSummaryByStaff[r.staffId];
+                        return (
+                          <div className="flex flex-col items-center mt-0.5 text-[9px] leading-tight font-mono whitespace-nowrap">
+                            {(r.outstationNightStayPayment || 0) > 0 ? (
+                              <span
+                                className="text-emerald-700 dark:text-emerald-400 font-semibold"
+                                title={`${r.outstationNightStayDays} night × ₹${rules.outstationNightStayRate ?? 500}/night`}
+                              >
+                                = ₹{r.outstationNightStayPayment}
+                              </span>
+                            ) : (
+                              <span className="text-slate-400">₹{rules.outstationNightStayRate ?? 500}/night</span>
+                            )}
+                            {cs && cs.outdoorNightApproved > 0 && (
+                              <span
+                                className="text-emerald-600 dark:text-emerald-400"
+                                title="CEO-approved OUTDOOR_NIGHT_STAY claim auto-synced into Outdoor Night Stay"
+                              >
+                                Claim ✓ ₹{cs.outdoorNightApproved}
+                              </span>
+                            )}
+                            {cs && cs.outdoorNightPending > 0 && (
+                              <span
+                                className="text-amber-600 dark:text-amber-400"
+                                title="Pending / HR-approved OUTDOOR_NIGHT_STAY claim (not synced yet)"
+                              >
+                                Pend: ₹{cs.outdoorNightPending}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </td>
 
-                    {/* Outdoor Claim (₹) */}
+                    {/* Outdoor Claim (₹) — manual adjustment only */}
                     <td className="py-2 px-2 text-center">
                       <DecimalInput
                         value={r.outdoorClaim || 0}
                         disabled={isLocked}
                         onChange={(value) => handleInputChange(r.staffId, 'outdoorClaim', value)}
                       />
-                      {(() => {
-                        const cs = claimSummaryByStaff[r.staffId];
-                        if (!cs || (cs.outdoorApproved <= 0 && cs.outdoorPending <= 0)) return null;
-                        return (
-                          <div className="flex flex-col items-center mt-0.5 text-[9px] leading-tight font-mono whitespace-nowrap">
-                            {cs.outdoorApproved > 0 && (
-                              <span
-                                className="text-emerald-600 dark:text-emerald-400"
-                                title="CEO-approved outdoor claim already synced to Outdoor Days / Night Stay"
-                              >
-                                App: ₹{cs.outdoorApproved}
-                              </span>
-                            )}
-                            {cs.outdoorPending > 0 && (
-                              <span
-                                className="text-amber-600 dark:text-amber-400"
-                                title="Pending / HR-approved outdoor claim awaiting final approval"
-                              >
-                                Pend: ₹{cs.outdoorPending}
-                              </span>
-                            )}
-                          </div>
-                        );
-                      })()}
+                      <div
+                        className="text-[9px] text-slate-400 font-mono mt-0.5 whitespace-nowrap"
+                        title="Approved Outdoor Day & Night Stay claims auto-sync into the two columns on the left. Use this field only for manual extra ₹."
+                      >
+                        manual extra ₹
+                      </div>
                     </td>
 
                     {/* Holiday Working Hours */}
@@ -1291,21 +1365,28 @@ export const PayrollEntryPage: React.FC = () => {
                       />
                       {(() => {
                         const cs = claimSummaryByStaff[r.staffId];
-                        if (!cs || (cs.holidayHoursApproved <= 0 && cs.holidayHoursPending <= 0)) return null;
                         return (
                           <div className="flex flex-col items-center mt-0.5 text-[9px] leading-tight font-mono whitespace-nowrap">
-                            {cs.holidayHoursApproved > 0 && (
+                            {r.holidayHourlyPayment > 0 && (
                               <span
-                                className="text-emerald-600 dark:text-emerald-400"
-                                title="CEO-approved Holiday Hours claim auto-synced to Holiday Work Hours"
+                                className="text-emerald-700 dark:text-emerald-400 font-semibold"
+                                title={`${r.holidayWorkingHours} hr × ₹${rules.holidayHourlyRate}/hr`}
                               >
-                                App: ₹{cs.holidayHoursApproved}
+                                = ₹{r.holidayHourlyPayment}
                               </span>
                             )}
-                            {cs.holidayHoursPending > 0 && (
+                            {cs && cs.holidayHoursApproved > 0 && (
+                              <span
+                                className="text-emerald-600 dark:text-emerald-400"
+                                title="CEO-approved HOLIDAY_HOURS claim auto-synced into Holiday Work Hours"
+                              >
+                                Claim ✓ ₹{cs.holidayHoursApproved}
+                              </span>
+                            )}
+                            {cs && cs.holidayHoursPending > 0 && (
                               <span
                                 className="text-amber-600 dark:text-amber-400"
-                                title="Pending / HR-approved Holiday Hours claim awaiting final approval"
+                                title="Pending / HR-approved HOLIDAY_HOURS claim (not synced yet)"
                               >
                                 Pend: ₹{cs.holidayHoursPending}
                               </span>
@@ -1330,15 +1411,15 @@ export const PayrollEntryPage: React.FC = () => {
                             {cs.expenseApproved > 0 && (
                               <span
                                 className="text-emerald-600 dark:text-emerald-400"
-                                title="CEO-approved Petrol/Food/Incentive/Other claims auto-synced"
+                                title="CEO-approved Petrol/Food/Incentive/Other claims auto-synced into this field"
                               >
-                                App: ₹{cs.expenseApproved}
+                                Claim ✓ ₹{cs.expenseApproved}
                               </span>
                             )}
                             {cs.expensePending > 0 && (
                               <span
                                 className="text-amber-600 dark:text-amber-400"
-                                title="Pending / HR-approved Petrol/Food/Incentive/Other claims awaiting final approval"
+                                title="Pending / HR-approved Petrol/Food/Incentive/Other claims (not synced yet)"
                               >
                                 Pend: ₹{cs.expensePending}
                               </span>
