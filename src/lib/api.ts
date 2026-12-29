@@ -904,15 +904,66 @@ export async function submitResignation(input: {
 export async function reviewResignation(
   id: string,
   decision: 'APPROVE' | 'REJECT',
-  note?: string
+  note?: string,
+  lwd?: string,
+  lwdReason?: string
 ): Promise<ResignationRequest> {
   const row = await callRpc<ResignationRequest>('review_resignation', {
     p_request_id: id,
     p_decision: decision,
     p_note: note ?? null,
+    p_lwd: lwd ?? null,
+    p_lwd_reason: lwdReason ?? null,
   });
   void dispatchNotificationEmails('RESIGNATION', row.id);
   return row;
+}
+
+export async function extendExitDocsWindow(
+  resignationId: string,
+  extraDays: number,
+  reason: string
+): Promise<ResignationRequest> {
+  return callRpc<ResignationRequest>('extend_exit_docs_window', {
+    p_resignation_id: resignationId,
+    p_extra_days: extraDays,
+    p_reason: reason,
+  });
+}
+
+export async function listRejoinRequests(staffId?: string): Promise<import('../types').RejoinRequest[]> {
+  let query = supabase
+    .from('rejoin_requests')
+    .select('*')
+    .order('created_at', { ascending: false });
+  if (staffId) query = query.eq('staff_id', staffId);
+  const { data, error } = await query;
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((row) => camelize<import('../types').RejoinRequest>(row));
+}
+
+export async function submitRejoinRequest(
+  requestedJoinDate: string,
+  reason: string
+): Promise<import('../types').RejoinRequest> {
+  return callRpc<import('../types').RejoinRequest>('submit_rejoin_request', {
+    p_requested_join_date: requestedJoinDate,
+    p_reason: reason,
+  });
+}
+
+export async function reviewRejoinRequest(
+  id: string,
+  decision: 'APPROVE' | 'REJECT',
+  note?: string,
+  joinDate?: string
+): Promise<import('../types').RejoinRequest> {
+  return callRpc<import('../types').RejoinRequest>('review_rejoin_request', {
+    p_request_id: id,
+    p_decision: decision,
+    p_note: note ?? null,
+    p_join_date: joinDate ?? null,
+  });
 }
 
 export async function withdrawResignation(id: string): Promise<ResignationRequest> {
@@ -1385,6 +1436,8 @@ export async function uploadStaffDocument(input: {
   documentType: DocumentType;
   uploadedBy: string;
   description?: string;
+  visibleFrom?: string;
+  expiresAt?: string;
 }): Promise<StaffDocument> {
   const safeName = input.file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
   const filePath = `${input.staffId}/${input.documentType}/${Date.now()}_${safeName}`;
@@ -1409,6 +1462,8 @@ export async function uploadStaffDocument(input: {
       mime_type: input.file.type || 'application/octet-stream',
       uploaded_by: input.uploadedBy,
       description: input.description ?? null,
+      visible_from: input.visibleFrom ?? null,
+      expires_at: input.expiresAt ?? null,
     })
     .select('*')
     .single();

@@ -8,10 +8,11 @@ import { TermsAcceptanceGate } from './components/auth/TermsAcceptanceGate';
 import { Navbar } from './components/layout/Navbar';
 import { ActiveTab, Sidebar } from './components/layout/Sidebar';
 import { PwaStatusBanners } from './components/pwa/PwaStatusBanners';
-import { getLatestPublishedTerms, getMyTermsAcceptance } from './lib/api';
+import { getLatestPublishedTerms, getMyTermsAcceptance, listResignationRequests } from './lib/api';
 import { AuthProvider, useAuth } from './lib/authContext';
+import { isPostExitStaff } from './lib/resignationUtils';
 import { INITIAL_TERMS_V1 } from './lib/seedData';
-import type { TermsVersion } from './types';
+import type { ResignationRequest, TermsVersion } from './types';
 import { AttendancePage } from './pages/admin/AttendancePage';
 import { AuditLogsPage } from './pages/admin/AuditLogsPage';
 import { CompanySettingsPage } from './pages/admin/CompanySettingsPage';
@@ -62,6 +63,29 @@ const AppContent: React.FC = () => {
   );
   const [termsCheckLoading, setTermsCheckLoading] = useState<boolean>(false);
   const [pendingTerms, setPendingTerms] = useState<TermsVersion | null>(null);
+  const [approvedResignation, setApprovedResignation] = useState<ResignationRequest | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (role !== 'STAFF' || !staffProfile?.id) {
+      setApprovedResignation(null);
+      return;
+    }
+    listResignationRequests(staffProfile.id)
+      .then((rows) => {
+        if (!cancelled) {
+          setApprovedResignation(rows.find((r) => r.status === 'APPROVED') || null);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setApprovedResignation(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [role, staffProfile?.id, staffProfile?.status, staffProfile?.leavingDate]);
+
+  const isPostExit = role === 'STAFF' && isPostExitStaff(staffProfile, approvedResignation);
 
   useEffect(() => {
     let cancelled = false;
@@ -169,7 +193,7 @@ const AppContent: React.FC = () => {
     );
   }
 
-  if (role === 'STAFF' && pendingTerms) {
+  if (role === 'STAFF' && !isPostExit && pendingTerms) {
     return (
       <TermsAcceptanceGate
         terms={pendingTerms}
@@ -189,9 +213,19 @@ const AppContent: React.FC = () => {
     'roles-permissions',
   ];
 
+  const postExitAllowedTabs: ActiveTab[] = [
+    'staff-resignation',
+    'staff-salary-history',
+    'staff-terms',
+  ];
+
   // Role Protection Guard
   const effectiveTab: ActiveTab = !isManagement
-    ? currentTab.startsWith('staff-')
+    ? isPostExit
+      ? postExitAllowedTabs.includes(currentTab)
+        ? currentTab
+        : 'staff-resignation'
+      : currentTab.startsWith('staff-')
       ? currentTab
       : 'staff-dashboard'
     : currentTab.startsWith('staff-') || (role === 'HR' && adminOnlyTabs.includes(currentTab))
@@ -292,6 +326,7 @@ const AppContent: React.FC = () => {
         <Sidebar
           currentTab={effectiveTab}
           isOpen={isSidebarOpen}
+          isPostExit={isPostExit}
           onClose={() => setIsSidebarOpen(false)}
           onSelectTab={(tab) => {
             setCurrentTab(tab);

@@ -3,19 +3,42 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { ArrowRight, CheckCircle, Clock, FileWarning, LogOut, RefreshCw, XCircle } from 'lucide-react';
+import {
+  ArrowRight,
+  CheckCircle,
+  Clock,
+  FileText,
+  FileWarning,
+  RefreshCw,
+  RotateCcw,
+  ShieldAlert,
+  XCircle,
+} from 'lucide-react';
 import React, { useEffect, useState } from 'react';
-import { ResignationRequest, ResignationStatus } from '../../types';
+import { RejoinRequest, ResignationRequest, ResignationStatus, StaffDocument } from '../../types';
+import { DocumentList } from '../../components/staff/DocumentList';
 import { DocumentUpload } from '../../components/staff/DocumentUpload';
 import {
+  getCompanySettings,
+  listRejoinRequests,
   listResignationRequests,
+  listStaffDocuments,
+  submitRejoinRequest,
   submitResignation,
   withdrawResignation,
 } from '../../lib/api';
 import { useAuth } from '../../lib/authContext';
-import { formatKolkataDate } from '../../lib/payrollCalculator';
-
-const today = () => new Date().toISOString().slice(0, 10);
+import { formatKolkataDate, formatKolkataDateTime } from '../../lib/payrollCalculator';
+import {
+  DEFAULT_REJOIN_COOLDOWN_DAYS,
+  EXIT_DOCUMENT_TYPES,
+  formatNoticeCountdown,
+  getEffectiveLwd,
+  getExitDocsWindowState,
+  getRejoinEligibility,
+  getTodayIst,
+  isPostExitStaff,
+} from '../../lib/resignationUtils';
 
 const statusLabels: Record<ResignationStatus, string> = {
   PENDING_HR: 'Pending HR Review',
@@ -40,8 +63,6 @@ function stepState(
   if (request.status === 'REJECTED') {
     if (step === 'SUBMIT') return 'done';
     if (step === request.rejectionStage) return 'rejected';
-    if (step === 'HR' && request.rejectionStage === 'HR') return 'rejected';
-    if (step === 'CEO' && request.rejectionStage === 'CEO') return 'rejected';
     return 'pending';
   }
   if (request.status === 'WITHDRAWN') return 'pending';
@@ -53,11 +74,16 @@ function stepState(
 }
 
 export const StaffResignationPage: React.FC = () => {
-  const { staffProfile, signOutUser, refreshStaffProfile } = useAuth();
+  const { staffProfile, refreshStaffProfile } = useAuth();
   const [requests, setRequests] = useState<ResignationRequest[]>([]);
+  const [exitDocs, setExitDocs] = useState<StaffDocument[]>([]);
+  const [rejoinList, setRejoinList] = useState<RejoinRequest[]>([]);
+  const [cooldownDays, setCooldownDays] = useState<number>(DEFAULT_REJOIN_COOLDOWN_DAYS);
   const [loading, setLoading] = useState<boolean>(true);
+
+  // Resignation submit modal
   const [isSubmitOpen, setIsSubmitOpen] = useState<boolean>(false);
-  const [lastWorkingDate, setLastWorkingDate] = useState<string>(today());
+  const [lastWorkingDate, setLastWorkingDate] = useState<string>(() => getTodayIst());
   const [reason, setReason] = useState<string>('');
   const [letterDocId, setLetterDocId] = useState<string | null>(null);
   const [letterFileName, setLetterFileName] = useState<string | null>(null);
@@ -65,18 +91,37 @@ export const StaffResignationPage: React.FC = () => {
   const [saving, setSaving] = useState<boolean>(false);
   const [withdrawingId, setWithdrawingId] = useState<string | null>(null);
 
+  // Rejoin request form
+  const [rejoinOpen, setRejoinOpen] = useState<boolean>(false);
+  const [rejoinJoinDate, setRejoinJoinDate] = useState<string>(() => getTodayIst());
+  const [rejoinReason, setRejoinReason] = useState<string>('');
+  const [rejoinError, setRejoinError] = useState<string | null>(null);
+  const [rejoinSaving, setRejoinSaving] = useState<boolean>(false);
+
+  const todayIst = getTodayIst();
+
   useEffect(() => {
-    if (staffProfile) void loadResignations();
+    if (staffProfile) void loadAll();
   }, [staffProfile?.id]);
 
-  async function loadResignations() {
+  async function loadAll() {
     if (!staffProfile) return;
     setLoading(true);
     try {
-      const loaded = await listResignationRequests(staffProfile.id);
-      setRequests(loaded);
+      const [loadedResignations, loadedDocs, loadedRejoins, settings] = await Promise.all([
+        listResignationRequests(staffProfile.id),
+        listStaffDocuments(staffProfile.id).catch(() => []),
+        listRejoinRequests(staffProfile.id).catch(() => []),
+        getCompanySettings().catch(() => null),
+      ]);
+      setRequests(loadedResignations);
+      setExitDocs(loadedDocs.filter((d) => EXIT_DOCUMENT_TYPES.includes(d.documentType)));
+      setRejoinList(loadedRejoins);
+      if (settings && typeof settings.rejoinCooldownDays === 'number') {
+        setCooldownDays(settings.rejoinCooldownDays);
+      }
     } catch (err) {
-      console.warn('Error loading resignations:', err);
+      console.warn('Error loading resignation data:', err);
     } finally {
       setLoading(false);
     }
@@ -84,12 +129,19 @@ export const StaffResignationPage: React.FC = () => {
 
   async function refreshStatus() {
     await refreshStaffProfile();
-    await loadResignations();
+    await loadAll();
   }
 
   const pendingRequest = requests.find(
-    (request) => request.status === 'PENDING_HR' || request.status === 'PENDING_CEO'
+    (r) => r.status === 'PENDING_HR' || r.status === 'PENDING_CEO'
   );
+  const approvedRequest = requests.find((r) => r.status === 'APPROVED') || null;
+  const activeFocusRequest = pendingRequest || approvedRequest;
+  const postExit = isPostExitStaff(staffProfile, approvedRequest, todayIst);
+  const effectiveLwd = getEffectiveLwd(activeFocusRequest, staffProfile);
+  const docsWindow = approvedRequest ? getExitDocsWindowState(approvedRequest.exitDocsExpiresAt) : null;
+  const rejoinEligibility = getRejoinEligibility(effectiveLwd, cooldownDays, todayIst);
+  const pendingRejoin = rejoinList.find((r) => r.status === 'PENDING_HR' || r.status === 'PENDING_CEO');
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -105,7 +157,7 @@ export const StaffResignationPage: React.FC = () => {
       setReason('');
       setLetterDocId(null);
       setLetterFileName(null);
-      await loadResignations();
+      await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to submit resignation.');
     } finally {
@@ -118,7 +170,7 @@ export const StaffResignationPage: React.FC = () => {
     setWithdrawingId(request.id);
     try {
       await withdrawResignation(request.id);
-      await loadResignations();
+      await loadAll();
     } catch (err) {
       window.alert(err instanceof Error ? err.message : 'Failed to withdraw resignation.');
     } finally {
@@ -126,31 +178,30 @@ export const StaffResignationPage: React.FC = () => {
     }
   }
 
+  async function handleSubmitRejoin(e: React.FormEvent) {
+    e.preventDefault();
+    if (!rejoinReason.trim()) {
+      setRejoinError('Please enter a brief message for HR & CEO.');
+      return;
+    }
+    setRejoinSaving(true);
+    setRejoinError(null);
+    try {
+      await submitRejoinRequest(rejoinJoinDate, rejoinReason.trim());
+      setRejoinOpen(false);
+      setRejoinReason('');
+      await loadAll();
+    } catch (err) {
+      setRejoinError(err instanceof Error ? err.message : 'Failed to submit rejoin request.');
+    } finally {
+      setRejoinSaving(false);
+    }
+  }
+
   if (!staffProfile) {
     return (
       <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-8 text-center text-sm text-slate-500">
-        No active staff profile is linked to this account.
-      </div>
-    );
-  }
-
-  if (staffProfile.status !== 'Active') {
-    return (
-      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-8 text-center space-y-3">
-        <FileWarning className="w-8 h-8 text-amber-500 mx-auto" />
-        <h1 className="text-lg font-bold text-slate-900 dark:text-slate-100">Portal access has ended</h1>
-        <p className="text-sm text-slate-500">
-          Your employment status is now {staffProfile.status}
-          {staffProfile.leavingDate ? ` as of ${formatKolkataDate(staffProfile.leavingDate)}` : ''}.
-          Please contact Topclues Solutions HR for any questions.
-        </p>
-        <button
-          onClick={signOutUser}
-          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-lg"
-        >
-          <LogOut className="w-3.5 h-3.5" />
-          <span>Sign Out</span>
-        </button>
+        No staff profile is linked to this account.
       </div>
     );
   }
@@ -160,70 +211,129 @@ export const StaffResignationPage: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-slate-200 dark:border-slate-800">
         <div>
           <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-            My Resignation
+            {postExit ? 'Exit Documents & Rejoin' : 'My Resignation & Exit'}
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Resignations require HR review followed by CEO final approval.
+            {postExit
+              ? 'Your employment has ended. Access your exit documents (within 5 days post-LWD), Salary Slips, Terms & Policies, or request to rejoin.'
+              : 'Track your Last Working Date (HR → CEO approval), exit documents, and status.'}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
-            onClick={refreshStatus}
+            onClick={() => void refreshStatus()}
             className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50"
           >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span>Refresh Status</span>
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <span>Refresh</span>
           </button>
-          <button
-            onClick={() => {
-              setError(null);
-              setLastWorkingDate(today());
-              setReason('');
-              setIsSubmitOpen(true);
-            }}
-            disabled={!!pendingRequest}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-amber-600 hover:bg-amber-700 rounded-lg disabled:opacity-50"
-          >
-            <FileWarning className="w-3.5 h-3.5" />
-            <span>Submit Resignation</span>
-          </button>
+          {!postExit && (
+            <button
+              onClick={() => {
+                setError(null);
+                setLastWorkingDate(getTodayIst());
+                setReason('');
+                setIsSubmitOpen(true);
+              }}
+              disabled={Boolean(pendingRequest)}
+              className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-amber-600 hover:bg-amber-700 rounded-lg disabled:opacity-50"
+            >
+              <FileWarning className="w-3.5 h-3.5" />
+              <span>Submit Resignation</span>
+            </button>
+          )}
         </div>
       </div>
 
-      {pendingRequest ? (
+      {/* Post-Exit Notice Banner */}
+      {postExit && (
+        <div className="p-4 rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/30 flex items-start gap-3 text-xs">
+          <ShieldAlert className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+          <div>
+            <div className="font-bold text-amber-900 dark:text-amber-200">
+              Post-Exit Access Mode
+              {effectiveLwd ? ` · Last Working Date: ${formatKolkataDate(effectiveLwd)}` : ''}
+            </div>
+            <p className="text-amber-800 dark:text-amber-300 mt-0.5">
+              Attendance, leave, expense claims, and points are disabled after your Last Working Date. You can still access your Exit Documents (during the 5-day download window), Salary Slips, Terms &amp; Policies, and Rejoin Request.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Active / Approved LWD & Approval Chain */}
+      {activeFocusRequest ? (
         <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <div className="text-sm font-bold text-slate-900 dark:text-slate-100">Current Request</div>
-              <div className="text-xs text-slate-500">
-                Last working date: {formatKolkataDate(pendingRequest.lastWorkingDate)} · Submitted{' '}
-                {formatKolkataDate(pendingRequest.submittedAt)}
+              <div className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                {activeFocusRequest.status === 'APPROVED' ? 'Confirmed Exit Details' : 'Current Resignation Request'}
+              </div>
+              <div className="text-xs text-slate-500 mt-0.5">
+                {effectiveLwd && (
+                  <span className="font-semibold text-indigo-600 dark:text-indigo-400">
+                    {formatNoticeCountdown(effectiveLwd, todayIst)}
+                  </span>
+                )}
               </div>
             </div>
-            <span className={`px-2 py-0.5 rounded text-[11px] font-medium ${statusStyles[pendingRequest.status]}`}>
-              {statusLabels[pendingRequest.status]}
+            <span className={`px-2 py-0.5 rounded text-[11px] font-medium ${statusStyles[activeFocusRequest.status]}`}>
+              {statusLabels[activeFocusRequest.status]}
             </span>
           </div>
 
+          {/* 3-stage LWD cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+            <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
+              <div className="text-[10px] uppercase text-slate-400">Your Requested LWD</div>
+              <div className="font-mono font-bold mt-0.5">
+                {formatKolkataDate(activeFocusRequest.proposedLwd || activeFocusRequest.lastWorkingDate)}
+              </div>
+            </div>
+            <div className="p-3 rounded-lg bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900">
+              <div className="text-[10px] uppercase text-amber-700 dark:text-amber-300">HR Proposed LWD</div>
+              <div className="font-mono font-bold mt-0.5">
+                {activeFocusRequest.hrApprovedLwd
+                  ? formatKolkataDate(activeFocusRequest.hrApprovedLwd)
+                  : 'Pending HR'}
+              </div>
+            </div>
+            <div className="p-3 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900">
+              <div className="text-[10px] uppercase text-emerald-700 dark:text-emerald-300">CEO Confirmed Final LWD</div>
+              <div className="font-mono font-bold mt-0.5">
+                {activeFocusRequest.finalLwd
+                  ? formatKolkataDate(activeFocusRequest.finalLwd)
+                  : 'Pending CEO'}
+              </div>
+            </div>
+          </div>
+
+          {activeFocusRequest.lwdChangeReason && (
+            <div className="text-[11px] text-indigo-700 dark:text-indigo-300 bg-indigo-50/60 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-900 rounded-lg px-3 py-2">
+              <strong>LWD Note:</strong> {activeFocusRequest.lwdChangeReason}
+            </div>
+          )}
+
+          {/* Approval Steps */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
             {([
-              { key: 'SUBMIT', title: 'Submitted', detail: pendingRequest.requestedByEmail },
+              { key: 'SUBMIT', title: 'Submitted', detail: activeFocusRequest.requestedByEmail },
               {
                 key: 'HR',
                 title: 'HR Review',
-                detail: pendingRequest.hrReviewedBy
-                  ? `${pendingRequest.hrReviewedBy}${pendingRequest.hrNote ? ` · ${pendingRequest.hrNote}` : ''}`
+                detail: activeFocusRequest.hrReviewedBy
+                  ? `${activeFocusRequest.hrReviewedBy}${activeFocusRequest.hrNote ? ` · ${activeFocusRequest.hrNote}` : ''}`
                   : 'Awaiting HR',
               },
               {
                 key: 'CEO',
-                title: 'CEO Approval',
-                detail: pendingRequest.ceoReviewedBy
-                  ? `${pendingRequest.ceoReviewedBy}${pendingRequest.ceoNote ? ` · ${pendingRequest.ceoNote}` : ''}`
+                title: 'CEO Confirmation',
+                detail: activeFocusRequest.ceoReviewedBy
+                  ? `${activeFocusRequest.ceoReviewedBy}${activeFocusRequest.ceoNote ? ` · ${activeFocusRequest.ceoNote}` : ''}`
                   : 'Awaiting CEO',
               },
             ] as const).map((step) => {
-              const state = stepState(pendingRequest, step.key);
+              const state = stepState(activeFocusRequest, step.key);
               const styles =
                 state === 'done'
                   ? 'border-emerald-200 bg-emerald-50 dark:bg-emerald-950/30'
@@ -250,28 +360,122 @@ export const StaffResignationPage: React.FC = () => {
             })}
           </div>
 
-          <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 text-xs">
-            <div className="text-slate-500">Reason</div>
-            <div className="text-slate-800 dark:text-slate-200">{pendingRequest.reason}</div>
-          </div>
-
-          <div className="flex justify-end">
-            <button
-              onClick={() => handleWithdraw(pendingRequest)}
-              disabled={withdrawingId === pendingRequest.id}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-red-600 bg-red-50 border border-red-200 rounded-lg hover:bg-red-100 disabled:opacity-50"
-            >
-              <XCircle className="w-3.5 h-3.5" />
-              <span>{withdrawingId === pendingRequest.id ? 'Withdrawing...' : 'Withdraw Request'}</span>
-            </button>
-          </div>
+          {pendingRequest && (
+            <div className="flex justify-end">
+              <button
+                onClick={() => void handleWithdraw(pendingRequest)}
+                disabled={withdrawingId === pendingRequest.id}
+                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-red-600 bg-red-50 border border-red-200 rounded-lg hover:bg-red-100 disabled:opacity-50"
+              >
+                <XCircle className="w-3.5 h-3.5" />
+                <span>{withdrawingId === pendingRequest.id ? 'Withdrawing...' : 'Withdraw Request'}</span>
+              </button>
+            </div>
+          )}
         </div>
       ) : (
         <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-6 text-center text-xs text-slate-500">
-          No pending resignation. Use Submit Resignation when you are ready.
+          {postExit
+            ? 'Your exit record is finalized. See your documents and rejoin options below.'
+            : 'No pending resignation. Use Submit Resignation when you are ready.'}
         </div>
       )}
 
+      {/* 5-Day Exit Documents Card */}
+      {(approvedRequest || exitDocs.length > 0 || postExit) && (
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                <FileText className="w-4 h-4 text-indigo-600" />
+                <span>Exit Documents (Experience Letter, Relieving, FnF, Slips)</span>
+              </h2>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Available to download for 5 days after your confirmed Last Working Date.
+              </p>
+            </div>
+            {docsWindow && (
+              <span
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold ${
+                  docsWindow.isExpired
+                    ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300'
+                    : 'bg-sky-100 text-sky-700 dark:bg-sky-950/50 dark:text-sky-300'
+                }`}
+              >
+                <Clock className="w-3.5 h-3.5" />
+                {docsWindow.label}
+              </span>
+            )}
+          </div>
+
+          {docsWindow?.isExpired ? (
+            <div className="p-4 rounded-lg border border-rose-200 dark:border-rose-900 bg-rose-50/70 dark:bg-rose-950/30 text-xs text-rose-700 dark:text-rose-300">
+              Your 5-day exit document download window ended on{' '}
+              <strong>
+                {approvedRequest?.exitDocsExpiresAt
+                  ? formatKolkataDateTime(approvedRequest.exitDocsExpiresAt)
+                  : 'the expiry date'}
+              </strong>
+              . Please contact Topclues Solutions HR to request a fresh copy or reopen access.
+            </div>
+          ) : (
+            <DocumentList documents={exitDocs} />
+          )}
+        </div>
+      )}
+
+      {/* Rejoin Request Card (Post-Exit Mode) */}
+      {postExit && (
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                <RotateCcw className="w-4 h-4 text-emerald-600" />
+                <span>Request to Rejoin</span>
+              </h2>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                {pendingRejoin
+                  ? `Your rejoin request is currently ${pendingRejoin.status === 'PENDING_HR' ? 'awaiting HR review' : 'awaiting CEO approval'}.`
+                  : rejoinEligibility.eligible
+                  ? 'You are eligible to submit a rejoin request to HR & CEO.'
+                  : `Rejoin requests unlock on ${formatKolkataDate(rejoinEligibility.eligibleDate || '')} (${rejoinEligibility.daysRemaining} day(s) remaining).`}
+              </p>
+            </div>
+            {!pendingRejoin && (
+              <button
+                type="button"
+                disabled={!rejoinEligibility.eligible}
+                onClick={() => {
+                  setRejoinError(null);
+                  setRejoinOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Rejoin Request</span>
+              </button>
+            )}
+          </div>
+
+          {rejoinList.length > 0 && (
+            <div className="divide-y divide-slate-100 dark:divide-slate-800 border-t border-slate-100 dark:border-slate-800 text-xs">
+              {rejoinList.map((req) => (
+                <div key={req.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="font-semibold">Join Date: {formatKolkataDate(req.requestedJoinDate)}</span>
+                    <span className="text-slate-500 ml-2">{req.reason}</span>
+                  </div>
+                  <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[11px] font-medium">
+                    {req.status.replace(/_/g, ' ')}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Resignation History */}
       <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-xs">
         <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800">
           <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Resignation History</h2>
@@ -298,7 +502,9 @@ export const StaffResignationPage: React.FC = () => {
                 requests.map((request) => (
                   <tr key={request.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
                     <td className="py-3 px-4 text-[11px] font-mono">{formatKolkataDate(request.submittedAt)}</td>
-                    <td className="py-3 px-4 text-[11px] font-mono">{formatKolkataDate(request.lastWorkingDate)}</td>
+                    <td className="py-3 px-4 text-[11px] font-mono">
+                      {formatKolkataDate(getEffectiveLwd(request) || request.lastWorkingDate)}
+                    </td>
                     <td className="py-3 px-4 max-w-[240px] whitespace-normal text-slate-600 dark:text-slate-400">
                       {request.reason}
                     </td>
@@ -320,29 +526,30 @@ export const StaffResignationPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Submit Resignation Modal */}
       {isSubmitOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white dark:bg-slate-900 w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-800 shadow-xl p-6 space-y-4 max-h-[90vh] overflow-y-auto">
             <div>
               <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Submit Resignation</h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                This starts the HR → CEO approval chain. Portal access ends when the CEO gives final approval.
+                HR &amp; CEO will review and confirm your final Last Working Date. After LWD, you will have 5 days to download exit documents.
               </p>
             </div>
-
             {error && (
               <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-xs text-red-700 dark:text-red-300">
                 {error}
               </div>
             )}
-
             <form onSubmit={handleSubmit} className="space-y-3 text-xs">
               <div>
-                <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Last Working Date *</label>
+                <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  Requested Last Working Date *
+                </label>
                 <input
                   type="date"
                   required
-                  min={today()}
+                  min={getTodayIst()}
                   value={lastWorkingDate}
                   onChange={(e) => setLastWorkingDate(e.target.value)}
                   className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100"
@@ -359,28 +566,25 @@ export const StaffResignationPage: React.FC = () => {
                   className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                 />
               </div>
-              {staffProfile && (
-                <div>
-                  <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    Resignation Letter (Optional)
-                  </label>
-                  <DocumentUpload
-                    staffId={staffProfile.id}
-                    documentType="RESIGNATION_LETTER"
-                    uploadedBy={staffProfile.googleEmail}
-                    label={
-                      letterFileName
-                        ? `Uploaded: ${letterFileName}`
-                        : 'Attach Resignation Letter (PDF/DOC/IMG, max 5MB)'
-                    }
-                    onUploaded={(doc) => {
-                      setLetterDocId(doc.id);
-                      setLetterFileName(doc.fileName);
-                    }}
-                  />
-                </div>
-              )}
-
+              <div>
+                <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  Resignation Letter (Optional)
+                </label>
+                <DocumentUpload
+                  staffId={staffProfile.id}
+                  documentType="RESIGNATION_LETTER"
+                  uploadedBy={staffProfile.googleEmail}
+                  label={
+                    letterFileName
+                      ? `Uploaded: ${letterFileName}`
+                      : 'Attach Resignation Letter (PDF/DOC/IMG, max 5MB)'
+                  }
+                  onUploaded={(doc) => {
+                    setLetterDocId(doc.id);
+                    setLetterFileName(doc.fileName);
+                  }}
+                />
+              </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
@@ -396,6 +600,65 @@ export const StaffResignationPage: React.FC = () => {
                 >
                   <ArrowRight className="w-3.5 h-3.5" />
                   <span>{saving ? 'Submitting...' : 'Submit for HR Review'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Rejoin Request Modal */}
+      {rejoinOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-800 shadow-xl p-6 space-y-4">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Submit Rejoin Request</h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Your request will be reviewed by HR and confirmed by the CEO.
+              </p>
+            </div>
+            {rejoinError && (
+              <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                {rejoinError}
+              </div>
+            )}
+            <form onSubmit={handleSubmitRejoin} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-medium mb-1">Preferred Rejoin Date *</label>
+                <input
+                  type="date"
+                  required
+                  min={getTodayIst()}
+                  value={rejoinJoinDate}
+                  onChange={(e) => setRejoinJoinDate(e.target.value)}
+                  className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                />
+              </div>
+              <div>
+                <label className="block font-medium mb-1">Message / Reason *</label>
+                <textarea
+                  rows={3}
+                  required
+                  value={rejoinReason}
+                  onChange={(e) => setRejoinReason(e.target.value)}
+                  placeholder="Share why you'd like to rejoin..."
+                  className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                />
+              </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setRejoinOpen(false)}
+                  className="px-3.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={rejoinSaving}
+                  className="px-3.5 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg disabled:opacity-50"
+                >
+                  {rejoinSaving ? 'Submitting...' : 'Submit Request'}
                 </button>
               </div>
             </form>

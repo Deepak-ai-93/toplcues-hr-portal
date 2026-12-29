@@ -141,6 +141,12 @@ export interface ResignationRequest {
   initiator: 'SELF' | 'ON_BEHALF';
   reason: string;
   lastWorkingDate: string;
+  proposedLwd?: string;
+  hrApprovedLwd?: string;
+  finalLwd?: string;
+  lwdChangeReason?: string;
+  exitDocsExpiresAt?: string;
+  exitModeStartedAt?: string;
   status: ResignationStatus;
   hrReviewedBy?: string;
   hrReviewedAt?: string;
@@ -155,6 +161,29 @@ export interface ResignationRequest {
   withdrawnAt?: string;
   letterDocumentId?: string;
   submittedAt: string;
+  updatedAt: string;
+}
+
+export type RejoinStatus = 'PENDING_HR' | 'PENDING_CEO' | 'APPROVED' | 'REJECTED';
+
+export interface RejoinRequest {
+  id: string;
+  staffId: string;
+  resignationId?: string;
+  requestedJoinDate: string;
+  reason: string;
+  status: RejoinStatus;
+  hrReviewedBy?: string;
+  hrReviewedAt?: string;
+  hrNote?: string;
+  ceoReviewedBy?: string;
+  ceoReviewedAt?: string;
+  ceoNote?: string;
+  rejectedBy?: string;
+  rejectedAt?: string;
+  rejectionStage?: 'HR' | 'CEO';
+  rejectionNote?: string;
+  createdAt: string;
   updatedAt: string;
 }
 
@@ -439,6 +468,8 @@ export interface CompanySettings {
   nextDayElOnlyEnabled?: boolean;
   signatureMaxBytes?: number;
   pointSystemEnabled?: boolean;
+  exitDocDownloadDays?: number;
+  rejoinCooldownDays?: number;
   pointPerOvertimeHour?: number;
   pointPerHolidayDay?: number;
   pointPerOutdoorDay?: number;
@@ -651,6 +682,9 @@ export type DocumentType =
   | 'RESIGNATION_LETTER'
   | 'EXPERIENCE_LETTER'
   | 'RELIEVING_LETTER'
+  | 'FNF_STATEMENT'
+  | 'EXIT_SALARY_SLIP'
+  | 'OTHER_EXIT_DOC'
   | 'CV_ATTACHMENT'
   | 'CV_SIGNATURE'
   | 'OTHER';
@@ -666,6 +700,8 @@ export interface StaffDocument {
   uploadedBy: string;
   uploadedAt: string;
   description?: string;
+  visibleFrom?: string;
+  expiresAt?: string;
 }
 
 export interface LeaveCalendarEntry {

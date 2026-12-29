@@ -25,6 +25,8 @@ interface DocumentUploadProps {
   uploadedBy: string;
   label?: string;
   description?: string;
+  visibleFrom?: string;
+  expiresAt?: string;
   onUploaded: (doc: StaffDocument) => void;
 }
 
@@ -34,6 +36,8 @@ export const DocumentUpload: React.FC<DocumentUploadProps> = ({
   uploadedBy,
   label = 'Upload Document (PDF, DOC, XLS, PNG/JPG, max 5MB)',
   description,
+  visibleFrom,
+  expiresAt,
   onUploaded,
 }) => {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -60,6 +64,8 @@ export const DocumentUpload: React.FC<DocumentUploadProps> = ({
         documentType,
         uploadedBy,
         description,
+        visibleFrom,
+        expiresAt,
       });
       onUploaded(doc);
     } catch (err) {

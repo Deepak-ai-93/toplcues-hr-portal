@@ -73,9 +73,10 @@ interface SidebarProps {
   onSelectTab: (tab: ActiveTab) => void;
   isOpen: boolean;
   onClose: () => void;
+  isPostExit?: boolean;
 }
 
-export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, isOpen, onClose }) => {
+export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, isOpen, onClose, isPostExit = false }) => {
   const { role } = useAuth();
   const isManagement = role === 'SUPER_ADMIN' || role === 'HR';
 
@@ -118,6 +119,14 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, isOpe
     { tab: 'staff-help', label: 'Help / Contact TL & HR', icon: HelpCircle },
   ];
 
+  const postExitNavItems: { tab: ActiveTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+    { tab: 'staff-resignation', label: 'Exit Docs & Rejoin', icon: FileWarning },
+    { tab: 'staff-salary-history', label: 'Salary Slips', icon: History },
+    { tab: 'staff-terms', label: 'Terms & Policies', icon: BookOpen },
+  ];
+
+  const visibleStaffItems = isPostExit ? postExitNavItems : staffNavItems;
+
   return (
     <>
       {isOpen && (
@@ -147,7 +156,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, isOpe
           </div>
           <div>
           <div className="px-3 mb-2 text-[11px] font-semibold tracking-wider uppercase text-slate-400 dark:text-slate-500">
-            {isManagement ? 'Management Console' : 'Employee Self-Service'}
+            {isManagement ? 'Management Console' : isPostExit ? 'Post-Exit Portal' : 'Employee Self-Service'}
           </div>
           <nav className="space-y-1">
             {isManagement
@@ -156,7 +165,15 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, isOpe
                   .map((item) => {
                   const Icon = item.icon;
                   const isActive = currentTab === item.tab;
-                  return (
+                  const postExitNavItems: { tab: ActiveTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+    { tab: 'staff-resignation', label: 'Exit Docs & Rejoin', icon: FileWarning },
+    { tab: 'staff-salary-history', label: 'Salary Slips', icon: History },
+    { tab: 'staff-terms', label: 'Terms & Policies', icon: BookOpen },
+  ];
+
+  const visibleStaffItems = isPostExit ? postExitNavItems : staffNavItems;
+
+  return (
                     <button
                       key={item.tab}
                       onClick={() => onSelectTab(item.tab)}
@@ -181,10 +198,18 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, isOpe
                     </button>
                   );
                 })
-              : staffNavItems.map((item) => {
+              : visibleStaffItems.map((item) => {
                   const Icon = item.icon;
                   const isActive = currentTab === item.tab;
-                  return (
+                  const postExitNavItems: { tab: ActiveTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+    { tab: 'staff-resignation', label: 'Exit Docs & Rejoin', icon: FileWarning },
+    { tab: 'staff-salary-history', label: 'Salary Slips', icon: History },
+    { tab: 'staff-terms', label: 'Terms & Policies', icon: BookOpen },
+  ];
+
+  const visibleStaffItems = isPostExit ? postExitNavItems : staffNavItems;
+
+  return (
                     <button
                       key={item.tab}
                       onClick={() => onSelectTab(item.tab)}
