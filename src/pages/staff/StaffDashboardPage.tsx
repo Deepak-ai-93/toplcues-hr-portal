@@ -8,6 +8,8 @@ import {
   Calendar,
   CheckCircle,
   Download,
+  Eye,
+  EyeOff,
   FileCheck,
   FileText,
   Mail,
@@ -56,6 +58,7 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({ onOpenLi
   const [terms, setTerms] = useState<TermsVersion | null>(null);
   const [rules, setRules] = useState<PayrollRuleConfig>(DEFAULT_PAYROLL_RULES);
   const [loading, setLoading] = useState<boolean>(true);
+  const [showSalary, setShowSalary] = useState<boolean>(false);
   const [includePendingLeaves, setIncludePendingLeaves] = useState<boolean>(true);
   const [liveLeaves, setLiveLeaves] = useState<LeaveRequest[]>([]);
   const [liveExpenses, setLiveExpenses] = useState<ExpenseClaim[]>([]);
@@ -233,6 +236,9 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({ onOpenLi
     includePendingLeaves,
   ]);
 
+  const maskSalary = (amount: number, prefix = '') =>
+    showSalary ? `${prefix}${formatIndianCurrency(amount)}` : '₹ ••••••';
+
   return (
     <div className="space-y-6">
       {/* Welcome Banner */}
@@ -271,6 +277,15 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({ onOpenLi
             </select>
           )}
           <button
+            type="button"
+            onClick={() => setShowSalary((prev) => !prev)}
+            className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800 rounded-lg hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition-colors"
+            aria-pressed={showSalary}
+          >
+            {showSalary ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+            <span>{showSalary ? 'Hide Salary' : 'View Salary'}</span>
+          </button>
+          <button
             onClick={() => void loadStaffPortalData()}
             disabled={loading}
             title="Refresh latest payroll data"
@@ -308,6 +323,8 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({ onOpenLi
           includePendingLeaves={includePendingLeaves}
           onTogglePendingLeaves={setIncludePendingLeaves}
           onOpenBreakdown={onOpenLiveSalary}
+          salaryVisible={showSalary}
+          onToggleSalaryVisibility={() => setShowSalary((prev) => !prev)}
         />
       )}
 
@@ -362,7 +379,7 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({ onOpenLi
                 <Banknote className="w-4 h-4 text-indigo-600" />
               </div>
               <div className="mt-2 text-2xl font-bold tracking-tight text-indigo-950 dark:text-indigo-100 tabular-nums">
-                {formatIndianCurrency(latestRecord.netSalary)}
+                {maskSalary(latestRecord.netSalary)}
               </div>
               <div className="mt-1 text-[11px] text-indigo-600 dark:text-indigo-400">
                 {displayMonth} {displayYear} ({displayDays} Days)
@@ -376,10 +393,10 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({ onOpenLi
                 <Calendar className="w-4 h-4 text-slate-400" />
               </div>
               <div className="mt-2 text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 tabular-nums">
-                {formatIndianCurrency(latestRecord.monthlySalary)}
+                {maskSalary(latestRecord.monthlySalary)}
               </div>
               <div className="mt-1 text-[11px] text-slate-400">
-                Per-day basis: {formatIndianCurrency(latestRecord.perDaySalary)}
+                Per-day basis: {maskSalary(latestRecord.perDaySalary)}
               </div>
             </div>
 
@@ -390,7 +407,7 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({ onOpenLi
                 <TrendingUp className="w-4 h-4 text-emerald-500" />
               </div>
               <div className="mt-2 text-2xl font-bold tracking-tight text-emerald-600 dark:text-emerald-400 tabular-nums">
-                +{formatIndianCurrency(latestRecord.grossAdditions)}
+                {maskSalary(latestRecord.grossAdditions, '+')}
               </div>
               <div className="mt-1 text-[11px] text-slate-400">
                 Overtime, holidays, outdoor
@@ -404,7 +421,7 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({ onOpenLi
                 <TrendingDown className="w-4 h-4 text-amber-500" />
               </div>
               <div className="mt-2 text-2xl font-bold tracking-tight text-amber-600 dark:text-amber-400 tabular-nums">
-                -{formatIndianCurrency(latestRecord.totalDeductions)}
+                {maskSalary(latestRecord.totalDeductions, '-')}
               </div>
               <div className="mt-1 text-[11px] text-slate-400">
                 LWP, excess leaves, late
@@ -416,11 +433,22 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({ onOpenLi
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Earnings & Deductions Breakdown Card */}
             <div className="bg-white dark:bg-slate-900 p-6 rounded-xl border border-slate-200 dark:border-slate-800 space-y-4">
-              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                Salary Component Breakdown ({displayMonth} {displayYear})
-              </h2>
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  Salary Component Breakdown ({displayMonth} {displayYear})
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setShowSalary((prev) => !prev)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-md transition-colors"
+                >
+                  {showSalary ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  <span>{showSalary ? 'Hide' : 'View'}</span>
+                </button>
+              </div>
 
-              <div className="space-y-2 text-xs">
+              {showSalary ? (
+                <div className="space-y-2 text-xs">
                 <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800">
                   <span className="text-slate-600 dark:text-slate-400">Monthly Basic</span>
                   <span className="font-semibold tabular-nums">{formatIndianCurrency(latestRecord.monthlySalary)}</span>
@@ -528,6 +556,29 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({ onOpenLi
                   <span className="tabular-nums">{formatIndianCurrency(latestRecord.netSalary)}</span>
                 </div>
               </div>
+              ) : (
+                <div className="py-10 px-4 rounded-lg border border-dashed border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 flex flex-col items-center justify-center text-center gap-3">
+                  <div className="w-10 h-10 rounded-full bg-indigo-50 dark:bg-indigo-950/60 flex items-center justify-center text-indigo-600 dark:text-indigo-400">
+                    <EyeOff className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                      Salary details are hidden for privacy
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      Click below to view your salary breakdown.
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowSalary(true)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-xs transition-colors"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>View Salary</span>
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Attendance & Compliance Summary */}
@@ -568,7 +619,7 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({ onOpenLi
                 <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-100 dark:border-slate-700">
                   <div className="text-slate-400">OT / Hol / Outdoor / Night / Extra</div>
                   <div className="font-bold text-slate-800 dark:text-slate-200 mt-0.5 tabular-nums">
-                    {latestRecord.extraHours || 0}h · {latestRecord.holidayWorkingDays || 0}d/{latestRecord.holidayWorkingHours || 0}h · {latestRecord.outdoorWorkingDays || 0}d · {latestRecord.outstationNightStayDays || 0}n · {formatIndianCurrency(latestRecord.extraPayment || 0)}
+                    {latestRecord.extraHours || 0}h · {latestRecord.holidayWorkingDays || 0}d/{latestRecord.holidayWorkingHours || 0}h · {latestRecord.outdoorWorkingDays || 0}d · {latestRecord.outstationNightStayDays || 0}n · {maskSalary(latestRecord.extraPayment || 0)}
                   </div>
                 </div>
 

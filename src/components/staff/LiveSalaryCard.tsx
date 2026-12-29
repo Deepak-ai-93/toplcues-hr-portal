@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { ArrowRight, Calculator, TrendingUp } from 'lucide-react';
+import { ArrowRight, Calculator, Eye, EyeOff, TrendingUp } from 'lucide-react';
 import React from 'react';
 import type { LiveSalaryEstimate } from '../../lib/liveSalaryCalculator';
 import { formatIndianCurrency, roundToPaise } from '../../lib/payrollCalculator';
@@ -13,6 +13,8 @@ interface LiveSalaryCardProps {
   includePendingLeaves: boolean;
   onTogglePendingLeaves: (checked: boolean) => void;
   onOpenBreakdown?: () => void;
+  salaryVisible?: boolean;
+  onToggleSalaryVisibility?: () => void;
 }
 
 const STATUS_BADGE: Record<LiveSalaryEstimate['status'], { label: string; style: string }> = {
@@ -35,6 +37,8 @@ export const LiveSalaryCard: React.FC<LiveSalaryCardProps> = ({
   includePendingLeaves,
   onTogglePendingLeaves,
   onOpenBreakdown,
+  salaryVisible = true,
+  onToggleSalaryVisibility,
 }) => {
   const badge = STATUS_BADGE[estimate.status];
   const baseSalary = estimate.inputs.monthlySalary;
@@ -43,6 +47,8 @@ export const LiveSalaryCard: React.FC<LiveSalaryCardProps> = ({
   const extraWorkAdditions = hasSyncedPayroll
     ? roundToPaise(Math.max(0, estimate.breakdown.grossAdditions - estimate.approvedExpensesTotal))
     : estimate.breakdown.grossAdditions;
+  const formatAmount = (amount: number, prefix = '') =>
+    salaryVisible ? `${prefix}${formatIndianCurrency(amount)}` : '₹ ••••••';
 
   return (
     <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 shadow-xs space-y-4">
@@ -62,12 +68,25 @@ export const LiveSalaryCard: React.FC<LiveSalaryCardProps> = ({
           </p>
         </div>
 
-        <div className="text-right">
-          <div className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">
-            Estimated Take-Home
-          </div>
-          <div className="text-2xl font-bold text-slate-900 dark:text-slate-100 tabular-nums">
-            {formatIndianCurrency(estimate.estimatedTotalPayout)}
+        <div className="flex items-center gap-3">
+          {onToggleSalaryVisibility && (
+            <button
+              type="button"
+              onClick={onToggleSalaryVisibility}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800 rounded-lg hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition-colors"
+              aria-pressed={salaryVisible}
+            >
+              {salaryVisible ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+              <span>{salaryVisible ? 'Hide' : 'View'}</span>
+            </button>
+          )}
+          <div className="text-right">
+            <div className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">
+              Estimated Take-Home
+            </div>
+            <div className="text-2xl font-bold text-slate-900 dark:text-slate-100 tabular-nums">
+              {formatAmount(estimate.estimatedTotalPayout)}
+            </div>
           </div>
         </div>
       </div>
@@ -76,25 +95,25 @@ export const LiveSalaryCard: React.FC<LiveSalaryCardProps> = ({
         <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800">
           <div className="text-slate-500 dark:text-slate-400">Base Salary</div>
           <div className="font-semibold text-slate-900 dark:text-slate-100 tabular-nums mt-0.5">
-            {formatIndianCurrency(baseSalary)}
+            {formatAmount(baseSalary)}
           </div>
         </div>
         <div className="p-3 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900">
           <div className="text-emerald-700 dark:text-emerald-300">Extra Work &amp; OT</div>
           <div className="font-semibold text-emerald-700 dark:text-emerald-300 tabular-nums mt-0.5">
-            +{formatIndianCurrency(extraWorkAdditions)}
+            {formatAmount(extraWorkAdditions, '+')}
           </div>
         </div>
         <div className="p-3 rounded-lg bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-900">
           <div className="text-sky-700 dark:text-sky-300">Approved Claims</div>
           <div className="font-semibold text-sky-700 dark:text-sky-300 tabular-nums mt-0.5">
-            +{formatIndianCurrency(estimate.approvedExpensesTotal)}
+            {formatAmount(estimate.approvedExpensesTotal, '+')}
           </div>
         </div>
         <div className="p-3 rounded-lg bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900">
           <div className="text-rose-700 dark:text-rose-300">Deductions</div>
           <div className="font-semibold text-rose-700 dark:text-rose-300 tabular-nums mt-0.5">
-            -{formatIndianCurrency(estimate.breakdown.totalDeductions)}
+            {formatAmount(estimate.breakdown.totalDeductions, '-')}
           </div>
         </div>
       </div>
