@@ -1733,6 +1733,29 @@ export async function reviewExpenseClaim(
   return { ...row, amount: num(row.amount, 0) };
 }
 
+export async function updateExpenseClaim(input: {
+  claimId: string;
+  claimType: ExpenseClaimType;
+  expenseDate: string;
+  amount: number;
+  description: string;
+}): Promise<ExpenseClaim> {
+  const row = await callRpc<ExpenseClaim>('update_expense_claim', {
+    p_claim_id: input.claimId,
+    p_claim_type: input.claimType,
+    p_expense_date: input.expenseDate,
+    p_amount: input.amount,
+    p_description: input.description,
+  });
+  return { ...row, amount: num(row.amount, 0) };
+}
+
+export async function deleteExpenseClaim(claimId: string): Promise<void> {
+  await callRpc<unknown>('delete_expense_claim', {
+    p_claim_id: claimId,
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Live Salary Tracker Data Loader
 // ---------------------------------------------------------------------------

@@ -3,9 +3,15 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { IndianRupee, Plus, X } from 'lucide-react';
-import React, { useEffect, useState } from 'react';
-import { getPayrollRules, listExpenseClaims, submitExpenseClaim } from '../../lib/api';
+import { IndianRupee, Lock, Pencil, Plus, Trash2, X } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  deleteExpenseClaim,
+  getPayrollRules,
+  listExpenseClaims,
+  submitExpenseClaim,
+  updateExpenseClaim,
+} from '../../lib/api';
 import { useAuth } from '../../lib/authContext';
 import { DEFAULT_PAYROLL_RULES, formatIndianCurrency, getDaysInPeriod, roundToPaise } from '../../lib/payrollCalculator';
 import type { ExpenseClaim, ExpenseClaimStatus, ExpenseClaimType, PayrollRuleConfig } from '../../types';
@@ -38,12 +44,22 @@ const CLAIM_LABELS: Record<ExpenseClaimType, string> = {
 
 const MIN_EXTRA_MINUTES = 30;
 
+function stripAutoPrefix(description: string): string {
+  const idx = description.indexOf(' — ');
+  return idx >= 0 ? description.slice(idx + 3).trim() : description;
+}
+
 export const StaffExpenseClaimsPage: React.FC = () => {
   const { staffProfile } = useAuth();
   const [claims, setClaims] = useState<ExpenseClaim[]>([]);
   const [rules, setRules] = useState<PayrollRuleConfig>(DEFAULT_PAYROLL_RULES);
   const [isLoading, setIsLoading] = useState(true);
+  const [statusFilter, setStatusFilter] = useState<'ALL' | ExpenseClaimStatus>('ALL');
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingClaim, setEditingClaim] = useState<ExpenseClaim | null>(null);
   const [claimType, setClaimType] = useState<ExpenseClaimType>('OUTDOOR_DAY');
   const [expenseDate, setExpenseDate] = useState(new Date().toISOString().slice(0, 10));
   const [outdoorUnits, setOutdoorUnits] = useState('1');
@@ -96,6 +112,86 @@ export const StaffExpenseClaimsPage: React.FC = () => {
       .finally(() => setIsLoading(false));
   }, [staffProfile?.id]);
 
+  const counts = useMemo(
+    () =>
+      claims.reduce(
+        (acc, c) => {
+          acc[c.status] = (acc[c.status] || 0) + 1;
+          return acc;
+        },
+        { PENDING: 0, HR_APPROVED: 0, APPROVED: 0, REJECTED: 0 } as Record<ExpenseClaimStatus, number>
+      ),
+    [claims]
+  );
+
+  const totals = useMemo(() => {
+    let pending = 0;
+    let approved = 0;
+    for (const c of claims) {
+      if (c.status === 'PENDING' || c.status === 'HR_APPROVED') pending += c.amount;
+      if (c.status === 'APPROVED') approved += c.amount;
+    }
+    return { pending: roundToPaise(pending), approved: roundToPaise(approved) };
+  }, [claims]);
+
+  const filteredClaims = useMemo(
+    () => (statusFilter === 'ALL' ? claims : claims.filter((c) => c.status === statusFilter)),
+    [claims, statusFilter]
+  );
+
+  function openNewModal() {
+    setEditingClaim(null);
+    setClaimType('OUTDOOR_DAY');
+    setExpenseDate(new Date().toISOString().slice(0, 10));
+    setOutdoorUnits('1');
+    setExtraMinutes('60');
+    setHolidayDays('1');
+    setHolidayMinutes('60');
+    setAmount('');
+    setDescription('');
+    setFormError(null);
+    setIsModalOpen(true);
+  }
+
+  function openEditModal(claim: ExpenseClaim) {
+    setEditingClaim(claim);
+    setClaimType(claim.claimType);
+    setExpenseDate(claim.expenseDate);
+    setDescription(stripAutoPrefix(claim.description));
+    setAmount(String(claim.amount));
+
+    if (claim.claimType === 'OUTDOOR_NIGHT_STAY') {
+      const m = claim.description.match(/(\d+(?:\.\d+)?)\s*night/i);
+      setOutdoorUnits(m ? m[1] : String(Math.max(1, Math.round(claim.amount / (rules.outstationNightStayRate ?? 500)))));
+    } else {
+      setOutdoorUnits('1');
+    }
+
+    if (claim.claimType === 'EXTRA_HOURS') {
+      const m = claim.description.match(/(\d+)\s*min/i);
+      setExtraMinutes(m ? m[1] : String(Math.max(30, Math.round((claim.amount / (rules.extraHoursRatePerHour ?? 100)) * 60))));
+    } else {
+      setExtraMinutes('60');
+    }
+
+    if (claim.claimType === 'HOLIDAY_DAY') {
+      const m = claim.description.match(/(\d+(?:\.\d+)?)\s*day/i);
+      setHolidayDays(m ? m[1] : '1');
+    } else {
+      setHolidayDays('1');
+    }
+
+    if (claim.claimType === 'HOLIDAY_HOURS') {
+      const m = claim.description.match(/(\d+)\s*min/i);
+      setHolidayMinutes(m ? m[1] : String(Math.max(30, Math.round((claim.amount / (rules.holidayHourlyRate ?? 150)) * 60))));
+    } else {
+      setHolidayMinutes('60');
+    }
+
+    setFormError(null);
+    setIsModalOpen(true);
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setFormError(null);
@@ -120,7 +216,11 @@ export const StaffExpenseClaimsPage: React.FC = () => {
       : isHolidayHoursClaim
       ? computedHolidayHoursAmount
       : Number(amount);
-    if (!Number.isFinite(numericAmount) || numericAmount <= 0 || !description.trim()) return;
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0 || !description.trim()) {
+      setFormError('Please enter a valid amount and description.');
+      return;
+    }
+
     setSaving(true);
     try {
       const unitsLabel =
@@ -138,25 +238,49 @@ export const StaffExpenseClaimsPage: React.FC = () => {
         : isHolidayHoursClaim
         ? `${parsedHolidayMinutes} min (${computedHolidayHours} hr) @ ₹${holidayHourlyRate}/hr — ${description.trim()}`
         : description.trim();
-      const created = await submitExpenseClaim({
-        claimType,
-        expenseDate,
-        amount: numericAmount,
-        description: finalDescription,
-      });
-      setClaims((prev) => [created, ...prev]);
+
+      if (editingClaim) {
+        const updated = await updateExpenseClaim({
+          claimId: editingClaim.id,
+          claimType,
+          expenseDate,
+          amount: numericAmount,
+          description: finalDescription,
+        });
+        setClaims((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+      } else {
+        const created = await submitExpenseClaim({
+          claimType,
+          expenseDate,
+          amount: numericAmount,
+          description: finalDescription,
+        });
+        setClaims((prev) => [created, ...prev]);
+      }
+
       setIsModalOpen(false);
-      setOutdoorUnits('1');
-      setExtraMinutes('60');
-      setHolidayDays('1');
-      setHolidayMinutes('60');
-      setAmount('');
-      setDescription('');
+      setEditingClaim(null);
       setFormError(null);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Failed to submit claim.');
+      setFormError(err instanceof Error ? err.message : 'Failed to save claim.');
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleDelete(claim: ExpenseClaim) {
+    if (!window.confirm(`Delete this ${CLAIM_LABELS[claim.claimType]} claim (${formatIndianCurrency(claim.amount)})?`)) {
+      return;
+    }
+    setActionError(null);
+    setDeletingId(claim.id);
+    try {
+      await deleteExpenseClaim(claim.id);
+      setClaims((prev) => prev.filter((c) => c.id !== claim.id));
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to delete claim.');
+    } finally {
+      setDeletingId(null);
     }
   }
 
@@ -167,16 +291,60 @@ export const StaffExpenseClaimsPage: React.FC = () => {
           <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">
             Expenses & Incentives
           </h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            You can edit or delete claims while they are Pending HR review. Approved claims lock automatically.
+          </p>
         </div>
         <button
           type="button"
-          onClick={() => setIsModalOpen(true)}
+          onClick={openNewModal}
           className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-indigo-600 text-white hover:bg-indigo-700"
         >
           <Plus className="w-4 h-4" />
           New Claim
         </button>
       </div>
+
+      {/* Summary & Filter Bar */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+        <div className="bg-white dark:bg-slate-900 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800">
+          <div className="text-[11px] text-slate-500">Pending Review</div>
+          <div className="text-lg font-bold font-mono text-amber-600 dark:text-amber-400 mt-0.5">
+            {formatIndianCurrency(totals.pending)}
+          </div>
+          <div className="text-[10px] text-slate-400">{counts.PENDING + counts.HR_APPROVED} claim(s)</div>
+        </div>
+        <div className="bg-white dark:bg-slate-900 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800">
+          <div className="text-[11px] text-slate-500">Total Approved</div>
+          <div className="text-lg font-bold font-mono text-emerald-600 dark:text-emerald-400 mt-0.5">
+            {formatIndianCurrency(totals.approved)}
+          </div>
+          <div className="text-[10px] text-slate-400">{counts.APPROVED} claim(s)</div>
+        </div>
+        <div className="bg-white dark:bg-slate-900 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+          <label htmlFor="staff-claim-filter" className="text-[11px] font-medium text-slate-500">
+            Filter Status
+          </label>
+          <select
+            id="staff-claim-filter"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as 'ALL' | ExpenseClaimStatus)}
+            className="text-xs px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-medium"
+          >
+            <option value="ALL">All ({claims.length})</option>
+            <option value="PENDING">Pending HR ({counts.PENDING})</option>
+            <option value="HR_APPROVED">HR Approved ({counts.HR_APPROVED})</option>
+            <option value="APPROVED">Approved ({counts.APPROVED})</option>
+            <option value="REJECTED">Rejected ({counts.REJECTED})</option>
+          </select>
+        </div>
+      </div>
+
+      {actionError && (
+        <div className="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-xs text-rose-700 dark:text-rose-300">
+          {actionError}
+        </div>
+      )}
 
       <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
         <div className="overflow-x-auto">
@@ -188,38 +356,79 @@ export const StaffExpenseClaimsPage: React.FC = () => {
                 <th className="py-3 px-4 font-semibold">Description</th>
                 <th className="py-3 px-4 font-semibold text-right">Amount</th>
                 <th className="py-3 px-4 font-semibold">Status</th>
+                <th className="py-3 px-4 font-semibold text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {isLoading ? (
                 <tr>
-                  <td colSpan={5} className="py-8 text-center text-slate-400">
+                  <td colSpan={6} className="py-8 text-center text-slate-400">
                     Loading claims...
                   </td>
                 </tr>
-              ) : claims.length === 0 ? (
+              ) : filteredClaims.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-10 text-center text-slate-400">
+                  <td colSpan={6} className="py-10 text-center text-slate-400">
                     <IndianRupee className="w-6 h-6 mx-auto mb-2 opacity-40" />
-                    No expense or incentive claims submitted yet.
+                    {statusFilter === 'ALL'
+                      ? 'No expense or incentive claims submitted yet.'
+                      : `No claims with status "${STATUS_LABELS[statusFilter]}".`}
                   </td>
                 </tr>
               ) : (
-                claims.map((c) => (
-                  <tr key={c.id}>
-                    <td className="py-3 px-4 font-mono">{c.expenseDate}</td>
-                    <td className="py-3 px-4 font-medium">{CLAIM_LABELS[c.claimType]}</td>
-                    <td className="py-3 px-4">{c.description}</td>
-                    <td className="py-3 px-4 text-right font-mono font-semibold">
-                      {formatIndianCurrency(c.amount)}
-                    </td>
-                    <td className="py-3 px-4">
-                      <span className={`inline-block px-2 py-0.5 rounded text-[11px] font-medium ${STATUS_STYLES[c.status]}`}>
-                        {STATUS_LABELS[c.status]}
-                      </span>
-                    </td>
-                  </tr>
-                ))
+                filteredClaims.map((c) => {
+                  const canManage = c.status === 'PENDING';
+                  return (
+                    <tr key={c.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                      <td className="py-3 px-4 font-mono whitespace-nowrap">{c.expenseDate}</td>
+                      <td className="py-3 px-4 font-medium">{CLAIM_LABELS[c.claimType]}</td>
+                      <td className="py-3 px-4 max-w-xs">{c.description}</td>
+                      <td className="py-3 px-4 text-right font-mono font-semibold whitespace-nowrap">
+                        {formatIndianCurrency(c.amount)}
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <span className={`inline-block px-2 py-0.5 rounded text-[11px] font-medium ${STATUS_STYLES[c.status]}`}>
+                          {STATUS_LABELS[c.status]}
+                        </span>
+                        {c.status === 'REJECTED' && (c.reviewNote || c.hrReviewNote || c.ceoReviewNote) && (
+                          <div className="text-[10px] text-rose-500 mt-0.5">
+                            {c.ceoReviewNote || c.hrReviewNote || c.reviewNote}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        {canManage ? (
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(c)}
+                              title="Edit claim"
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-950/40"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              disabled={deletingId === c.id}
+                              onClick={() => void handleDelete(c)}
+                              title="Delete claim"
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-50"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              {deletingId === c.id ? '...' : 'Delete'}
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
+                            <Lock className="w-3 h-3" />
+                            Locked
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -231,9 +440,16 @@ export const StaffExpenseClaimsPage: React.FC = () => {
           <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 w-full max-w-md shadow-xl overflow-hidden">
             <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
               <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                Submit Expense / Incentive Claim
+                {editingClaim ? 'Update Claim' : 'Submit Expense / Incentive Claim'}
               </h3>
-              <button type="button" onClick={() => setIsModalOpen(false)} className="p-1 rounded hover:bg-slate-100">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsModalOpen(false);
+                  setEditingClaim(null);
+                }}
+                className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -407,8 +623,11 @@ export const StaffExpenseClaimsPage: React.FC = () => {
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  className="px-3 py-1.5 rounded-lg font-medium text-slate-600 hover:bg-slate-100"
+                  onClick={() => {
+                    setIsModalOpen(false);
+                    setEditingClaim(null);
+                  }}
+                  className="px-3 py-1.5 rounded-lg font-medium text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800"
                 >
                   Cancel
                 </button>
@@ -417,7 +636,7 @@ export const StaffExpenseClaimsPage: React.FC = () => {
                   disabled={saving}
                   className="px-3.5 py-1.5 rounded-lg font-semibold bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50"
                 >
-                  {saving ? 'Submitting...' : 'Submit Claim'}
+                  {saving ? 'Saving...' : editingClaim ? 'Save Changes' : 'Submit Claim'}
                 </button>
               </div>
             </form>
