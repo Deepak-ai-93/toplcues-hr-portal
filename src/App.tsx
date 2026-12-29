@@ -25,6 +25,7 @@ import { LeaveRequestsPage } from './pages/admin/LeaveRequestsPage';
 import { NotificationsPage } from './pages/admin/NotificationsPage';
 import { PayrollEntryPage } from './pages/admin/PayrollEntryPage';
 import { PointsManagementPage } from './pages/admin/PointsManagementPage';
+import { OutsourcingPage } from './pages/admin/OutsourcingPage';
 import { ReportsPage } from './pages/admin/ReportsPage';
 import { ResignationRequestsPage } from './pages/admin/ResignationRequestsPage';
 import { RolesPermissionsPage } from './pages/admin/RolesPermissionsPage';
@@ -254,6 +255,8 @@ const AppContent: React.FC = () => {
         return <SalaryRevisionsPage />;
       case 'points-management':
         return <PointsManagementPage />;
+      case 'outsourcing':
+        return <OutsourcingPage />;
       case 'expense-claims':
         return <ExpenseClaimsPage />;
       case 'notifications':

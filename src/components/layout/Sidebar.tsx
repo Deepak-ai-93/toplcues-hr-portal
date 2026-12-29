@@ -8,6 +8,7 @@ import {
   Banknote,
   Bell,
   BookOpen,
+  Briefcase,
   Calendar,
   CalendarDays,
   Calculator,
@@ -51,6 +52,7 @@ export type ActiveTab =
   | 'resignation-requests'
   | 'salary-revisions'
   | 'points-management'
+  | 'outsourcing'
   | 'expense-claims'
   | 'notifications'
   | 'staff-dashboard'
@@ -90,6 +92,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, isOpe
     { tab: 'resignation-requests', label: 'Resignation Requests', icon: UserMinus },
     { tab: 'salary-revisions', label: 'Salary Revisions', icon: TrendingUp },
     { tab: 'points-management', label: 'Points Management', icon: Award },
+    { tab: 'outsourcing', label: 'Outsourcing', icon: Briefcase },
     { tab: 'expense-claims', label: 'Expenses & Incentives', icon: IndianRupee },
     { tab: 'notifications', label: 'Notifications', icon: Bell, hrOnly: true },
     { tab: 'salary-slips', label: 'Salary Slips', icon: FileText },

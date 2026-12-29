@@ -22,6 +22,7 @@ const currentMonthKey = () =>
 
 export const StaffPointsPage: React.FC = () => {
   const { staffProfile } = useAuth();
+  const isOutsourced = Boolean(staffProfile?.isOutsourced);
   const [periods, setPeriods] = useState<PayrollPeriod[]>([]);
   const [selectedPeriod, setSelectedPeriod] = useState<string>('');
   const [points, setPoints] = useState<StaffPoint[]>([]);
@@ -46,7 +47,10 @@ export const StaffPointsPage: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    if (!staffProfile?.id) return;
+    if (!staffProfile?.id || isOutsourced) {
+      setIsLoading(false);
+      return;
+    }
     setIsLoading(true);
     Promise.all([
       listStaffPoints(staffProfile.id, selectedPeriod || undefined),
@@ -63,7 +67,7 @@ export const StaffPointsPage: React.FC = () => {
         );
       })
       .finally(() => setIsLoading(false));
-  }, [staffProfile?.id, selectedPeriod]);
+  }, [staffProfile?.id, selectedPeriod, isOutsourced]);
 
   // Combine recorded staff_points with live pending leave point previews (CL is neutral = 0 points)
   const combinedPoints = useMemo<StaffPoint[]>(() => {
@@ -87,6 +91,27 @@ export const StaffPointsPage: React.FC = () => {
   }, [points, pendingLeaves, deductionPerLeaveDay]);
 
   const summary = useMemo(() => summarizeStaffPoints(combinedPoints), [combinedPoints]);
+
+  if (isOutsourced) {
+    return (
+      <div className="space-y-5">
+        <div>
+          <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">My Performance Points</h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+            Work-hours basis engagement.
+          </p>
+        </div>
+        <div className="p-6 rounded-xl border border-amber-200 dark:border-amber-900 bg-amber-50/70 dark:bg-amber-950/30 space-y-1.5">
+          <div className="text-sm font-bold text-amber-900 dark:text-amber-200">
+            Point System Not Applicable
+          </div>
+          <p className="text-xs text-amber-800 dark:text-amber-300">
+            Your profile is configured as <strong>Outsourced (Work-Hours Basis)</strong>. The monthly performance and attendance point system does not apply to your account.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-5">

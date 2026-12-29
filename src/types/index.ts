@@ -44,6 +44,9 @@ export interface StaffProfile {
   reportingManager?: string;
   dateOfJoining: string;
   employmentType: EmploymentType;
+  isOutsourced?: boolean;
+  hourlyRate?: number;
+  outsourcingNotes?: string;
   workLocation: string;
   shiftStartTime?: string;
   shiftEndTime?: string;

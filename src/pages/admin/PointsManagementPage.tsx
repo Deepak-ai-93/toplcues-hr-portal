@@ -47,8 +47,8 @@ export const PointsManagementPage: React.FC = () => {
           setIsLoading(false);
         }
         setStaffList(staffRows);
-        const firstActive = staffRows.find((s) => s.status === 'Active');
-        if (firstActive) setAdjStaffId(firstActive.id);
+        const firstEligible = staffRows.find((s) => s.status === 'Active' && !s.isOutsourced);
+        if (firstEligible) setAdjStaffId(firstEligible.id);
       })
       .catch((err) => {
         setLoadError(err instanceof Error ? err.message : 'Failed to load periods or staff list.');
@@ -80,7 +80,22 @@ export const PointsManagementPage: React.FC = () => {
     [staffList]
   );
 
-  const summary = useMemo(() => summarizeStaffPoints(points), [points]);
+  const outsourcedStaff = useMemo(
+    () => staffList.filter((s) => s.isOutsourced),
+    [staffList]
+  );
+
+  const outsourcedIds = useMemo(
+    () => new Set(outsourcedStaff.map((s) => s.id)),
+    [outsourcedStaff]
+  );
+
+  const eligiblePoints = useMemo(
+    () => points.filter((p) => !outsourcedIds.has(p.staffId)),
+    [points, outsourcedIds]
+  );
+
+  const summary = useMemo(() => summarizeStaffPoints(eligiblePoints), [eligiblePoints]);
 
   async function handleRecalculate() {
     if (!selectedPeriod) return;
@@ -169,12 +184,19 @@ export const PointsManagementPage: React.FC = () => {
         </div>
       )}
 
+      {outsourcedStaff.length > 0 && (
+        <div className="p-3 rounded-lg border border-amber-200 dark:border-amber-900 bg-amber-50/70 dark:bg-amber-950/30 text-xs text-amber-800 dark:text-amber-300">
+          <strong>Excluded (Outsourced — Work-Hours Basis):</strong>{' '}
+          {outsourcedStaff.map((s) => s.fullName).join(', ')}. The point system does not apply to these staff members. Manage them in the <strong>Outsourcing</strong> tab.
+        </div>
+      )}
+
       <PointsSummaryCard summary={summary} title="Team Net Points" />
 
       {isLoading ? (
         <div className="p-8 text-center text-xs text-slate-500">Loading team points...</div>
       ) : (
-        <PointsBreakdownTable points={points} staffNamesById={staffNamesById} showStaffColumn />
+        <PointsBreakdownTable points={eligiblePoints} staffNamesById={staffNamesById} showStaffColumn />
       )}
 
       {isModalOpen && (
@@ -197,7 +219,7 @@ export const PointsManagementPage: React.FC = () => {
                   className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
                 >
                   {staffList
-                    .filter((s) => s.status === 'Active')
+                    .filter((s) => s.status === 'Active' && !s.isOutsourced)
                     .map((s) => (
                       <option key={s.id} value={s.id}>
                         {s.fullName} ({s.employeeCode})

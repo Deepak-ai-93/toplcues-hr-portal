@@ -154,6 +154,8 @@ function normalizeStaff(raw: StaffProfile): StaffProfile {
     ...raw,
     monthlySalary: num(raw.monthlySalary, 0),
     breakMinutes: raw.breakMinutes !== undefined && raw.breakMinutes !== null ? num(raw.breakMinutes, 45) : 45,
+    isOutsourced: Boolean(raw.isOutsourced),
+    hourlyRate: raw.hourlyRate !== undefined && raw.hourlyRate !== null ? num(raw.hourlyRate, 0) : undefined,
   };
 }
 
@@ -438,6 +440,21 @@ export async function saveStaff(staff: StaffProfile): Promise<void> {
 
 export async function updateStaff(id: string, patch: Partial<StaffProfile>): Promise<void> {
   await updateRowById('staff', id, patch);
+}
+
+export async function setStaffOutsourcing(input: {
+  staffId: string;
+  isOutsourced: boolean;
+  hourlyRate?: number | null;
+  notes?: string | null;
+}): Promise<StaffProfile> {
+  const row = await callRpc<StaffProfile>('set_staff_outsourcing', {
+    p_staff_id: input.staffId,
+    p_is_outsourced: input.isOutsourced,
+    p_hourly_rate: input.hourlyRate ?? null,
+    p_notes: input.notes ?? null,
+  });
+  return normalizeStaff(row);
 }
 
 export async function listSalaryHistory(staffId: string): Promise<SalaryHistoryEntry[]> {
