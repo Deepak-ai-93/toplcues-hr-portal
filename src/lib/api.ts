@@ -966,6 +966,53 @@ export async function reviewRejoinRequest(
   });
 }
 
+export async function listResignationRevokes(
+  staffId?: string
+): Promise<import('../types').ResignationRevoke[]> {
+  let query = supabase
+    .from('resignation_revokes')
+    .select('*')
+    .order('created_at', { ascending: false });
+  if (staffId) query = query.eq('staff_id', staffId);
+  const { data, error } = await query;
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((row) => camelize<import('../types').ResignationRevoke>(row));
+}
+
+export async function requestResignationRevoke(
+  resignationId: string,
+  reason: string
+): Promise<import('../types').ResignationRevoke> {
+  const row = await callRpc<import('../types').ResignationRevoke>('request_resignation_revoke', {
+    p_resignation_id: resignationId,
+    p_reason: reason,
+  });
+  void dispatchNotificationEmails('RESIGNATION', row.resignationId);
+  return row;
+}
+
+export async function reviewResignationRevoke(
+  revokeId: string,
+  decision: 'APPROVE' | 'REJECT',
+  note?: string
+): Promise<import('../types').ResignationRevoke> {
+  const row = await callRpc<import('../types').ResignationRevoke>('review_resignation_revoke', {
+    p_revoke_id: revokeId,
+    p_decision: decision,
+    p_note: note ?? null,
+  });
+  void dispatchNotificationEmails('RESIGNATION', row.resignationId);
+  return row;
+}
+
+export async function withdrawResignationRevoke(
+  revokeId: string
+): Promise<import('../types').ResignationRevoke> {
+  return callRpc<import('../types').ResignationRevoke>('withdraw_resignation_revoke', {
+    p_revoke_id: revokeId,
+  });
+}
+
 export async function withdrawResignation(id: string): Promise<ResignationRequest> {
   return callRpc<ResignationRequest>('withdraw_resignation', { p_request_id: id });
 }

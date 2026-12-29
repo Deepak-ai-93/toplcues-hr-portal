@@ -130,7 +130,13 @@ export interface SalaryHistoryEntry {
   reason: string;
 }
 
-export type ResignationStatus = 'PENDING_HR' | 'PENDING_CEO' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN';
+export type ResignationStatus =
+  | 'PENDING_HR'
+  | 'PENDING_CEO'
+  | 'APPROVED'
+  | 'REJECTED'
+  | 'WITHDRAWN'
+  | 'REVOKED';
 
 export interface ResignationRequest {
   id: string;
@@ -159,8 +165,38 @@ export interface ResignationRequest {
   rejectionStage?: 'HR' | 'CEO';
   rejectionNote?: string;
   withdrawnAt?: string;
+  revokedAt?: string;
+  revokedBy?: string;
+  revokeReason?: string;
   letterDocumentId?: string;
   submittedAt: string;
+  updatedAt: string;
+}
+
+export type ResignationRevokeStatus = 'PENDING_HR' | 'PENDING_CEO' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN';
+
+export interface ResignationRevoke {
+  id: string;
+  resignationId: string;
+  staffId: string;
+  requestedByUid?: string;
+  requestedByEmail: string;
+  requestedByRole: UserRole;
+  initiator: 'SELF' | 'ON_BEHALF';
+  reason: string;
+  status: ResignationRevokeStatus;
+  hrReviewedBy?: string;
+  hrReviewedAt?: string;
+  hrNote?: string;
+  ceoReviewedBy?: string;
+  ceoReviewedAt?: string;
+  ceoNote?: string;
+  rejectedBy?: string;
+  rejectedAt?: string;
+  rejectionStage?: 'HR' | 'CEO';
+  rejectionNote?: string;
+  withdrawnAt?: string;
+  createdAt: string;
   updatedAt: string;
 }
 

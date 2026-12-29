@@ -22,6 +22,8 @@ import {
   RejoinRequest,
   RejoinStatus,
   ResignationRequest,
+  ResignationRevoke,
+  ResignationRevokeStatus,
   ResignationStatus,
   StaffDocument,
   StaffProfile,
@@ -31,11 +33,15 @@ import {
   getStaffDocumentById,
   listRejoinRequests,
   listResignationRequests,
+  listResignationRevokes,
   listStaff,
   listStaffDocuments,
+  requestResignationRevoke,
   reviewRejoinRequest,
   reviewResignation,
+  reviewResignationRevoke,
   submitResignation,
+  withdrawResignationRevoke,
 } from '../../lib/api';
 import { DocumentList } from '../../components/staff/DocumentList';
 import { DocumentUpload } from '../../components/staff/DocumentUpload';
@@ -56,12 +62,30 @@ const statusLabels: Record<ResignationStatus, string> = {
   APPROVED: 'Approved',
   REJECTED: 'Rejected',
   WITHDRAWN: 'Withdrawn',
+  REVOKED: 'Revoked',
 };
 
 const statusStyles: Record<ResignationStatus, string> = {
   PENDING_HR: 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300',
   PENDING_CEO: 'bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300',
   APPROVED: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300',
+  REJECTED: 'bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300',
+  WITHDRAWN: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400',
+  REVOKED: 'bg-violet-50 text-violet-700 dark:bg-violet-950/40 dark:text-violet-300',
+};
+
+const revokeStatusLabels: Record<ResignationRevokeStatus, string> = {
+  PENDING_HR: 'Pending HR',
+  PENDING_CEO: 'Pending CEO',
+  APPROVED: 'Revoke Approved',
+  REJECTED: 'Rejected',
+  WITHDRAWN: 'Withdrawn',
+};
+
+const revokeStatusStyles: Record<ResignationRevokeStatus, string> = {
+  PENDING_HR: 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300',
+  PENDING_CEO: 'bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300',
+  APPROVED: 'bg-violet-50 text-violet-700 dark:bg-violet-950/40 dark:text-violet-300',
   REJECTED: 'bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300',
   WITHDRAWN: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400',
 };
@@ -82,8 +106,9 @@ const rejoinStatusStyles: Record<RejoinStatus, string> = {
 
 export const ResignationRequestsPage: React.FC = () => {
   const { role, staffProfile, userProfile } = useAuth();
-  const [view, setView] = useState<'resignations' | 'rejoin'>('resignations');
+  const [view, setView] = useState<'resignations' | 'revokes' | 'rejoin'>('resignations');
   const [requests, setRequests] = useState<ResignationRequest[]>([]);
+  const [revokeRequests, setRevokeRequests] = useState<ResignationRevoke[]>([]);
   const [rejoinRequests, setRejoinRequests] = useState<RejoinRequest[]>([]);
   const [staffList, setStaffList] = useState<StaffProfile[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -114,6 +139,14 @@ export const ResignationRequestsPage: React.FC = () => {
   const [onBehalfReason, setOnBehalfReason] = useState<string>('');
   const [onBehalfError, setOnBehalfError] = useState<string | null>(null);
   const [onBehalfSaving, setOnBehalfSaving] = useState<boolean>(false);
+
+  // Revoke request state
+  const [revokeReasonInput, setRevokeReasonInput] = useState<string>('');
+  const [revokeSubmitting, setRevokeSubmitting] = useState<boolean>(false);
+  const [reviewingRevoke, setReviewingRevoke] = useState<ResignationRevoke | null>(null);
+  const [revokeReviewNote, setRevokeReviewNote] = useState<string>('');
+  const [revokeReviewError, setRevokeReviewError] = useState<string | null>(null);
+  const [revokeReviewSaving, setRevokeReviewSaving] = useState<boolean>(false);
 
   // Rejoin review modal state
   const [reviewingRejoin, setReviewingRejoin] = useState<RejoinRequest | null>(null);
@@ -155,14 +188,16 @@ export const ResignationRequestsPage: React.FC = () => {
   async function loadRequests() {
     setLoading(true);
     try {
-      const [loadedRequests, loadedStaff, loadedRejoins] = await Promise.all([
+      const [loadedRequests, loadedStaff, loadedRejoins, loadedRevokes] = await Promise.all([
         listResignationRequests(),
         listStaff(),
         listRejoinRequests().catch(() => []),
+        listResignationRevokes().catch(() => []),
       ]);
       setRequests(loadedRequests);
       setStaffList(loadedStaff);
       setRejoinRequests(loadedRejoins);
+      setRevokeRequests(loadedRevokes);
     } catch (err) {
       console.warn('Error loading resignation requests:', err);
     } finally {
@@ -194,6 +229,71 @@ export const ResignationRequestsPage: React.FC = () => {
     return false;
   }
 
+  function canActRevoke(request: ResignationRevoke): boolean {
+    if (staffProfile && request.staffId === staffProfile.id) return false;
+    if (request.status === 'PENDING_HR') return role === 'HR';
+    if (request.status === 'PENDING_CEO') return role === 'SUPER_ADMIN';
+    return false;
+  }
+
+  async function handleRequestRevoke(resignation: ResignationRequest) {
+    if (!revokeReasonInput.trim()) {
+      setReviewError('Please enter a reason to request resignation revoke.');
+      return;
+    }
+    setRevokeSubmitting(true);
+    setReviewError(null);
+    try {
+      await requestResignationRevoke(resignation.id, revokeReasonInput.trim());
+      setRevokeReasonInput('');
+      await loadRequests();
+    } catch (err) {
+      setReviewError(err instanceof Error ? err.message : 'Failed to submit revoke request.');
+    } finally {
+      setRevokeSubmitting(false);
+    }
+  }
+
+  async function handleRevokeDecision(decision: 'APPROVE' | 'REJECT') {
+    if (!reviewingRevoke) return;
+    if (decision === 'REJECT' && !revokeReviewNote.trim()) {
+      setRevokeReviewError('A rejection note is required.');
+      return;
+    }
+    if (decision === 'APPROVE' && reviewingRevoke.status === 'PENDING_CEO') {
+      const staffName = staffById.get(reviewingRevoke.staffId)?.fullName || reviewingRevoke.staffId;
+      if (!window.confirm(`Final approve revoke for ${staffName}? This will cancel their approved resignation and restore full Active portal access.`)) {
+        return;
+      }
+    }
+    setRevokeReviewSaving(true);
+    setRevokeReviewError(null);
+    try {
+      await reviewResignationRevoke(reviewingRevoke.id, decision, revokeReviewNote.trim() || undefined);
+      setReviewingRevoke(null);
+      await loadRequests();
+    } catch (err) {
+      setRevokeReviewError(err instanceof Error ? err.message : 'Failed to review revoke request.');
+    } finally {
+      setRevokeReviewSaving(false);
+    }
+  }
+
+  async function handleWithdrawRevoke(revokeId: string) {
+    if (!window.confirm('Withdraw this pending revoke request?')) return;
+    setRevokeReviewSaving(true);
+    setRevokeReviewError(null);
+    try {
+      await withdrawResignationRevoke(revokeId);
+      setReviewingRevoke(null);
+      await loadRequests();
+    } catch (err) {
+      setRevokeReviewError(err instanceof Error ? err.message : 'Failed to withdraw revoke request.');
+    } finally {
+      setRevokeReviewSaving(false);
+    }
+  }
+
   function openReview(request: ResignationRequest) {
     setReviewing(request);
     setReviewLwd(getEffectiveLwd(request) || request.lastWorkingDate);
@@ -202,6 +302,7 @@ export const ResignationRequestsPage: React.FC = () => {
     setReviewError(null);
     setExtendDays('5');
     setExtendReason('');
+    setRevokeReasonInput('');
   }
 
   async function handleDecision(decision: 'APPROVE' | 'REJECT') {
@@ -332,7 +433,11 @@ export const ResignationRequestsPage: React.FC = () => {
     APPROVED: requests.filter((r) => r.status === 'APPROVED').length,
     REJECTED: requests.filter((r) => r.status === 'REJECTED').length,
     WITHDRAWN: requests.filter((r) => r.status === 'WITHDRAWN').length,
+    REVOKED: requests.filter((r) => r.status === 'REVOKED').length,
   };
+  const openRevokeCount = revokeRequests.filter(
+    (r) => r.status === 'PENDING_HR' || r.status === 'PENDING_CEO'
+  ).length;
   const openRejoinCount = rejoinRequests.filter(
     (r) => r.status === 'PENDING_HR' || r.status === 'PENDING_CEO'
   ).length;
@@ -384,6 +489,23 @@ export const ResignationRequestsPage: React.FC = () => {
         </button>
         <button
           type="button"
+          onClick={() => setView('revokes')}
+          className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+            view === 'revokes'
+              ? 'bg-slate-900 text-white border-slate-900 dark:bg-slate-100 dark:text-slate-900 dark:border-slate-100'
+              : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+          }`}
+        >
+          <RotateCcw className="w-3.5 h-3.5" />
+          <span>Revoke Requests</span>
+          {openRevokeCount > 0 && (
+            <span className="px-1.5 py-0.5 rounded-full bg-violet-600 text-white text-[10px] leading-none">
+              {openRevokeCount}
+            </span>
+          )}
+        </button>
+        <button
+          type="button"
           onClick={() => setView('rejoin')}
           className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
             view === 'rejoin'
@@ -423,6 +545,7 @@ export const ResignationRequestsPage: React.FC = () => {
               <option value="PENDING_HR">Pending HR ({counts.PENDING_HR})</option>
               <option value="PENDING_CEO">Pending CEO ({counts.PENDING_CEO})</option>
               <option value="APPROVED">Approved ({counts.APPROVED})</option>
+              <option value="REVOKED">Revoked ({counts.REVOKED})</option>
               <option value="REJECTED">Rejected ({counts.REJECTED})</option>
               <option value="WITHDRAWN">Withdrawn ({counts.WITHDRAWN})</option>
             </select>
@@ -531,6 +654,77 @@ export const ResignationRequestsPage: React.FC = () => {
             </div>
           </div>
         </>
+      ) : view === 'revokes' ? (
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-xs">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs whitespace-nowrap">
+              <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-slate-500 uppercase tracking-wider text-[11px]">
+                <tr>
+                  <th className="py-3 px-4 font-semibold">Staff</th>
+                  <th className="py-3 px-4 font-semibold">Requested By</th>
+                  <th className="py-3 px-4 font-semibold">Reason</th>
+                  <th className="py-3 px-4 font-semibold">Status</th>
+                  <th className="py-3 px-4 font-semibold text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {revokeRequests.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="py-8 text-center text-slate-400">
+                      No resignation revoke requests yet.
+                    </td>
+                  </tr>
+                ) : (
+                  revokeRequests.map((req) => {
+                    const staff = staffById.get(req.staffId);
+                    return (
+                      <tr key={req.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
+                        <td className="py-3 px-4">
+                          <div className="font-semibold text-slate-900 dark:text-slate-100">
+                            {staff?.fullName || req.staffId}
+                          </div>
+                          <div className="text-[11px] font-mono text-slate-400">
+                            {staff?.employeeCode || '—'}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 text-[11px] text-slate-500">
+                          {req.initiator === 'SELF' ? 'Self' : 'On behalf'} · {req.requestedByEmail}
+                        </td>
+                        <td className="py-3 px-4 max-w-[260px] whitespace-normal text-slate-600 dark:text-slate-400">
+                          {req.reason}
+                        </td>
+                        <td className="py-3 px-4">
+                          <span className={`inline-block px-2 py-0.5 rounded text-[11px] font-medium ${revokeStatusStyles[req.status]}`}>
+                            {revokeStatusLabels[req.status]}
+                          </span>
+                          {req.rejectionStage && (
+                            <div className="text-[10px] text-slate-400 mt-0.5">Rejected by {req.rejectionStage}</div>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          <button
+                            onClick={() => {
+                              setReviewingRevoke(req);
+                              setRevokeReviewNote('');
+                              setRevokeReviewError(null);
+                            }}
+                            className="px-2.5 py-1 text-xs font-medium text-violet-600 hover:bg-violet-50 dark:hover:bg-violet-950/40 rounded"
+                          >
+                            {canActRevoke(req)
+                              ? req.status === 'PENDING_HR'
+                                ? 'HR Review'
+                                : 'Final Approve'
+                              : 'View'}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
       ) : (
         <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-xs">
           <div className="overflow-x-auto">
@@ -822,6 +1016,59 @@ export const ResignationRequestsPage: React.FC = () => {
                     </button>
                   </div>
                 )}
+
+                {reviewing.status === 'APPROVED' && (
+                  <div className="pt-2 border-t border-slate-200 dark:border-slate-700 space-y-2 text-xs">
+                    {revokeRequests.some(
+                      (rv) =>
+                        rv.resignationId === reviewing.id &&
+                        (rv.status === 'PENDING_HR' || rv.status === 'PENDING_CEO')
+                    ) ? (
+                      <div className="p-2.5 rounded-lg bg-violet-50 dark:bg-violet-950/30 border border-violet-200 dark:border-violet-800 text-violet-700 dark:text-violet-300 flex items-center justify-between gap-2">
+                        <span>A two-step revoke request is pending for this resignation.</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const pending = revokeRequests.find(
+                              (rv) =>
+                                rv.resignationId === reviewing.id &&
+                                (rv.status === 'PENDING_HR' || rv.status === 'PENDING_CEO')
+                            );
+                            if (pending) {
+                              setReviewing(null);
+                              setView('revokes');
+                              setReviewingRevoke(pending);
+                              setRevokeReviewNote('');
+                              setRevokeReviewError(null);
+                            }
+                          }}
+                          className="font-semibold underline shrink-0"
+                        >
+                          Open Revoke
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <RotateCcw className="w-3.5 h-3.5 text-violet-600" />
+                        <input
+                          type="text"
+                          value={revokeReasonInput}
+                          onChange={(e) => setRevokeReasonInput(e.target.value)}
+                          placeholder="Reason to revoke this approved resignation (HR → CEO)..."
+                          className="flex-1 min-w-[180px] px-2.5 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"
+                        />
+                        <button
+                          type="button"
+                          disabled={revokeSubmitting}
+                          onClick={() => void handleRequestRevoke(reviewing)}
+                          className="px-2.5 py-1 rounded bg-violet-600 text-white font-semibold hover:bg-violet-700 disabled:opacity-50"
+                        >
+                          {revokeSubmitting ? 'Submitting...' : 'Request Revoke'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 
@@ -859,6 +1106,105 @@ export const ResignationRequestsPage: React.FC = () => {
                         ? 'Approve LWD & Send to CEO'
                         : 'Confirm Final LWD & Approve'}
                     </span>
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Revoke Request Review Modal */}
+      {reviewingRevoke && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-800 shadow-xl p-6 space-y-4">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                Revoke Resignation — {staffById.get(reviewingRevoke.staffId)?.fullName || reviewingRevoke.staffId}
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Two-step approval: HR review → CEO final confirmation.
+              </p>
+            </div>
+            <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 text-xs space-y-1">
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-500">Status</span>
+                <span className="font-semibold">{revokeStatusLabels[reviewingRevoke.status]}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-500">Requested by</span>
+                <span>{reviewingRevoke.requestedByEmail}</span>
+              </div>
+              <div>
+                <span className="text-slate-500">Reason:</span> {reviewingRevoke.reason}
+              </div>
+              {reviewingRevoke.hrReviewedBy && (
+                <div>
+                  <span className="text-slate-500">HR review:</span> {reviewingRevoke.hrReviewedBy}
+                  {reviewingRevoke.hrNote ? ` · ${reviewingRevoke.hrNote}` : ''}
+                </div>
+              )}
+              {reviewingRevoke.ceoReviewedBy && (
+                <div>
+                  <span className="text-slate-500">CEO approval:</span> {reviewingRevoke.ceoReviewedBy}
+                  {reviewingRevoke.ceoNote ? ` · ${reviewingRevoke.ceoNote}` : ''}
+                </div>
+              )}
+              {reviewingRevoke.rejectionNote && (
+                <div className="text-rose-600 dark:text-rose-400">
+                  Rejected ({reviewingRevoke.rejectionStage}): {reviewingRevoke.rejectionNote}
+                </div>
+              )}
+            </div>
+            {revokeReviewError && (
+              <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                {revokeReviewError}
+              </div>
+            )}
+            {canActRevoke(reviewingRevoke) && (
+              <div className="space-y-1.5 text-xs">
+                <label className="block font-medium">Review Note (required to reject)</label>
+                <textarea
+                  rows={2}
+                  value={revokeReviewNote}
+                  onChange={(e) => setRevokeReviewNote(e.target.value)}
+                  className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                />
+              </div>
+            )}
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                onClick={() => setReviewingRevoke(null)}
+                className="px-3.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg"
+              >
+                Close
+              </button>
+              {(reviewingRevoke.status === 'PENDING_HR' || reviewingRevoke.status === 'PENDING_CEO') && (
+                <button
+                  disabled={revokeReviewSaving}
+                  onClick={() => void handleWithdrawRevoke(reviewingRevoke.id)}
+                  className="px-3 py-1.5 text-xs font-semibold text-slate-600 border border-slate-200 rounded-lg hover:bg-slate-50"
+                >
+                  Withdraw
+                </button>
+              )}
+              {canActRevoke(reviewingRevoke) && (
+                <>
+                  <button
+                    disabled={revokeReviewSaving}
+                    onClick={() => void handleRevokeDecision('REJECT')}
+                    className="px-3.5 py-1.5 text-xs font-semibold text-red-600 bg-red-50 border border-red-200 rounded-lg"
+                  >
+                    Reject
+                  </button>
+                  <button
+                    disabled={revokeReviewSaving}
+                    onClick={() => void handleRevokeDecision('APPROVE')}
+                    className="px-3.5 py-1.5 text-xs font-semibold text-white bg-violet-600 hover:bg-violet-700 rounded-lg disabled:opacity-50"
+                  >
+                    {reviewingRevoke.status === 'PENDING_HR'
+                      ? 'Approve & Send to CEO'
+                      : 'Final Approve & Revoke'}
                   </button>
                 </>
               )}

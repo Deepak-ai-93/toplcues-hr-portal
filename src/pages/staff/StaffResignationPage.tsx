@@ -15,17 +15,20 @@ import {
   XCircle,
 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
-import { RejoinRequest, ResignationRequest, ResignationStatus, StaffDocument } from '../../types';
+import { RejoinRequest, ResignationRequest, ResignationRevoke, ResignationStatus, StaffDocument } from '../../types';
 import { DocumentList } from '../../components/staff/DocumentList';
 import { DocumentUpload } from '../../components/staff/DocumentUpload';
 import {
   getCompanySettings,
   listRejoinRequests,
   listResignationRequests,
+  listResignationRevokes,
   listStaffDocuments,
+  requestResignationRevoke,
   submitRejoinRequest,
   submitResignation,
   withdrawResignation,
+  withdrawResignationRevoke,
 } from '../../lib/api';
 import { useAuth } from '../../lib/authContext';
 import { formatKolkataDate, formatKolkataDateTime } from '../../lib/payrollCalculator';
@@ -46,6 +49,7 @@ const statusLabels: Record<ResignationStatus, string> = {
   APPROVED: 'Approved',
   REJECTED: 'Rejected',
   WITHDRAWN: 'Withdrawn',
+  REVOKED: 'Revoked',
 };
 
 const statusStyles: Record<ResignationStatus, string> = {
@@ -54,6 +58,7 @@ const statusStyles: Record<ResignationStatus, string> = {
   APPROVED: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300',
   REJECTED: 'bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300',
   WITHDRAWN: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400',
+  REVOKED: 'bg-violet-50 text-violet-700 dark:bg-violet-950/40 dark:text-violet-300',
 };
 
 function stepState(
@@ -77,6 +82,7 @@ export const StaffResignationPage: React.FC = () => {
   const { staffProfile, refreshStaffProfile } = useAuth();
   const [requests, setRequests] = useState<ResignationRequest[]>([]);
   const [exitDocs, setExitDocs] = useState<StaffDocument[]>([]);
+  const [revokeList, setRevokeList] = useState<ResignationRevoke[]>([]);
   const [rejoinList, setRejoinList] = useState<RejoinRequest[]>([]);
   const [cooldownDays, setCooldownDays] = useState<number>(DEFAULT_REJOIN_COOLDOWN_DAYS);
   const [loading, setLoading] = useState<boolean>(true);
@@ -90,6 +96,12 @@ export const StaffResignationPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState<boolean>(false);
   const [withdrawingId, setWithdrawingId] = useState<string | null>(null);
+
+  // Revoke request modal state
+  const [revokeOpen, setRevokeOpen] = useState<boolean>(false);
+  const [revokeReason, setRevokeReason] = useState<string>('');
+  const [revokeError, setRevokeError] = useState<string | null>(null);
+  const [revokeSaving, setRevokeSaving] = useState<boolean>(false);
 
   // Rejoin request form
   const [rejoinOpen, setRejoinOpen] = useState<boolean>(false);
@@ -108,15 +120,17 @@ export const StaffResignationPage: React.FC = () => {
     if (!staffProfile) return;
     setLoading(true);
     try {
-      const [loadedResignations, loadedDocs, loadedRejoins, settings] = await Promise.all([
+      const [loadedResignations, loadedDocs, loadedRejoins, loadedRevokes, settings] = await Promise.all([
         listResignationRequests(staffProfile.id),
         listStaffDocuments(staffProfile.id).catch(() => []),
         listRejoinRequests(staffProfile.id).catch(() => []),
+        listResignationRevokes(staffProfile.id).catch(() => []),
         getCompanySettings().catch(() => null),
       ]);
       setRequests(loadedResignations);
       setExitDocs(loadedDocs.filter((d) => EXIT_DOCUMENT_TYPES.includes(d.documentType)));
       setRejoinList(loadedRejoins);
+      setRevokeList(loadedRevokes);
       if (settings && typeof settings.rejoinCooldownDays === 'number') {
         setCooldownDays(settings.rejoinCooldownDays);
       }
@@ -142,6 +156,9 @@ export const StaffResignationPage: React.FC = () => {
   const docsWindow = approvedRequest ? getExitDocsWindowState(approvedRequest.exitDocsExpiresAt) : null;
   const rejoinEligibility = getRejoinEligibility(effectiveLwd, cooldownDays, todayIst);
   const pendingRejoin = rejoinList.find((r) => r.status === 'PENDING_HR' || r.status === 'PENDING_CEO');
+  const pendingRevoke = approvedRequest
+    ? revokeList.find((rv) => rv.resignationId === approvedRequest.id && (rv.status === 'PENDING_HR' || rv.status === 'PENDING_CEO'))
+    : undefined;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -175,6 +192,37 @@ export const StaffResignationPage: React.FC = () => {
       window.alert(err instanceof Error ? err.message : 'Failed to withdraw resignation.');
     } finally {
       setWithdrawingId(null);
+    }
+  }
+
+  async function handleSubmitRevoke(e: React.FormEvent) {
+    e.preventDefault();
+    if (!approvedRequest) return;
+    if (!revokeReason.trim()) {
+      setRevokeError('Please share why you would like to revoke your resignation.');
+      return;
+    }
+    setRevokeSaving(true);
+    setRevokeError(null);
+    try {
+      await requestResignationRevoke(approvedRequest.id, revokeReason.trim());
+      setRevokeOpen(false);
+      setRevokeReason('');
+      await loadAll();
+    } catch (err) {
+      setRevokeError(err instanceof Error ? err.message : 'Failed to request resignation revoke.');
+    } finally {
+      setRevokeSaving(false);
+    }
+  }
+
+  async function handleWithdrawRevoke(revokeId: string) {
+    if (!window.confirm('Withdraw this pending revoke request?')) return;
+    try {
+      await withdrawResignationRevoke(revokeId);
+      await loadAll();
+    } catch (err) {
+      window.alert(err instanceof Error ? err.message : 'Failed to withdraw revoke request.');
     }
   }
 
@@ -370,6 +418,47 @@ export const StaffResignationPage: React.FC = () => {
                 <XCircle className="w-3.5 h-3.5" />
                 <span>{withdrawingId === pendingRequest.id ? 'Withdrawing...' : 'Withdraw Request'}</span>
               </button>
+            </div>
+          )}
+
+          {approvedRequest && (
+            <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
+              {pendingRevoke ? (
+                <div className="p-3 rounded-lg bg-violet-50/70 dark:bg-violet-950/30 border border-violet-200 dark:border-violet-800 text-xs flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="font-semibold text-violet-900 dark:text-violet-200">
+                      Revoke Request Pending ({pendingRevoke.status === 'PENDING_HR' ? 'Awaiting HR' : 'Awaiting CEO'})
+                    </div>
+                    <div className="text-[11px] text-violet-700 dark:text-violet-300 mt-0.5">
+                      Reason: {pendingRevoke.reason}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleWithdrawRevoke(pendingRevoke.id)}
+                    className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-violet-300 dark:border-violet-700 text-[11px] font-semibold text-violet-700 dark:text-violet-300 hover:bg-violet-100"
+                  >
+                    Withdraw Revoke
+                  </button>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] text-slate-500">
+                    Changed your mind? Request to revoke this approved resignation (HR → CEO approval).
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRevokeError(null);
+                      setRevokeOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white bg-violet-600 hover:bg-violet-700"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Request Revoke</span>
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -600,6 +689,54 @@ export const StaffResignationPage: React.FC = () => {
                 >
                   <ArrowRight className="w-3.5 h-3.5" />
                   <span>{saving ? 'Submitting...' : 'Submit for HR Review'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Request Revoke Modal */}
+      {revokeOpen && approvedRequest && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-800 shadow-xl p-6 space-y-4">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Request Resignation Revoke</h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Goes through HR review → CEO final approval. Once approved, full Active portal access is restored.
+              </p>
+            </div>
+            {revokeError && (
+              <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                {revokeError}
+              </div>
+            )}
+            <form onSubmit={handleSubmitRevoke} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-medium mb-1">Reason for Revoking *</label>
+                <textarea
+                  rows={3}
+                  required
+                  value={revokeReason}
+                  onChange={(e) => setRevokeReason(e.target.value)}
+                  placeholder="Share why you'd like to cancel your resignation..."
+                  className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                />
+              </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setRevokeOpen(false)}
+                  className="px-3.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={revokeSaving}
+                  className="px-3.5 py-1.5 text-xs font-semibold text-white bg-violet-600 hover:bg-violet-700 rounded-lg disabled:opacity-50"
+                >
+                  {revokeSaving ? 'Submitting...' : 'Submit for HR Review'}
                 </button>
               </div>
             </form>
