@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { CheckCircle2, IndianRupee, Plus, X, XCircle } from 'lucide-react';
+import { CheckCircle2, Clock, IndianRupee, Plus, X, XCircle } from 'lucide-react';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   getPayrollRules,
@@ -60,6 +60,7 @@ export const ExpenseClaimsPage: React.FC = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reviewingId, setReviewingId] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState<'ALL' | ExpenseClaimStatus>('HR_APPROVED');
 
   // On-behalf claim submission modal (HR / CEO)
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -211,6 +212,23 @@ export const ExpenseClaimsPage: React.FC = () => {
 
   const staffById = useMemo(() => new Map(staffList.map((s) => [s.id, s])), [staffList]);
 
+  const statusCounts = useMemo(
+    () =>
+      claims.reduce(
+        (acc, c) => {
+          acc[c.status] = (acc[c.status] || 0) + 1;
+          return acc;
+        },
+        { PENDING: 0, HR_APPROVED: 0, APPROVED: 0, REJECTED: 0 } as Record<ExpenseClaimStatus, number>
+      ),
+    [claims]
+  );
+
+  const filteredClaims = useMemo(
+    () => (statusFilter === 'ALL' ? claims : claims.filter((c) => c.status === statusFilter)),
+    [claims, statusFilter]
+  );
+
   async function handleReview(id: string, decision: 'APPROVE' | 'REJECT') {
     let note: string | undefined;
     if (decision === 'REJECT') {
@@ -264,6 +282,106 @@ export const ExpenseClaimsPage: React.FC = () => {
         </div>
       )}
 
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <button
+          type="button"
+          onClick={() => setStatusFilter('PENDING')}
+          className={`text-left bg-white dark:bg-slate-900 p-4 rounded-xl border transition-colors ${
+            statusFilter === 'PENDING'
+              ? 'border-amber-400 dark:border-amber-600 ring-1 ring-amber-400/40'
+              : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+          }`}
+        >
+          <div className="text-[11px] text-slate-500 flex items-center gap-1.5">
+            <Clock className="w-3.5 h-3.5 text-amber-500" /> Pending HR
+          </div>
+          <div className="mt-1 text-2xl font-bold tabular-nums text-slate-900 dark:text-slate-100">
+            {statusCounts.PENDING}
+          </div>
+        </button>
+        <button
+          type="button"
+          onClick={() => setStatusFilter('HR_APPROVED')}
+          className={`text-left bg-white dark:bg-slate-900 p-4 rounded-xl border transition-colors ${
+            statusFilter === 'HR_APPROVED'
+              ? 'border-sky-400 dark:border-sky-600 ring-1 ring-sky-400/40'
+              : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+          }`}
+        >
+          <div className="text-[11px] text-slate-500 flex items-center gap-1.5">
+            <Clock className="w-3.5 h-3.5 text-sky-500" /> HR Approved (Pending CEO)
+          </div>
+          <div className="mt-1 text-2xl font-bold tabular-nums text-slate-900 dark:text-slate-100">
+            {statusCounts.HR_APPROVED}
+          </div>
+        </button>
+        <button
+          type="button"
+          onClick={() => setStatusFilter('APPROVED')}
+          className={`text-left bg-white dark:bg-slate-900 p-4 rounded-xl border transition-colors ${
+            statusFilter === 'APPROVED'
+              ? 'border-emerald-400 dark:border-emerald-600 ring-1 ring-emerald-400/40'
+              : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+          }`}
+        >
+          <div className="text-[11px] text-slate-500 flex items-center gap-1.5">
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" /> Approved
+          </div>
+          <div className="mt-1 text-2xl font-bold tabular-nums text-slate-900 dark:text-slate-100">
+            {statusCounts.APPROVED}
+          </div>
+        </button>
+        <button
+          type="button"
+          onClick={() => setStatusFilter('REJECTED')}
+          className={`text-left bg-white dark:bg-slate-900 p-4 rounded-xl border transition-colors ${
+            statusFilter === 'REJECTED'
+              ? 'border-rose-400 dark:border-rose-600 ring-1 ring-rose-400/40'
+              : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+          }`}
+        >
+          <div className="text-[11px] text-slate-500 flex items-center gap-1.5">
+            <XCircle className="w-3.5 h-3.5 text-rose-500" /> Rejected
+          </div>
+          <div className="mt-1 text-2xl font-bold tabular-nums text-slate-900 dark:text-slate-100">
+            {statusCounts.REJECTED}
+          </div>
+        </button>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200 dark:border-slate-800">
+        <div className="text-xs text-slate-500 dark:text-slate-400">
+          Showing <span className="font-semibold text-slate-800 dark:text-slate-200">{filteredClaims.length}</span> of{' '}
+          <span className="font-semibold text-slate-800 dark:text-slate-200">{claims.length}</span> claims
+        </div>
+        <div className="flex items-center gap-2">
+          <label htmlFor="expense-status-filter" className="text-xs font-medium text-slate-600 dark:text-slate-300">
+            Status:
+          </label>
+          <select
+            id="expense-status-filter"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as 'ALL' | ExpenseClaimStatus)}
+            className="text-xs px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-medium"
+          >
+            <option value="HR_APPROVED">HR Approved (Pending CEO) ({statusCounts.HR_APPROVED})</option>
+            <option value="PENDING">Pending HR ({statusCounts.PENDING})</option>
+            <option value="APPROVED">Approved ({statusCounts.APPROVED})</option>
+            <option value="REJECTED">Rejected ({statusCounts.REJECTED})</option>
+            <option value="ALL">All Statuses ({claims.length})</option>
+          </select>
+          {statusFilter !== 'ALL' && (
+            <button
+              type="button"
+              onClick={() => setStatusFilter('ALL')}
+              className="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline px-1.5"
+            >
+              Show All
+            </button>
+          )}
+        </div>
+      </div>
+
       <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
@@ -285,15 +403,28 @@ export const ExpenseClaimsPage: React.FC = () => {
                     Loading claims...
                   </td>
                 </tr>
-              ) : claims.length === 0 ? (
+              ) : filteredClaims.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-10 text-center text-slate-400">
                     <IndianRupee className="w-6 h-6 mx-auto mb-2 opacity-40" />
-                    No expense or incentive claims found.
+                    <div>
+                      {statusFilter === 'ALL'
+                        ? 'No expense or incentive claims found.'
+                        : `No claims with status "${STATUS_LABELS[statusFilter]}".`}
+                    </div>
+                    {statusFilter !== 'ALL' && claims.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setStatusFilter('ALL')}
+                        className="mt-2 text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
+                      >
+                        Show all {claims.length} claims
+                      </button>
+                    )}
                   </td>
                 </tr>
               ) : (
-                claims.map((c) => {
+                filteredClaims.map((c) => {
                   const staff = staffById.get(c.staffId);
                   return (
                     <tr key={c.id}>
