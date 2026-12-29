@@ -177,3 +177,109 @@ export function formatNoticeCountdown(lwd?: string | null, todayIst: string = ge
   if (diffDays === 0) return 'Today is your last working day';
   return `Exited ${Math.abs(diffDays)} day${Math.abs(diffDays) === 1 ? '' : 's'} ago`;
 }
+
+export type ExitAccessReason =
+  | 'ACTIVE'
+  | 'EXIT_DOWNLOAD_WINDOW'
+  | 'EXIT_WINDOW_EXPIRED'
+  | 'INACTIVE'
+  | 'LEFT'
+  | 'NO_STAFF_PROFILE'
+  | 'STAFF_NOT_FOUND';
+
+export interface StaffExitAccessState {
+  canLogin: boolean;
+  isPostExit: boolean;
+  inExitWindow: boolean;
+  exitDocsExpiresAt: string | null;
+  reason: ExitAccessReason;
+}
+
+/**
+ * Pure client-side mirror of public.get_my_exit_access_status().
+ * Allows read-only portal login while inside the 5-day (or extended) exit window,
+ * and blocks login once the window expires or when staff status is Inactive.
+ */
+export function getStaffExitAccessState(
+  staff?: Pick<StaffProfile, 'status' | 'leavingDate'> | null,
+  approvedResignation?: Pick<ResignationRequest, 'status' | 'finalLwd' | 'lastWorkingDate' | 'exitDocsExpiresAt'> | null,
+  now: Date = new Date()
+): StaffExitAccessState {
+  if (!staff) {
+    return {
+      canLogin: true,
+      isPostExit: false,
+      inExitWindow: false,
+      exitDocsExpiresAt: null,
+      reason: 'NO_STAFF_PROFILE',
+    };
+  }
+
+  const todayIst = getTodayIst(now);
+  const isPostExit = isPostExitStaff(staff, approvedResignation, todayIst);
+  const hasApproved = approvedResignation?.status === 'APPROVED';
+  const lwd = hasApproved
+    ? (approvedResignation?.finalLwd || approvedResignation?.lastWorkingDate || '').slice(0, 10)
+    : null;
+  const expiresAt = hasApproved
+    ? approvedResignation?.exitDocsExpiresAt || (lwd ? computeExitDocsExpiryIso(lwd) : null)
+    : null;
+  const windowState = expiresAt ? getExitDocsWindowState(expiresAt, now) : null;
+
+  if (staff.status === 'Inactive') {
+    return {
+      canLogin: false,
+      isPostExit: true,
+      inExitWindow: false,
+      exitDocsExpiresAt: expiresAt,
+      reason: hasApproved && windowState?.isExpired ? 'EXIT_WINDOW_EXPIRED' : 'INACTIVE',
+    };
+  }
+
+  if (hasApproved && windowState?.isExpired) {
+    return {
+      canLogin: false,
+      isPostExit: true,
+      inExitWindow: false,
+      exitDocsExpiresAt: expiresAt,
+      reason: 'EXIT_WINDOW_EXPIRED',
+    };
+  }
+
+  if (staff.status === 'Left') {
+    if (hasApproved && windowState && !windowState.isExpired) {
+      return {
+        canLogin: true,
+        isPostExit: true,
+        inExitWindow: true,
+        exitDocsExpiresAt: expiresAt,
+        reason: 'EXIT_DOWNLOAD_WINDOW',
+      };
+    }
+    return {
+      canLogin: false,
+      isPostExit: true,
+      inExitWindow: false,
+      exitDocsExpiresAt: expiresAt,
+      reason: 'LEFT',
+    };
+  }
+
+  if (isPostExit && hasApproved && windowState && !windowState.isExpired) {
+    return {
+      canLogin: true,
+      isPostExit: true,
+      inExitWindow: true,
+      exitDocsExpiresAt: expiresAt,
+      reason: 'EXIT_DOWNLOAD_WINDOW',
+    };
+  }
+
+  return {
+    canLogin: true,
+    isPostExit,
+    inExitWindow: false,
+    exitDocsExpiresAt: expiresAt,
+    reason: 'ACTIVE',
+  };
+}

@@ -154,10 +154,21 @@ export const PayrollEntryPage: React.FC = () => {
       const loadedRules = (await getPayrollRules(DEFAULT_PAYROLL_RULES.id)) ?? DEFAULT_PAYROLL_RULES;
       setRules(loadedRules);
 
-      // 3. Load Staff
-      const allStaff = await listStaff();
-      const activeStaff = allStaff.filter((s) => s.status === 'Active');
-      setStaffList(activeStaff);
+      // 3. Load Staff (active + any exited/inactive staff who left during/after this period or already have a record)
+      const [allStaff, existingRecords, allLeaveRequests, allExpenseClaims] = await Promise.all([
+        listStaff(),
+        listPayrollRecords(pId),
+        listLeaveRequests().catch(() => [] as LeaveRequest[]),
+        listExpenseClaims().catch(() => [] as ExpenseClaim[]),
+      ]);
+      const existingRecordIds = new Set(existingRecords.map((r) => r.staffId));
+      const payrollEligibleStaff = allStaff.filter((s) => {
+        if (s.status === 'Active') return true;
+        if (existingRecordIds.has(s.id)) return true;
+        if (s.leavingDate && s.leavingDate.slice(0, 7) >= pId) return true;
+        return false;
+      });
+      setStaffList(payrollEligibleStaff);
 
       // 4. Load Period definition or create if missing
       const existingPeriod = await getPayrollPeriod(pId);
@@ -182,7 +193,7 @@ export const PayrollEntryPage: React.FC = () => {
           status: 'Draft',
           ruleVersionId: loadedRules.id,
           termsVersionId: 'terms-v1.0',
-          totalEmployees: activeStaff.length,
+          totalEmployees: payrollEligibleStaff.length,
           totalBaseSalary: 0,
           totalAdditions: 0,
           totalDeductions: 0,
@@ -194,12 +205,7 @@ export const PayrollEntryPage: React.FC = () => {
       }
       setPeriod(currentPeriod);
 
-      // 5. Load Records, CEO-approved leaves, and submitted claims for this period
-      const [existingRecords, allLeaveRequests, allExpenseClaims] = await Promise.all([
-        listPayrollRecords(pId),
-        listLeaveRequests().catch(() => [] as LeaveRequest[]),
-        listExpenseClaims().catch(() => [] as ExpenseClaim[]),
-      ]);
+      // 5. Summarize CEO-approved leaves and submitted claims for this period
 
       const nextClaimSummary: Record<
         string,
@@ -274,11 +280,11 @@ export const PayrollEntryPage: React.FC = () => {
         approvedLeavesByStaff.set(req.staffId, current);
       }
 
-      // Synchronize with active staff. Draft/calculated periods are recomputed
-      // with the current rules so settings changes and CEO-approved leaves take effect immediately.
+      // Synchronize with payroll-eligible staff (active + exited during/after period or existing record).
+      // Draft/calculated periods are recomputed with the current rules so settings changes and CEO-approved leaves take effect immediately.
       const shouldRecalculate = currentPeriod.status === 'Draft' || currentPeriod.status === 'Calculated';
       let syncedLeavesStaffCount = 0;
-      const synchedRecords: PayrollRecord[] = activeStaff.map((staff) => {
+      const synchedRecords: PayrollRecord[] = payrollEligibleStaff.map((staff) => {
         const existing = recordMap[staff.id];
         const approved = approvedLeavesByStaff.get(staff.id);
         if (existing) {
@@ -1060,7 +1066,24 @@ export const PayrollEntryPage: React.FC = () => {
                   <tr key={r.staffId} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40">
                     {/* Employee Identity */}
                     <td className="py-2 px-3 sticky left-0 bg-white dark:bg-slate-900 z-10 border-r border-slate-200 dark:border-slate-800 shadow-xs">
-                      <div className="font-semibold text-slate-900 dark:text-slate-100">{r.fullName}</div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-semibold text-slate-900 dark:text-slate-100">{r.fullName}</span>
+                        {(() => {
+                          const member = staffList.find((s) => s.id === r.staffId);
+                          if (!member || member.status === 'Active') return null;
+                          return (
+                            <span
+                              className={`px-1.5 py-0.5 rounded-full text-[9px] font-semibold ${
+                                member.status === 'Left'
+                                  ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300'
+                                  : 'bg-rose-100 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300'
+                              }`}
+                            >
+                              {member.status}
+                            </span>
+                          );
+                        })()}
+                      </div>
                       <div className="text-[10px] text-slate-400 font-mono">
                         {r.employeeCode} · {r.department}
                       </div>

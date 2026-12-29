@@ -12,8 +12,8 @@ import {
   ShieldAlert
 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
-import { CompanySettings, PayrollPeriod, PayrollRecord, PayrollRuleConfig, TermsVersion } from '../../types';
-import { getCompanySettings, getLatestPublishedTerms, getPayrollRules, getTerm, listPayrollPeriods, listPayrollRecords } from '../../lib/api';
+import { CompanySettings, PayrollPeriod, PayrollRecord, PayrollRuleConfig, StaffProfile, TermsVersion } from '../../types';
+import { finalizeExpiredExits, getCompanySettings, getLatestPublishedTerms, getPayrollRules, getTerm, listPayrollPeriods, listPayrollRecords, listStaff } from '../../lib/api';
 import { queueOrSendSalarySlipEmail } from '../../lib/emailService';
 import { BulkSendSlipEmailsButton } from '../../components/payroll/BulkSendSlipEmailsButton';
 import {
@@ -30,6 +30,8 @@ export const SalarySlipsPage: React.FC = () => {
   const [periods, setPeriods] = useState<PayrollPeriod[]>([]);
   const [periodId, setPeriodId] = useState<string>('');
   const [records, setRecords] = useState<PayrollRecord[]>([]);
+  const [staffById, setStaffById] = useState<Map<string, StaffProfile>>(new Map());
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'INACTIVE'>('ALL');
   const [company, setCompanySettings] = useState<CompanySettings | null>(null);
   const [terms, setTerms] = useState<TermsVersion | null>(null);
   const [rules, setRules] = useState<PayrollRuleConfig>(DEFAULT_PAYROLL_RULES);
@@ -55,18 +57,24 @@ export const SalarySlipsPage: React.FC = () => {
     if (!periodId) return;
     let active = true;
     setLoading(true);
-    Promise.all([
-      getCompanySettings(),
-      getLatestPublishedTerms().then((t) => t || getTerm('terms-v1.0')),
-      getPayrollRules(DEFAULT_PAYROLL_RULES.id),
-      listPayrollRecords(periodId),
-    ])
-      .then(([companyRes, termsVersion, loadedRules, list]) => {
+    void finalizeExpiredExits()
+      .catch(() => undefined)
+      .then(() =>
+        Promise.all([
+          getCompanySettings(),
+          getLatestPublishedTerms().then((t) => t || getTerm('terms-v1.0')),
+          getPayrollRules(DEFAULT_PAYROLL_RULES.id),
+          listPayrollRecords(periodId),
+          listStaff().catch(() => [] as StaffProfile[]),
+        ])
+      )
+      .then(([companyRes, termsVersion, loadedRules, list, staffList]) => {
         if (!active) return;
         if (companyRes) setCompanySettings(companyRes);
         if (termsVersion) setTerms(termsVersion);
         setRules(loadedRules ?? DEFAULT_PAYROLL_RULES);
         setRecords(list);
+        setStaffById(new Map(staffList.map((s) => [s.id, s])));
         setSelectedStaffIds(new Set());
       })
       .catch((err) => {
@@ -118,11 +126,31 @@ export const SalarySlipsPage: React.FC = () => {
     return { monthName, year };
   }
 
+  function getStaffStatusMeta(staffId: string): { status: StaffProfile['status']; isInactive: boolean; leavingDate?: string } {
+    const member = staffById.get(staffId);
+    const status: StaffProfile['status'] = member?.status ?? 'Active';
+    return {
+      status,
+      isInactive: status !== 'Active',
+      leavingDate: member?.leavingDate?.slice(0, 10),
+    };
+  }
+
+  const activeCount = records.filter((r) => !getStaffStatusMeta(r.staffId).isInactive).length;
+  const inactiveCount = records.length - activeCount;
+
+  const filteredRecords = records.filter((r) => {
+    const meta = getStaffStatusMeta(r.staffId);
+    if (statusFilter === 'ACTIVE') return !meta.isInactive;
+    if (statusFilter === 'INACTIVE') return meta.isInactive;
+    return true;
+  });
+
   function toggleSelectAll() {
-    if (selectedStaffIds.size === records.length) {
+    if (filteredRecords.length > 0 && filteredRecords.every((r) => selectedStaffIds.has(r.staffId))) {
       setSelectedStaffIds(new Set());
     } else {
-      setSelectedStaffIds(new Set(records.map((r) => r.staffId)));
+      setSelectedStaffIds(new Set(filteredRecords.map((r) => r.staffId)));
     }
   }
 
@@ -139,12 +167,12 @@ export const SalarySlipsPage: React.FC = () => {
   }
 
   async function handleBulkDownloadZip() {
-    if (!company || records.length === 0 || bulkDownloading) return;
+    if (!company || filteredRecords.length === 0 || bulkDownloading) return;
 
     const targetRecords =
       selectedStaffIds.size > 0
-        ? records.filter((r) => selectedStaffIds.has(r.staffId))
-        : records;
+        ? filteredRecords.filter((r) => selectedStaffIds.has(r.staffId))
+        : filteredRecords;
     if (targetRecords.length === 0) return;
 
     setBulkDownloading(true);
@@ -231,7 +259,7 @@ export const SalarySlipsPage: React.FC = () => {
           <button
             type="button"
             onClick={handleBulkDownloadZip}
-            disabled={loading || !company || records.length === 0 || bulkDownloading}
+            disabled={loading || !company || filteredRecords.length === 0 || bulkDownloading}
             className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition-colors whitespace-nowrap disabled:opacity-50"
           >
             <Archive className="w-3.5 h-3.5" />
@@ -240,7 +268,7 @@ export const SalarySlipsPage: React.FC = () => {
                 ? 'Preparing ZIP...'
                 : selectedStaffIds.size > 0
                 ? `Download ZIP (${selectedStaffIds.size})`
-                : `Bulk Download ZIP (${records.length})`}
+                : `Bulk Download ZIP (${filteredRecords.length})`}
             </span>
           </button>
           <BulkSendSlipEmailsButton
@@ -282,6 +310,41 @@ export const SalarySlipsPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Status Filter Tabs (All / Active / Inactive & Left) */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-xs">
+          {(
+            [
+              { key: 'ALL', label: `All (${records.length})` },
+              { key: 'ACTIVE', label: `Active (${activeCount})` },
+              { key: 'INACTIVE', label: `Inactive / Left (${inactiveCount})` },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => {
+                setStatusFilter(tab.key);
+                setSelectedStaffIds(new Set());
+              }}
+              className={`px-3 py-1 rounded-md font-semibold transition-colors ${
+                statusFilter === tab.key
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        {inactiveCount > 0 && (
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            Historical salary slips for inactive/exited staff are permanently retained for HR &amp; CEO records.
+          </p>
+        )}
+      </div>
+
       {/* Salary Slips Table */}
       <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-xs">
         <div className="overflow-x-auto">
@@ -292,14 +355,15 @@ export const SalarySlipsPage: React.FC = () => {
                   <input
                     type="checkbox"
                     aria-label="Select all salary slips"
-                    checked={records.length > 0 && selectedStaffIds.size === records.length}
+                    checked={filteredRecords.length > 0 && filteredRecords.every((r) => selectedStaffIds.has(r.staffId))}
                     onChange={toggleSelectAll}
-                    disabled={records.length === 0}
+                    disabled={filteredRecords.length === 0}
                     className="rounded border-slate-300 dark:border-slate-600"
                   />
                 </th>
                 <th className="py-3 px-4 font-semibold">Slip Identifier</th>
                 <th className="py-3 px-4 font-semibold">Employee</th>
+                <th className="py-3 px-4 font-semibold">Staff Status</th>
                 <th className="py-3 px-4 font-semibold">Department</th>
                 <th className="py-3 px-4 font-semibold text-right">Net Payout</th>
                 <th className="py-3 px-4 font-semibold">Version</th>
@@ -310,19 +374,22 @@ export const SalarySlipsPage: React.FC = () => {
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {loading ? (
                 <tr>
-                  <td colSpan={8} className="py-8 text-center text-slate-400">
+                  <td colSpan={9} className="py-8 text-center text-slate-400">
                     Loading salary slips...
                   </td>
                 </tr>
-              ) : records.length === 0 ? (
+              ) : filteredRecords.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-8 text-center text-slate-400">
-                    No salary slips generated for this period yet. Click "Generate Slips" in the Payroll tab.
+                  <td colSpan={9} className="py-8 text-center text-slate-400">
+                    {records.length === 0
+                      ? 'No salary slips generated for this period yet. Click "Generate Slips" in the Payroll tab.'
+                      : 'No salary slips match the selected staff status filter.'}
                   </td>
                 </tr>
               ) : (
-                records.map((r) => {
+                filteredRecords.map((r) => {
                   const slipNumber = `TCS-${periodId}-${r.employeeCode}-v${r.slipVersion || 1}`;
+                  const statusMeta = getStaffStatusMeta(r.staffId);
                   return (
                     <tr key={r.staffId} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40">
                       <td className="py-3 px-4">
@@ -341,6 +408,25 @@ export const SalarySlipsPage: React.FC = () => {
                       <td className="py-3 px-4">
                         <div className="font-semibold text-slate-900 dark:text-slate-100">{r.fullName}</div>
                         <div className="text-[11px] text-slate-400 font-mono">{r.employeeCode}</div>
+                      </td>
+
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <span
+                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                            statusMeta.status === 'Active'
+                              ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                              : statusMeta.status === 'Left'
+                              ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300'
+                              : 'bg-rose-100 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300'
+                          }`}
+                        >
+                          {statusMeta.status}
+                        </span>
+                        {statusMeta.isInactive && statusMeta.leavingDate && (
+                          <div className="text-[10px] text-slate-400 mt-0.5 font-mono">
+                            LWD {statusMeta.leavingDate}
+                          </div>
+                        )}
                       </td>
 
                       <td className="py-3 px-4 text-slate-700 dark:text-slate-300">

@@ -6,8 +6,9 @@
 import type { User } from '@supabase/supabase-js';
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { StaffProfile, UserProfile, UserRole } from '../types';
-import { getMyRole, getStaffByEmail, upsertProfile } from './api';
+import { finalizeExpiredExits, getMyExitAccessStatus, getMyRole, getStaffByEmail, upsertProfile } from './api';
 import { logAuditEvent } from './auditLogger';
+import { getStaffExitAccessState } from './resignationUtils';
 import { seedInitialDatabaseIfNeeded } from './seedData';
 import { supabase } from './supabase';
 
@@ -149,7 +150,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (matchedStaff) {
-        if (matchedStaff.status === 'Inactive' || matchedStaff.status === 'Left') {
+        let canLogin = true;
+        let denyReason = 'INACTIVE';
+
+        if (simulatedEmail) {
+          const fallback = getStaffExitAccessState(matchedStaff, null);
+          canLogin = fallback.canLogin;
+          denyReason = fallback.reason;
+        } else {
+          try {
+            const access = await getMyExitAccessStatus();
+            canLogin = access.canLogin;
+            denyReason = access.reason;
+            if (access.status && access.status !== matchedStaff.status) {
+              matchedStaff = { ...matchedStaff, status: access.status };
+            }
+          } catch (accessErr) {
+            console.warn('Exit access status check fallback:', accessErr);
+            const fallback = getStaffExitAccessState(matchedStaff, null);
+            canLogin = fallback.canLogin;
+            denyReason = fallback.reason;
+          }
+        }
+
+        if (!canLogin) {
           await logAuditEvent({
             actorUid: user.id,
             actorEmail: email,
@@ -157,10 +181,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             action: 'LOGIN_DENIED_DEACTIVATED',
             entityType: 'AUTH',
             entityId: matchedStaff.id,
-            details: `Deactivated staff (${matchedStaff.status}) attempted login. Access revoked.`,
+            details: `Deactivated staff (${matchedStaff.status}, reason=${denyReason}) attempted login. Access revoked.`,
           });
           await supabase.auth.signOut();
-          setUnauthorizedMessage('Your staff account is currently inactive or deactivated. Please contact Topclues Solutions HR.');
+          setUnauthorizedMessage(
+            denyReason === 'EXIT_WINDOW_EXPIRED'
+              ? 'Your 5-day post-resignation download window has ended and your account is now inactive. Please contact Topclues Solutions HR.'
+              : 'Your staff account is currently inactive or deactivated. Please contact Topclues Solutions HR.'
+          );
           setIsLoading(false);
           return;
         }
@@ -224,6 +252,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         await seedInitialDatabaseIfNeeded();
       }
 
+      if ((resolvedRole === 'SUPER_ADMIN' || resolvedRole === 'HR') && !simulatedEmail) {
+        void finalizeExpiredExits().catch((err) => {
+          console.warn('Exit finalization sweep note:', err);
+        });
+      }
+
       setCurrentUser(user);
       setUserProfile(profile);
       setStaffProfile(matchedStaff);
@@ -245,10 +279,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const refreshed = await getStaffByEmail(email);
       setStaffProfile(refreshed);
       if (refreshed && refreshed.status !== 'Active') {
-        setUnauthorizedMessage(
-          'Your staff account is no longer active. Please contact Topclues Solutions HR.'
-        );
-        await supabase.auth.signOut();
+        let canStay = false;
+        let denyReason = 'INACTIVE';
+        try {
+          const access = await getMyExitAccessStatus();
+          canStay = access.canLogin;
+          denyReason = access.reason;
+          if (access.status && access.status !== refreshed.status) {
+            setStaffProfile({ ...refreshed, status: access.status });
+          }
+        } catch {
+          const fallback = getStaffExitAccessState(refreshed, null);
+          canStay = fallback.canLogin;
+          denyReason = fallback.reason;
+        }
+        if (!canStay) {
+          setUnauthorizedMessage(
+            denyReason === 'EXIT_WINDOW_EXPIRED'
+              ? 'Your 5-day post-resignation download window has ended and your account is now inactive. Please contact Topclues Solutions HR.'
+              : 'Your staff account is no longer active. Please contact Topclues Solutions HR.'
+          );
+          await supabase.auth.signOut();
+        }
       }
       return refreshed;
     } catch (err) {

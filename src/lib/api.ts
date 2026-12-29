@@ -931,6 +931,35 @@ export async function extendExitDocsWindow(
   });
 }
 
+export interface MyExitAccessStatus {
+  hasStaff: boolean;
+  staffId?: string;
+  status?: StaffProfile['status'];
+  isPostExit: boolean;
+  inExitWindow: boolean;
+  canLogin: boolean;
+  exitDocsExpiresAt?: string | null;
+  reason: string;
+}
+
+export async function getMyExitAccessStatus(): Promise<MyExitAccessStatus> {
+  const { data, error } = await supabase.rpc('get_my_exit_access_status');
+  if (error) throw new Error(error.message);
+  return data as MyExitAccessStatus;
+}
+
+export async function finalizeExpiredExits(): Promise<{
+  deactivatedCount: number;
+  deactivatedStaffIds: string[];
+}> {
+  const { data, error } = await supabase.rpc('finalize_expired_exits');
+  if (error) throw new Error(error.message);
+  return (data ?? { deactivatedCount: 0, deactivatedStaffIds: [] }) as {
+    deactivatedCount: number;
+    deactivatedStaffIds: string[];
+  };
+}
+
 export async function listRejoinRequests(staffId?: string): Promise<import('../types').RejoinRequest[]> {
   let query = supabase
     .from('rejoin_requests')

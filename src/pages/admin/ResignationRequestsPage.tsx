@@ -30,6 +30,7 @@ import {
 } from '../../types';
 import {
   extendExitDocsWindow,
+  finalizeExpiredExits,
   getStaffDocumentById,
   listRejoinRequests,
   listResignationRequests,
@@ -188,6 +189,7 @@ export const ResignationRequestsPage: React.FC = () => {
   async function loadRequests() {
     setLoading(true);
     try {
+      await finalizeExpiredExits().catch(() => undefined);
       const [loadedRequests, loadedStaff, loadedRejoins, loadedRevokes] = await Promise.all([
         listResignationRequests(),
         listStaff(),
@@ -641,7 +643,9 @@ export const ResignationRequestsPage: React.FC = () => {
                                   ? 'HR Review / LWD'
                                   : 'CEO Final Approve'
                                 : request.status === 'APPROVED'
-                                ? 'Manage Exit Docs'
+                                ? role === 'HR'
+                                  ? 'Manage Exit Docs'
+                                  : 'View Exit Docs'
                                 : 'View'}
                             </button>
                           </td>
@@ -947,43 +951,51 @@ export const ResignationRequestsPage: React.FC = () => {
                   )}
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                  <select
-                    value={exitDocType}
-                    onChange={(e) => setExitDocType(e.target.value as DocumentType)}
-                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"
-                  >
-                    {EXIT_DOCUMENT_TYPES.map((dt) => (
-                      <option key={dt} value={dt}>
-                        {EXIT_DOCUMENT_LABELS[dt]}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    type="text"
-                    value={exitDocNote}
-                    onChange={(e) => setExitDocNote(e.target.value)}
-                    placeholder="Optional note / month label"
-                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"
-                  />
-                </div>
+                {role === 'HR' ? (
+                  <>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                      <select
+                        value={exitDocType}
+                        onChange={(e) => setExitDocType(e.target.value as DocumentType)}
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"
+                      >
+                        {EXIT_DOCUMENT_TYPES.map((dt) => (
+                          <option key={dt} value={dt}>
+                            {EXIT_DOCUMENT_LABELS[dt]}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="text"
+                        value={exitDocNote}
+                        onChange={(e) => setExitDocNote(e.target.value)}
+                        placeholder="Optional note / month label"
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"
+                      />
+                    </div>
 
-                <DocumentUpload
-                  staffId={reviewing.staffId}
-                  documentType={exitDocType}
-                  uploadedBy={actorEmail}
-                  description={exitDocNote.trim() || undefined}
-                  expiresAt={reviewing.exitDocsExpiresAt}
-                  label={`Upload ${EXIT_DOCUMENT_LABELS[exitDocType]} (PDF/IMG, max 5MB)`}
-                  onUploaded={(doc) => {
-                    setExitDocs((prev) => [doc, ...prev]);
-                    setExitDocNote('');
-                  }}
-                />
+                    <DocumentUpload
+                      staffId={reviewing.staffId}
+                      documentType={exitDocType}
+                      uploadedBy={actorEmail}
+                      description={exitDocNote.trim() || undefined}
+                      expiresAt={reviewing.exitDocsExpiresAt}
+                      label={`Upload ${EXIT_DOCUMENT_LABELS[exitDocType]} (PDF/IMG, max 5MB)`}
+                      onUploaded={(doc) => {
+                        setExitDocs((prev) => [doc, ...prev]);
+                        setExitDocNote('');
+                      }}
+                    />
+                  </>
+                ) : (
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    HR uploads exit documents here. You can view or download uploaded documents below.
+                  </p>
+                )}
 
                 <DocumentList
                   documents={exitDocs}
-                  canDelete
+                  canDelete={role === 'HR'}
                   onDeleted={(id) => setExitDocs((prev) => prev.filter((d) => d.id !== id))}
                 />
 

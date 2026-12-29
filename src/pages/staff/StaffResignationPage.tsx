@@ -480,7 +480,7 @@ export const StaffResignationPage: React.FC = () => {
                 <span>Exit Documents (Experience Letter, Relieving, FnF, Slips)</span>
               </h2>
               <p className="text-[11px] text-slate-500 mt-0.5">
-                Available to download for 5 days after your confirmed Last Working Date.
+                Available to download for 5 days after your confirmed Last Working Date. After the window ends, your account automatically moves to Inactive and login is disabled (HR &amp; CEO retain your records).
               </p>
             </div>
             {docsWindow && (

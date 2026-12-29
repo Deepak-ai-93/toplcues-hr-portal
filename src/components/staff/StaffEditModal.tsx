@@ -465,16 +465,22 @@ export const StaffEditModal: React.FC<StaffEditModalProps> = ({
             <h4 className="text-xs font-semibold text-slate-800 dark:text-slate-200">
               Offer Letter & Staff Documents
             </h4>
-            <DocumentUpload
-              staffId={staff.id}
-              documentType="OFFER_LETTER"
-              uploadedBy={userProfile?.email || 'HR'}
-              label="Upload Offer Letter (PDF, DOC, PNG/JPG, max 5MB)"
-              onUploaded={(doc) => setDocuments((prev) => [doc, ...prev])}
-            />
+            {role === 'HR' ? (
+              <DocumentUpload
+                staffId={staff.id}
+                documentType="OFFER_LETTER"
+                uploadedBy={userProfile?.email || 'HR'}
+                label="Upload Offer Letter (PDF, DOC, PNG/JPG, max 5MB)"
+                onUploaded={(doc) => setDocuments((prev) => [doc, ...prev])}
+              />
+            ) : (
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Documents are uploaded by HR. You can view and download uploaded files below.
+              </p>
+            )}
             <DocumentList
               documents={documents}
-              canDelete
+              canDelete={role === 'HR'}
               onDeleted={(id) => setDocuments((prev) => prev.filter((d) => d.id !== id))}
             />
           </div>

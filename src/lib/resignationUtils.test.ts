@@ -5,6 +5,7 @@ import {
   formatNoticeCountdown,
   getExitDocsWindowState,
   getRejoinEligibility,
+  getStaffExitAccessState,
   isPostExitStaff,
 } from './resignationUtils';
 
@@ -54,4 +55,37 @@ test('formatNoticeCountdown formats remaining, today, tomorrow, and exited', () 
   assert.equal(formatNoticeCountdown('2026-12-30', '2026-12-29'), 'Tomorrow is your last working day');
   assert.equal(formatNoticeCountdown('2026-12-29', '2026-12-29'), 'Today is your last working day');
   assert.equal(formatNoticeCountdown('2026-12-28', '2026-12-29'), 'Exited 1 day ago');
+});
+
+test('getStaffExitAccessState allows 5-day exit window login then blocks permanently after expiry', () => {
+  const approved = {
+    status: 'APPROVED' as const,
+    finalLwd: '2026-12-20',
+    lastWorkingDate: '2026-12-20',
+    exitDocsExpiresAt: computeExitDocsExpiryIso('2026-12-20', 5), // 2026-12-25T23:59:59+05:30
+  };
+
+  // Before LWD (Active)
+  const beforeLwd = getStaffExitAccessState({ status: 'Active' }, approved, new Date('2026-12-19T10:00:00Z'));
+  assert.equal(beforeLwd.canLogin, true);
+  assert.equal(beforeLwd.isPostExit, false);
+  assert.equal(beforeLwd.reason, 'ACTIVE');
+
+  // Post-LWD inside 5-day window (even if status is already Left)
+  const inWindow = getStaffExitAccessState({ status: 'Left' }, approved, new Date('2026-12-23T10:00:00Z'));
+  assert.equal(inWindow.canLogin, true);
+  assert.equal(inWindow.isPostExit, true);
+  assert.equal(inWindow.inExitWindow, true);
+  assert.equal(inWindow.reason, 'EXIT_DOWNLOAD_WINDOW');
+
+  // After 5-day window expires -> blocked
+  const expired = getStaffExitAccessState({ status: 'Left' }, approved, new Date('2026-12-25T18:30:01Z'));
+  assert.equal(expired.canLogin, false);
+  assert.equal(expired.inExitWindow, false);
+  assert.equal(expired.reason, 'EXIT_WINDOW_EXPIRED');
+
+  // Manually Inactive -> blocked immediately
+  const inactive = getStaffExitAccessState({ status: 'Inactive' }, null, new Date('2026-12-23T10:00:00Z'));
+  assert.equal(inactive.canLogin, false);
+  assert.equal(inactive.reason, 'INACTIVE');
 });
