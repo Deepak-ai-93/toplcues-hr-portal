@@ -30,6 +30,158 @@ export interface FaceMatchResult {
   runnerUpDistance: number;
 }
 
+export type FaceGuidanceStatus =
+  | 'NO_FACE'
+  | 'LOW_LIGHT'
+  | 'OVEREXPOSED'
+  | 'TOO_FAR'
+  | 'TOO_CLOSE'
+  | 'OFF_CENTER'
+  | 'UNRECOGNIZED'
+  | 'READY';
+
+export interface FaceGuidance {
+  status: FaceGuidanceStatus;
+  message: string;
+  hint?: string;
+  /** 0 (very far) -> 55 (ideal) -> 100 (very close) */
+  distancePercent: number;
+  faceRatio: number;
+}
+
+/**
+ * Pure kiosk-style distance, centering, and lighting evaluator.
+ * Normalizes face box height against the shorter frame edge so both
+ * portrait phones and landscape tablets use consistent distance bands.
+ */
+export function evaluateFaceGuidance(input: {
+  box: { x: number; y: number; width: number; height: number } | null;
+  frameWidth: number;
+  frameHeight: number;
+  brightness: number;
+  unrecognizedDistance?: number | null;
+  threshold?: number;
+}): FaceGuidance {
+  const { box, frameWidth, frameHeight, brightness, unrecognizedDistance, threshold = 0.48 } = input;
+
+  if (!box || frameWidth <= 0 || frameHeight <= 0) {
+    if (brightness < 48) {
+      return {
+        status: 'LOW_LIGHT',
+        message: 'Too dark — improve lighting',
+        hint: 'Face an indoor light so the camera can see you',
+        distancePercent: 0,
+        faceRatio: 0,
+      };
+    }
+    if (brightness > 238) {
+      return {
+        status: 'OVEREXPOSED',
+        message: 'Too bright / backlight',
+        hint: 'Avoid standing right in front of a bright window',
+        distancePercent: 0,
+        faceRatio: 0,
+      };
+    }
+    return {
+      status: 'NO_FACE',
+      message: 'Stand in front of the camera',
+      hint: 'Hold at arm’s length (40–70 cm) to punch automatically',
+      distancePercent: 0,
+      faceRatio: 0,
+    };
+  }
+
+  const refDim = Math.min(frameWidth, frameHeight);
+  const faceRatio = box.height / refDim;
+  // Map ratio 0.10..0.85 -> 0..100 (0.28..0.62 sits in the ideal green band)
+  const distancePercent = Math.max(0, Math.min(100, Math.round(((faceRatio - 0.1) / 0.75) * 100)));
+
+  if (brightness < 48) {
+    return {
+      status: 'LOW_LIGHT',
+      message: 'Too dark — improve lighting',
+      hint: 'Move closer or turn on front lighting',
+      distancePercent,
+      faceRatio,
+    };
+  }
+  if (brightness > 238) {
+    return {
+      status: 'OVEREXPOSED',
+      message: 'Too bright / backlight',
+      hint: 'Step slightly away from strong backlight',
+      distancePercent,
+      faceRatio,
+    };
+  }
+
+  if (faceRatio < 0.24) {
+    return {
+      status: 'TOO_FAR',
+      message: 'Move closer to the camera',
+      hint: 'Step within 40–70 cm for a quick match',
+      distancePercent,
+      faceRatio,
+    };
+  }
+  if (faceRatio > 0.74) {
+    return {
+      status: 'TOO_CLOSE',
+      message: 'Step back slightly',
+      hint: 'Keep your whole face inside the screen',
+      distancePercent,
+      faceRatio,
+    };
+  }
+
+  const centerX = (box.x + box.width / 2) / frameWidth;
+  const centerY = (box.y + box.height / 2) / frameHeight;
+  if (centerX < 0.16 || centerX > 0.84 || centerY < 0.14 || centerY > 0.86) {
+    return {
+      status: 'OFF_CENTER',
+      message: 'Center your face on screen',
+      hint: 'Adjust slightly left/right so your face is fully visible',
+      distancePercent,
+      faceRatio,
+    };
+  }
+
+  if (typeof unrecognizedDistance === 'number' && Number.isFinite(unrecognizedDistance)) {
+    return {
+      status: 'UNRECOGNIZED',
+      message: 'Face not recognized',
+      hint: `Look straight (closest: ${unrecognizedDistance.toFixed(2)} · need ≤ ${threshold.toFixed(2)})`,
+      distancePercent,
+      faceRatio,
+    };
+  }
+
+  return {
+    status: 'READY',
+    message: 'Hold still — verifying face...',
+    hint: 'Ideal distance',
+    distancePercent,
+    faceRatio,
+  };
+}
+
+export function getClosestFaceDistance(
+  liveDescriptor: number[],
+  roster: WorkTimeRosterMember[]
+): number | null {
+  let best = Infinity;
+  for (const member of roster) {
+    if (!member.descriptors || member.descriptors.length === 0) continue;
+    for (const stored of member.descriptors) {
+      if (!Array.isArray(stored) || stored.length !== 128) continue;
+      const d = euclideanDistance(liveDescriptor, stored);
+      if (d < best) best = d;
+    }
+  }
+  return best === Infinity ? null : Math.round(best * 10000) / 10000;
+}
+
 export async function ensureFaceModelsLoaded(): Promise<string> {
   if (loadPromise) {
     await loadPromise;
@@ -90,14 +242,15 @@ export function computeFrameBrightness(video: HTMLVideoElement | HTMLCanvasEleme
 
 export async function extractFaceDescriptor(
   source: HTMLVideoElement | HTMLCanvasElement | HTMLImageElement,
-  inputSize: 224 | 320 | 416 = 320
+  inputSize: 224 | 320 | 416 = 320,
+  scoreThreshold: number = 0.5
 ): Promise<FaceExtractionResult | null> {
   await ensureFaceModelsLoaded();
 
   const detection = await faceapi
     .detectSingleFace(
       source,
-      new faceapi.TinyFaceDetectorOptions({ inputSize, scoreThreshold: 0.5 })
+      new faceapi.TinyFaceDetectorOptions({ inputSize, scoreThreshold })
     )
     .withFaceLandmarks()
     .withFaceExpressions()

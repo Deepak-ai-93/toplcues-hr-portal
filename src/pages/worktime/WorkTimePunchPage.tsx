@@ -37,10 +37,14 @@ import { useAuth } from '../../lib/authContext';
 import {
   captureMiniGrayFrame,
   compressSelfieToJpeg,
+  computeFrameBrightness,
   computeFrameMotionScore,
   ensureFaceModelsLoaded,
+  evaluateFaceGuidance,
   extractFaceDescriptor,
+  getClosestFaceDistance,
   matchFaceDescriptor,
+  type FaceGuidance,
 } from '../../lib/faceRecognition';
 import {
   enqueueOfflinePunch,
@@ -113,11 +117,13 @@ export const WorkTimePunchPage: React.FC<WorkTimePunchPageProps> = ({ onExitToPo
   const isMgmt = role === 'SUPER_ADMIN' || role === 'HR';
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const overlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const prevFrameRef = useRef<Uint8Array | null>(null);
   const scanBusyRef = useRef(false);
+  const lastFaceSeenAtRef = useRef<number>(0);
   const exitHoldTimerRef = useRef<number | null>(null);
 
   const [nowClock, setNowClock] = useState<Date>(() => new Date());
@@ -127,6 +133,13 @@ export const WorkTimePunchPage: React.FC<WorkTimePunchPageProps> = ({ onExitToPo
   const [backendLabel, setBackendLabel] = useState<string>('');
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [lowLightWarning, setLowLightWarning] = useState<boolean>(false);
+  const [guidance, setGuidance] = useState<FaceGuidance>({
+    status: 'NO_FACE',
+    message: 'Stand in front of the camera',
+    hint: 'Hold at arm’s length (40–70 cm) to punch automatically',
+    distancePercent: 0,
+    faceRatio: 0,
+  });
   const [roster, setRoster] = useState<WorkTimeRosterMember[]>([]);
   const [settings, setSettings] = useState<WorkTimeSettings>(DEFAULT_WORKTIME_SETTINGS);
   const [rosterError, setRosterError] = useState<string | null>(null);
@@ -348,15 +361,117 @@ export const WorkTimePunchPage: React.FC<WorkTimePunchPageProps> = ({ onExitToPo
     };
   }, [flushOfflineQueue, refreshRoster, requestWakeLock, startCamera, stopCamera]);
 
+  const clearOverlayCanvas = useCallback(() => {
+    const canvas = overlayCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+  }, []);
+
+  const drawFaceBoxOverlay = useCallback(
+    (
+      video: HTMLVideoElement,
+      box: { x: number; y: number; width: number; height: number } | null,
+      status: FaceGuidance['status'] | 'MATCHED',
+      label?: string
+    ) => {
+      const canvas = overlayCanvasRef.current;
+      if (!canvas) return;
+      const cw = video.clientWidth;
+      const ch = video.clientHeight;
+      if (cw <= 0 || ch <= 0) return;
+
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      if (canvas.width !== Math.round(cw * dpr) || canvas.height !== Math.round(ch * dpr)) {
+        canvas.width = Math.round(cw * dpr);
+        canvas.height = Math.round(ch * dpr);
+      }
+
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, cw, ch);
+      if (!box) return;
+
+      const vw = video.videoWidth || cw;
+      const vh = video.videoHeight || ch;
+      // Match CSS `object-cover` scaling and `-scale-x-100` mirroring
+      const scale = Math.max(cw / vw, ch / vh);
+      const offsetX = (cw - vw * scale) / 2;
+      const offsetY = (ch - vh * scale) / 2;
+
+      const rawX = box.x * scale + offsetX;
+      const rawW = box.width * scale;
+      const mirroredX = cw - (rawX + rawW);
+      const y = box.y * scale + offsetY;
+      const h = box.height * scale;
+
+      const colorMap: Record<FaceGuidance['status'] | 'MATCHED', string> = {
+        MATCHED: '#34d399',
+        READY: '#38bdf8',
+        TOO_FAR: '#fbbf24',
+        TOO_CLOSE: '#fbbf24',
+        OFF_CENTER: '#fbbf24',
+        LOW_LIGHT: '#f59e0b',
+        OVEREXPOSED: '#f59e0b',
+        UNRECOGNIZED: '#fb7185',
+        NO_FACE: '#94a3b8',
+      };
+      const color = colorMap[status] || '#38bdf8';
+
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 3;
+      const corner = Math.max(16, Math.min(28, Math.min(rawW, h) * 0.22));
+      const pad = 8;
+      const x1 = mirroredX - pad;
+      const y1 = y - pad;
+      const x2 = mirroredX + rawW + pad;
+      const y2 = y + h + pad;
+
+      // Subtle full border
+      ctx.globalAlpha = 0.25;
+      ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+      ctx.globalAlpha = 1;
+
+      // Crisp corner brackets
+      ctx.beginPath();
+      ctx.moveTo(x1, y1 + corner); ctx.lineTo(x1, y1); ctx.lineTo(x1 + corner, y1);
+      ctx.moveTo(x2 - corner, y1); ctx.lineTo(x2, y1); ctx.lineTo(x2, y1 + corner);
+      ctx.moveTo(x1, y2 - corner); ctx.lineTo(x1, y2); ctx.lineTo(x1 + corner, y2);
+      ctx.moveTo(x2 - corner, y2); ctx.lineTo(x2, y2); ctx.lineTo(x2, y2 - corner);
+      ctx.stroke();
+
+      if (label) {
+        ctx.font = '600 12px ui-sans-serif, system-ui, -apple-system, sans-serif';
+        const tw = ctx.measureText(label).width;
+        const px = Math.max(8, Math.min(cw - tw - 24, x1 + (x2 - x1 - tw - 16) / 2));
+        const py = Math.max(24, y1 - 10);
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+        ctx.beginPath();
+        ctx.roundRect(px, py - 18, tw + 16, 22, 11);
+        ctx.fill();
+        ctx.fillStyle = color;
+        ctx.fillText(label, px + 8, py - 3);
+      }
+    },
+    []
+  );
+
   // Continuous lightweight auto-face detection loop
   useEffect(() => {
-    if (!modelsReady || matched || confirmBanner || pinModalOpen || exitModalOpen) return;
+    if (!modelsReady || matched || confirmBanner || pinModalOpen || exitModalOpen) {
+      clearOverlayCanvas();
+      return;
+    }
 
     const timer = window.setInterval(async () => {
       const video = videoRef.current;
       if (!video || video.readyState < 2 || scanBusyRef.current) return;
       const enrolled = roster.filter((r) => r.hasFace && r.descriptors.length > 0);
-      if (enrolled.length === 0) return;
+      if (enrolled.length === 0) {
+        clearOverlayCanvas();
+        return;
+      }
 
       scanBusyRef.current = true;
       try {
@@ -364,23 +479,68 @@ export const WorkTimePunchPage: React.FC<WorkTimePunchPageProps> = ({ onExitToPo
         const motionScore = computeFrameMotionScore(prevFrameRef.current, currentGray);
         prevFrameRef.current = currentGray;
 
-        const extraction = await extractFaceDescriptor(video, 320);
+        const extraction = await extractFaceDescriptor(video, 320, 0.45);
         if (!extraction) {
-          setLowLightWarning(false);
+          const brightness = computeFrameBrightness(video);
+          const nextGuidance = evaluateFaceGuidance({
+            box: null,
+            frameWidth: video.videoWidth || 640,
+            frameHeight: video.videoHeight || 480,
+            brightness,
+          });
+          setGuidance(nextGuidance);
+          setLowLightWarning(nextGuidance.status === 'LOW_LIGHT' || nextGuidance.status === 'OVEREXPOSED');
+          drawFaceBoxOverlay(video, null, 'NO_FACE');
+          if (lastFaceSeenAtRef.current && Date.now() - lastFaceSeenAtRef.current > 8000) {
+            setFailedAttempts(0);
+            lastFaceSeenAtRef.current = 0;
+          }
           return;
         }
-        setLowLightWarning(extraction.brightness < 52 || extraction.brightness > 235);
 
-        const match = matchFaceDescriptor(
-          extraction.descriptor,
-          enrolled,
-          settings.faceMatchThreshold || 0.48
-        );
+        lastFaceSeenAtRef.current = Date.now();
+        const threshold = settings.faceMatchThreshold || 0.48;
+        const baseGuidance = evaluateFaceGuidance({
+          box: extraction.box,
+          frameWidth: video.videoWidth || 640,
+          frameHeight: video.videoHeight || 480,
+          brightness: extraction.brightness,
+          threshold,
+        });
+        setLowLightWarning(baseGuidance.status === 'LOW_LIGHT' || baseGuidance.status === 'OVEREXPOSED');
+
+        // Give distance/centering/lighting feedback first instead of penalizing bad-distance scans
+        if (baseGuidance.status !== 'READY') {
+          setGuidance(baseGuidance);
+          drawFaceBoxOverlay(video, extraction.box, baseGuidance.status, baseGuidance.message);
+          return;
+        }
+
+        const match = matchFaceDescriptor(extraction.descriptor, enrolled, threshold);
         if (!match) {
+          const closest = getClosestFaceDistance(extraction.descriptor, enrolled);
+          const missGuidance = evaluateFaceGuidance({
+            box: extraction.box,
+            frameWidth: video.videoWidth || 640,
+            frameHeight: video.videoHeight || 480,
+            brightness: extraction.brightness,
+            unrecognizedDistance: closest,
+            threshold,
+          });
+          setGuidance(missGuidance);
+          drawFaceBoxOverlay(video, extraction.box, 'UNRECOGNIZED', 'Not recognized');
           setFailedAttempts((n) => Math.min(n + 1, 5));
           return;
         }
 
+        drawFaceBoxOverlay(video, extraction.box, 'MATCHED', match.member.fullName);
+        setGuidance({
+          status: 'READY',
+          message: `Matched — ${match.member.fullName}`,
+          hint: `Confidence distance: ${match.distance.toFixed(2)}`,
+          distancePercent: baseGuidance.distancePercent,
+          faceRatio: baseGuidance.faceRatio,
+        });
         setFailedAttempts(0);
         playChime(audioCtxRef, true);
         setMatched({
@@ -395,10 +555,20 @@ export const WorkTimePunchPage: React.FC<WorkTimePunchPageProps> = ({ onExitToPo
       } finally {
         scanBusyRef.current = false;
       }
-    }, 900);
+    }, 650);
 
     return () => window.clearInterval(timer);
-  }, [confirmBanner, exitModalOpen, matched, modelsReady, pinModalOpen, roster, settings.faceMatchThreshold]);
+  }, [
+    clearOverlayCanvas,
+    confirmBanner,
+    drawFaceBoxOverlay,
+    exitModalOpen,
+    matched,
+    modelsReady,
+    pinModalOpen,
+    roster,
+    settings.faceMatchThreshold,
+  ]);
 
   async function handleConfirmPunch(overrideAction?: AttendancePunchType) {
     if (!matched || submitting) return;
@@ -556,7 +726,30 @@ export const WorkTimePunchPage: React.FC<WorkTimePunchPageProps> = ({ onExitToPo
     ? 'border-indigo-400/90'
     : enrolledCount === 0
     ? 'border-amber-400/90'
+    : guidance.status === 'UNRECOGNIZED'
+    ? 'border-rose-400/90'
+    : guidance.status === 'TOO_FAR' ||
+      guidance.status === 'TOO_CLOSE' ||
+      guidance.status === 'OFF_CENTER' ||
+      guidance.status === 'LOW_LIGHT' ||
+      guidance.status === 'OVEREXPOSED'
+    ? 'border-amber-400/90'
+    : guidance.status === 'READY'
+    ? 'border-sky-400/90'
     : 'border-emerald-400/90';
+
+  const statusPillStyle =
+    guidance.status === 'UNRECOGNIZED'
+      ? 'bg-rose-600/85 border-rose-300/40 text-white'
+      : guidance.status === 'TOO_FAR' ||
+        guidance.status === 'TOO_CLOSE' ||
+        guidance.status === 'OFF_CENTER' ||
+        guidance.status === 'LOW_LIGHT' ||
+        guidance.status === 'OVEREXPOSED'
+      ? 'bg-amber-600/85 border-amber-300/40 text-white'
+      : guidance.status === 'READY'
+      ? 'bg-sky-600/85 border-sky-300/40 text-white'
+      : 'bg-slate-950/75 border-white/15 text-white';
 
   return (
     <div
@@ -570,6 +763,11 @@ export const WorkTimePunchPage: React.FC<WorkTimePunchPageProps> = ({ onExitToPo
         muted
         playsInline
         className="absolute inset-0 h-full w-full object-cover -scale-x-100"
+      />
+      {/* Live mirrored face tracking bounding box */}
+      <canvas
+        ref={overlayCanvasRef}
+        className="pointer-events-none absolute inset-0 h-full w-full"
       />
 
       {/* Overlaid UI chrome */}
@@ -656,9 +854,39 @@ export const WorkTimePunchPage: React.FC<WorkTimePunchPageProps> = ({ onExitToPo
                 </div>
               </div>
 
-              {/* Status pill & lighting warning anchored at bottom so the full camera stays clear */}
+              {/* Kiosk distance meter & real-time guidance pill anchored at bottom */}
               <div className="relative z-10 pb-3 px-2 flex flex-col items-center gap-2 text-center">
-                <div className="px-4 py-1.5 rounded-full bg-slate-950/70 backdrop-blur-md border border-white/15 text-xs font-medium flex items-center gap-2">
+                {modelsReady && enrolledCount > 0 && guidance.distancePercent > 0 && (
+                  <div className="w-full max-w-[260px] px-3 py-1.5 rounded-xl bg-slate-950/70 backdrop-blur-md border border-white/15">
+                    <div className="flex items-center justify-between text-[9px] uppercase tracking-wider text-slate-300 mb-1">
+                      <span>Far</span>
+                      <span className="text-emerald-300 font-semibold">Ideal Distance</span>
+                      <span>Close</span>
+                    </div>
+                    <div className="relative h-2 rounded-full bg-white/15 overflow-hidden">
+                      <div
+                        className="absolute inset-y-0 bg-emerald-400/35"
+                        style={{ left: '19%', width: '66%' }}
+                      />
+                      <div
+                        className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3 h-3 rounded-full border-2 border-slate-950 shadow transition-all duration-150 ${
+                          guidance.status === 'TOO_FAR' || guidance.status === 'TOO_CLOSE'
+                            ? 'bg-amber-400'
+                            : 'bg-emerald-400'
+                        }`}
+                        style={{ left: `${guidance.distancePercent}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div
+                  className={`px-4 py-1.5 rounded-full backdrop-blur-md border text-xs font-semibold flex items-center gap-2 transition-colors ${
+                    !modelsReady || enrolledCount === 0
+                      ? 'bg-slate-950/75 border-white/15 text-white'
+                      : statusPillStyle
+                  }`}
+                >
                   {!modelsReady ? (
                     <>
                       <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-400" />
@@ -669,17 +897,27 @@ export const WorkTimePunchPage: React.FC<WorkTimePunchPageProps> = ({ onExitToPo
                       <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />
                       <span>No faces enrolled yet — enroll staff in HR Portal</span>
                     </>
+                  ) : lowLightWarning ? (
+                    <>
+                      <Sun className="w-3.5 h-3.5" />
+                      <span>{guidance.message}</span>
+                    </>
+                  ) : guidance.status === 'UNRECOGNIZED' ? (
+                    <>
+                      <AlertTriangle className="w-3.5 h-3.5" />
+                      <span>{guidance.message}</span>
+                    </>
                   ) : (
                     <>
-                      <Camera className="w-3.5 h-3.5 text-emerald-400" />
-                      <span>Look at the camera to punch automatically</span>
+                      <Camera className="w-3.5 h-3.5" />
+                      <span>{guidance.message}</span>
                     </>
                   )}
                 </div>
-                {lowLightWarning && (
-                  <div className="px-3 py-1 rounded-full bg-amber-600/90 text-[11px] font-semibold flex items-center gap-1.5">
-                    <Sun className="w-3.5 h-3.5" />
-                    <span>Move closer or improve lighting</span>
+
+                {modelsReady && enrolledCount > 0 && guidance.hint && (
+                  <div className="px-3 py-0.5 rounded-full bg-slate-950/65 text-[10px] text-slate-200 border border-white/10">
+                    {guidance.hint}
                   </div>
                 )}
               </div>
