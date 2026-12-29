@@ -8,13 +8,13 @@ import React, { useMemo, useState } from 'react';
 import { applyLeave } from '../../lib/api';
 import {
   countHourlyLeavesInMonth,
-  determineAutoLeaveType,
   formatLeaveError,
   LeaveCutoffConfig,
   MAX_HOURLY_LEAVE_HOURS,
   MAX_HOURLY_LEAVES_PER_MONTH,
   MIN_HOURLY_LEAVE_HOURS,
   monthOf,
+  planLeaveSegments,
   summarizeLeaveBalance,
   validateLeaveDraft,
 } from '../../lib/leaveRules';
@@ -59,9 +59,9 @@ export const StaffApplyLeaveModal: React.FC<StaffApplyLeaveModalProps> = ({
   );
   const hourlyLimitReached =
     leaveDuration === 'HOURLY' && hourlyUsedCount >= MAX_HOURLY_LEAVES_PER_MONTH;
-  const classification = useMemo(
+  const leavePlan = useMemo(
     () =>
-      determineAutoLeaveType(
+      planLeaveSegments(
         startDate,
         effectiveEndDate,
         rules,
@@ -72,41 +72,79 @@ export const StaffApplyLeaveModal: React.FC<StaffApplyLeaveModalProps> = ({
       ),
     [startDate, effectiveEndDate, rules, requests, cutoffConfig, leaveDuration, parsedLeaveHours]
   );
+  const classification = leavePlan.primaryClassification;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const validationErrors = validateLeaveDraft(
-      {
-        leaveType: classification.leaveType,
-        leaveDuration,
-        leaveHours: leaveDuration === 'HOURLY' ? parsedLeaveHours : undefined,
-        startDate,
-        endDate: effectiveEndDate,
-        reason,
-      },
-      rules,
-      requests,
-      cutoffConfig
-    );
+    const validationErrors: string[] = [];
+    const rollingRequests: LeaveRequest[] = [...requests];
+    leavePlan.segments.forEach((seg, idx) => {
+      const segErrors = validateLeaveDraft(
+        {
+          leaveType: seg.leaveType,
+          leaveDuration: seg.leaveDuration,
+          leaveHours: seg.leaveDuration === 'HOURLY' ? seg.leaveHours : undefined,
+          startDate: seg.startDate,
+          endDate: seg.endDate,
+          reason,
+        },
+        rules,
+        rollingRequests,
+        cutoffConfig
+      );
+      validationErrors.push(...segErrors);
+      rollingRequests.push({
+        id: `draft-seg-${idx}`,
+        staffId: '',
+        leaveType: seg.leaveType,
+        leaveDuration: seg.leaveDuration,
+        leaveHours: seg.leaveHours,
+        startDate: seg.startDate,
+        endDate: seg.endDate,
+        days: seg.effectiveDays,
+        leaveMonth: monthOf(seg.startDate),
+        reason: reason.trim(),
+        status: 'PENDING',
+        appliedByEmail: '',
+        appliedOnBehalf: false,
+        createdAt: '',
+        updatedAt: '',
+      });
+    });
     if (validationErrors.length > 0) {
-      setErrors(validationErrors);
+      setErrors(Array.from(new Set(validationErrors)));
       return;
     }
 
     setSaving(true);
     setErrors([]);
+    const submittedLabels: string[] = [];
     try {
-      await applyLeave({
-        leaveType: classification.leaveType,
-        leaveDuration,
-        leaveHours: leaveDuration === 'HOURLY' ? parsedLeaveHours : undefined,
-        startDate,
-        endDate: effectiveEndDate,
-        reason: reason.trim(),
-      });
+      for (let idx = 0; idx < leavePlan.segments.length; idx++) {
+        const seg = leavePlan.segments[idx];
+        const segReason = leavePlan.isSplit
+          ? `${reason.trim()} [Auto-split ${idx + 1}/${leavePlan.segments.length}: ${seg.leaveType}]`
+          : reason.trim();
+        await applyLeave({
+          leaveType: seg.leaveType,
+          leaveDuration: seg.leaveDuration,
+          leaveHours: seg.leaveDuration === 'HOURLY' ? seg.leaveHours : undefined,
+          startDate: seg.startDate,
+          endDate: seg.endDate,
+          reason: segReason,
+        });
+        submittedLabels.push(`${seg.leaveType} (${seg.startDate}${seg.endDate !== seg.startDate ? ` to ${seg.endDate}` : ''})`);
+      }
       onSubmitted(startDate);
     } catch (err) {
-      setErrors([err instanceof Error ? err.message : 'Failed to submit leave request.']);
+      const baseMsg = err instanceof Error ? err.message : 'Failed to submit leave request.';
+      if (submittedLabels.length > 0) {
+        setErrors([
+          `Submitted ${submittedLabels.join(', ')}, but the remaining part failed: ${baseMsg}`,
+        ]);
+      } else {
+        setErrors([baseMsg]);
+      }
     } finally {
       setSaving(false);
     }
@@ -261,16 +299,45 @@ export const StaffApplyLeaveModal: React.FC<StaffApplyLeaveModalProps> = ({
 
           <div className="p-2.5 rounded-lg bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-900 flex items-start gap-2">
             <Info className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
-            <div>
-              <div className="font-semibold text-indigo-900 dark:text-indigo-200">
-                {classification.label} •{' '}
-                {classification.leaveDuration === 'HOURLY'
-                  ? `${classification.leaveHours ?? parsedLeaveHours} hr(s)`
-                  : `${classification.effectiveDays} day(s)`}
-              </div>
-              <p className="text-[11px] text-indigo-700 dark:text-indigo-300 mt-0.5">
-                {classification.explanation}
-              </p>
+            <div className="flex-1 min-w-0">
+              {leavePlan.isSplit ? (
+                <>
+                  <div className="font-semibold text-indigo-900 dark:text-indigo-200">
+                    Auto-Split Leave ({leavePlan.totalDays} days → {leavePlan.segments.length} requests)
+                  </div>
+                  <p className="text-[11px] text-indigo-700 dark:text-indigo-300 mt-0.5">
+                    {leavePlan.explanation}
+                  </p>
+                  <ul className="mt-1.5 space-y-1 text-[11px]">
+                    {leavePlan.segments.map((seg, idx) => (
+                      <li
+                        key={`${seg.leaveType}-${seg.startDate}`}
+                        className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-white/80 dark:bg-slate-900/60 border border-indigo-200/70 dark:border-indigo-800/70"
+                      >
+                        <span className="font-semibold text-slate-800 dark:text-slate-100">
+                          {idx + 1}. {seg.leaveType} ({seg.effectiveDays}d)
+                        </span>
+                        <span className="font-mono text-slate-600 dark:text-slate-300">
+                          {seg.startDate}
+                          {seg.endDate !== seg.startDate ? ` → ${seg.endDate}` : ''}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : (
+                <>
+                  <div className="font-semibold text-indigo-900 dark:text-indigo-200">
+                    {classification.label} •{' '}
+                    {classification.leaveDuration === 'HOURLY'
+                      ? `${classification.leaveHours ?? parsedLeaveHours} hr(s)`
+                      : `${classification.effectiveDays} day(s)`}
+                  </div>
+                  <p className="text-[11px] text-indigo-700 dark:text-indigo-300 mt-0.5">
+                    {classification.explanation}
+                  </p>
+                </>
+              )}
               <p className="text-[11px] text-indigo-600/90 dark:text-indigo-400 mt-1">
                 {monthOf(startDate)} balance: {monthBalance.clRemaining} of {monthBalance.clAllowed} CL/EL slot remaining ({monthBalance.clDays} CL, {monthBalance.elDays} EL used).
               </p>
@@ -305,7 +372,11 @@ export const StaffApplyLeaveModal: React.FC<StaffApplyLeaveModalProps> = ({
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg font-semibold bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50"
             >
               <CheckCircle2 className="w-3.5 h-3.5" />
-              {saving ? 'Submitting...' : 'Submit Leave'}
+              {saving
+                ? 'Submitting...'
+                : leavePlan.isSplit
+                ? `Submit Leave (${leavePlan.segments.length} parts)`
+                : 'Submit Leave'}
             </button>
           </div>
         </form>

@@ -337,6 +337,131 @@ export function determineAutoLeaveType(
   };
 }
 
+export interface PlannedLeaveSegment {
+  leaveType: LeaveType;
+  leaveDuration: LeaveDuration;
+  leaveHours?: number;
+  startDate: string;
+  endDate: string;
+  effectiveDays: number;
+  label: string;
+}
+
+export interface AutoLeavePlan {
+  segments: PlannedLeaveSegment[];
+  isSplit: boolean;
+  totalDays: number;
+  primaryClassification: AutoLeaveClassification;
+  explanation: string;
+}
+
+/**
+ * Plans one or more leave requests for the selected date range so that
+ * multi-day FULL_DAY requests automatically consume remaining whole-day
+ * CL/EL balance first and place only the excess days into LWP.
+ */
+export function planLeaveSegments(
+  startDate: string,
+  endDate: string,
+  rules: PayrollRuleConfig,
+  requests: LeaveRequest[],
+  cutoffConfig?: LeaveCutoffConfig,
+  leaveDuration: LeaveDuration = 'FULL_DAY',
+  leaveHours: number = 1
+): AutoLeavePlan {
+  const primary = determineAutoLeaveType(
+    startDate,
+    endDate,
+    rules,
+    requests,
+    cutoffConfig,
+    leaveDuration,
+    leaveHours
+  );
+
+  const month = monthOf(startDate);
+  const sameMonth = Boolean(startDate && endDate && month === monthOf(endDate));
+  const totalDays = leaveDuration === 'FULL_DAY' ? countInclusiveDays(startDate, endDate) : primary.effectiveDays;
+
+  if (leaveDuration === 'FULL_DAY' && sameMonth && totalDays > 1) {
+    const balance = summarizeLeaveBalance(requests, rules, month);
+    const isShortNotice = Boolean(cutoffConfig && isNextDayAfterCutoff(startDate, cutoffConfig));
+
+    // Only whole-day paid slots can split a FULL_DAY multi-day range cleanly
+    const paidType: LeaveType | null = isShortNotice
+      ? Math.floor(Math.min(balance.clRemaining, balance.elRemaining)) >= 1
+        ? 'EL'
+        : null
+      : Math.floor(balance.clRemaining) >= 1
+      ? 'CL'
+      : null;
+
+    const maxPaidDays =
+      paidType === 'EL'
+        ? Math.floor(Math.min(balance.clRemaining, balance.elRemaining))
+        : paidType === 'CL'
+        ? Math.floor(balance.clRemaining)
+        : 0;
+
+    if (paidType && maxPaidDays >= 1 && totalDays > maxPaidDays) {
+      const paidEndDate = addDaysToIsoDate(startDate, maxPaidDays - 1);
+      const lwpStartDate = addDaysToIsoDate(startDate, maxPaidDays);
+      const lwpDays = totalDays - maxPaidDays;
+
+      const paidLabel =
+        paidType === 'EL'
+          ? `Emergency Leave (EL — ${maxPaidDays} day${maxPaidDays === 1 ? '' : 's'})`
+          : `Casual Leave (CL — ${maxPaidDays} day${maxPaidDays === 1 ? '' : 's'})`;
+      const lwpLabel = `Leave Without Pay (LWP — ${lwpDays} day${lwpDays === 1 ? '' : 's'})`;
+
+      return {
+        segments: [
+          {
+            leaveType: paidType,
+            leaveDuration: 'FULL_DAY',
+            startDate,
+            endDate: paidEndDate,
+            effectiveDays: maxPaidDays,
+            label: paidLabel,
+          },
+          {
+            leaveType: 'LWP',
+            leaveDuration: 'FULL_DAY',
+            startDate: lwpStartDate,
+            endDate,
+            effectiveDays: lwpDays,
+            label: lwpLabel,
+          },
+        ],
+        isSplit: true,
+        totalDays,
+        primaryClassification: primary,
+        explanation: isShortNotice
+          ? `Uses your remaining ${maxPaidDays} ${paidType} day${maxPaidDays === 1 ? '' : 's'} first (short notice) and submits the remaining ${lwpDays} day${lwpDays === 1 ? '' : 's'} as LWP.`
+          : `Uses your remaining ${maxPaidDays} ${paidType} day${maxPaidDays === 1 ? '' : 's'} first and submits the remaining ${lwpDays} day${lwpDays === 1 ? '' : 's'} as LWP.`,
+      };
+    }
+  }
+
+  return {
+    segments: [
+      {
+        leaveType: primary.leaveType,
+        leaveDuration: primary.leaveDuration,
+        leaveHours: primary.leaveHours,
+        startDate,
+        endDate: leaveDuration === 'FULL_DAY' ? endDate : startDate,
+        effectiveDays: primary.effectiveDays,
+        label: primary.label,
+      },
+    ],
+    isSplit: false,
+    totalDays: primary.effectiveDays,
+    primaryClassification: primary,
+    explanation: primary.explanation,
+  };
+}
+
 export interface FriendlyLeaveError {
   title: string;
   why: string;

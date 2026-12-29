@@ -8,6 +8,7 @@ import {
   isNextDayAfterCutoff,
   monthOf,
   NEXT_DAY_CUTOFF_BANNER,
+  planLeaveSegments,
   summarizeLeaveBalance,
   validateLeaveDraft,
 } from './leaveRules';
@@ -407,4 +408,66 @@ test('formatLeaveError translates technical errors into plain-language why & ste
   const fallbackErr = formatLeaveError('Some unexpected network error');
   assert.equal(fallbackErr.title, 'Unable to Submit Leave Request');
   assert.equal(fallbackErr.why, 'Some unexpected network error');
+});
+
+test('planLeaveSegments splits multi-day FULL_DAY request into CL/EL + LWP instead of all LWP', () => {
+  const oneClRules: PayrollRuleConfig = { ...rules, clAllowedPerMonth: 1, elAllowedWithinCL: 1 };
+  // Kunjan scenario: 25-26 Dec (2 days) with 0 CL/EL used -> 1 CL (25 Dec) + 1 LWP (26 Dec)
+  const kunjanPlan = planLeaveSegments('2026-12-25', '2026-12-26', oneClRules, []);
+  assert.equal(kunjanPlan.isSplit, true);
+  assert.equal(kunjanPlan.totalDays, 2);
+  assert.equal(kunjanPlan.segments.length, 2);
+  assert.equal(kunjanPlan.segments[0].leaveType, 'CL');
+  assert.equal(kunjanPlan.segments[0].startDate, '2026-12-25');
+  assert.equal(kunjanPlan.segments[0].endDate, '2026-12-25');
+  assert.equal(kunjanPlan.segments[0].effectiveDays, 1);
+  assert.equal(kunjanPlan.segments[1].leaveType, 'LWP');
+  assert.equal(kunjanPlan.segments[1].startDate, '2026-12-26');
+  assert.equal(kunjanPlan.segments[1].endDate, '2026-12-26');
+  assert.equal(kunjanPlan.segments[1].effectiveDays, 1);
+
+  // Kishan scenario: 14-16 Jan (3 days) with 0 CL/EL used -> 1 CL (14 Jan) + 2 LWP (15-16 Jan)
+  const kishanPlan = planLeaveSegments('2027-01-14', '2027-01-16', oneClRules, []);
+  assert.equal(kishanPlan.isSplit, true);
+  assert.equal(kishanPlan.segments[0].leaveType, 'CL');
+  assert.equal(kishanPlan.segments[0].effectiveDays, 1);
+  assert.equal(kishanPlan.segments[1].leaveType, 'LWP');
+  assert.equal(kishanPlan.segments[1].startDate, '2027-01-15');
+  assert.equal(kishanPlan.segments[1].endDate, '2027-01-16');
+  assert.equal(kishanPlan.segments[1].effectiveDays, 2);
+
+  // Short-notice multi-day with 0 CL/EL used -> 1 EL + remaining LWP
+  const afterCutoff = new Date('2026-12-24T16:00:00Z'); // 21:30 IST on Dec 24
+  const shortPlan = planLeaveSegments(
+    '2026-12-25',
+    '2026-12-26',
+    oneClRules,
+    [],
+    { timeZone: 'Asia/Kolkata', cutoffTime: '19:00', enabled: true, now: afterCutoff }
+  );
+  assert.equal(shortPlan.isSplit, true);
+  assert.equal(shortPlan.segments[0].leaveType, 'EL');
+  assert.equal(shortPlan.segments[1].leaveType, 'LWP');
+
+  // If 1 CL is already used -> no split, all LWP
+  const usedClPlan = planLeaveSegments(
+    '2026-12-25',
+    '2026-12-26',
+    oneClRules,
+    [leave({ id: 'used-1', leaveType: 'CL', days: 1, leaveMonth: '2026-12', startDate: '2026-12-05', endDate: '2026-12-05' })]
+  );
+  assert.equal(usedClPlan.isSplit, false);
+  assert.equal(usedClPlan.segments.length, 1);
+  assert.equal(usedClPlan.segments[0].leaveType, 'LWP');
+  assert.equal(usedClPlan.segments[0].effectiveDays, 2);
+
+  // If only 0.5 CL remains -> do not split a FULL_DAY multi-day range into fractional full-day rows
+  const halfUsedPlan = planLeaveSegments(
+    '2026-12-25',
+    '2026-12-26',
+    oneClRules,
+    [leave({ id: 'half-1', leaveType: 'CL', days: 0.5, leaveMonth: '2026-12', startDate: '2026-12-05', endDate: '2026-12-05' })]
+  );
+  assert.equal(halfUsedPlan.isSplit, false);
+  assert.equal(halfUsedPlan.segments[0].leaveType, 'LWP');
 });
