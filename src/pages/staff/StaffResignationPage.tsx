@@ -18,6 +18,7 @@ import React, { useEffect, useState } from 'react';
 import { RejoinRequest, ResignationRequest, ResignationRevoke, ResignationStatus, StaffDocument } from '../../types';
 import { DocumentList } from '../../components/staff/DocumentList';
 import { DocumentUpload } from '../../components/staff/DocumentUpload';
+import { ResignationImportantNoteModal } from '../../components/staff/ResignationImportantNoteModal';
 import {
   getCompanySettings,
   listRejoinRequests,
@@ -109,6 +110,9 @@ export const StaffResignationPage: React.FC = () => {
   const [rejoinReason, setRejoinReason] = useState<string>('');
   const [rejoinError, setRejoinError] = useState<string | null>(null);
   const [rejoinSaving, setRejoinSaving] = useState<boolean>(false);
+
+  // Important note popup (manual reopen)
+  const [importantNoteOpen, setImportantNoteOpen] = useState<boolean>(false);
 
   const todayIst = getTodayIst();
 
@@ -325,9 +329,21 @@ export const StaffResignationPage: React.FC = () => {
                 )}
               </div>
             </div>
-            <span className={`px-2 py-0.5 rounded text-[11px] font-medium ${statusStyles[activeFocusRequest.status]}`}>
-              {statusLabels[activeFocusRequest.status]}
-            </span>
+            <div className="flex items-center gap-2 flex-wrap">
+              {activeFocusRequest.status === 'APPROVED' && (
+                <button
+                  type="button"
+                  onClick={() => setImportantNoteOpen(true)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/50 transition-colors"
+                >
+                  <ShieldAlert className="w-3.5 h-3.5" />
+                  Important Note
+                </button>
+              )}
+              <span className={`px-2 py-0.5 rounded text-[11px] font-medium ${statusStyles[activeFocusRequest.status]}`}>
+                {statusLabels[activeFocusRequest.status]}
+              </span>
+            </div>
           </div>
 
           {/* 3-stage LWD cards */}
@@ -801,6 +817,14 @@ export const StaffResignationPage: React.FC = () => {
             </form>
           </div>
         </div>
+      )}
+
+      {approvedRequest && (
+        <ResignationImportantNoteModal
+          open={importantNoteOpen}
+          lastWorkingDate={getEffectiveLwd(approvedRequest, staffProfile)}
+          onClose={() => setImportantNoteOpen(false)}
+        />
       )}
     </div>
   );

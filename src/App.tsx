@@ -8,9 +8,10 @@ import { TermsAcceptanceGate } from './components/auth/TermsAcceptanceGate';
 import { Navbar } from './components/layout/Navbar';
 import { ActiveTab, Sidebar } from './components/layout/Sidebar';
 import { PwaStatusBanners } from './components/pwa/PwaStatusBanners';
+import { ResignationImportantNoteModal } from './components/staff/ResignationImportantNoteModal';
 import { getLatestPublishedTerms, getMyTermsAcceptance, listResignationRequests } from './lib/api';
 import { AuthProvider, useAuth } from './lib/authContext';
-import { isPostExitStaff } from './lib/resignationUtils';
+import { getEffectiveLwd, isPostExitStaff } from './lib/resignationUtils';
 import { INITIAL_TERMS_V1 } from './lib/seedData';
 import type { ResignationRequest, TermsVersion } from './types';
 import { AttendancePage } from './pages/admin/AttendancePage';
@@ -65,26 +66,57 @@ const AppContent: React.FC = () => {
   const [termsCheckLoading, setTermsCheckLoading] = useState<boolean>(false);
   const [pendingTerms, setPendingTerms] = useState<TermsVersion | null>(null);
   const [approvedResignation, setApprovedResignation] = useState<ResignationRequest | null>(null);
+  const [showImportantNoteModal, setShowImportantNoteModal] = useState<boolean>(false);
 
   useEffect(() => {
     let cancelled = false;
     if (role !== 'STAFF' || !staffProfile?.id) {
       setApprovedResignation(null);
+      setShowImportantNoteModal(false);
       return;
     }
     listResignationRequests(staffProfile.id)
       .then((rows) => {
         if (!cancelled) {
-          setApprovedResignation(rows.find((r) => r.status === 'APPROVED') || null);
+          const approved = rows.find((r) => r.status === 'APPROVED') || null;
+          setApprovedResignation(approved);
+          if (approved) {
+            const ackKey = `resignation_important_note_ack:${approved.id}`;
+            let alreadyAcked = false;
+            try {
+              alreadyAcked = window.sessionStorage.getItem(ackKey) === '1';
+            } catch {
+              alreadyAcked = false;
+            }
+            if (!alreadyAcked) {
+              setShowImportantNoteModal(true);
+            }
+          } else {
+            setShowImportantNoteModal(false);
+          }
         }
       })
       .catch(() => {
-        if (!cancelled) setApprovedResignation(null);
+        if (!cancelled) {
+          setApprovedResignation(null);
+          setShowImportantNoteModal(false);
+        }
       });
     return () => {
       cancelled = true;
     };
   }, [role, staffProfile?.id, staffProfile?.status, staffProfile?.leavingDate]);
+
+  function dismissImportantNote() {
+    if (approvedResignation) {
+      try {
+        window.sessionStorage.setItem(`resignation_important_note_ack:${approvedResignation.id}`, '1');
+      } catch {
+        // Ignore storage errors in restricted browsing modes.
+      }
+    }
+    setShowImportantNoteModal(false);
+  }
 
   const isPostExit = role === 'STAFF' && isPostExitStaff(staffProfile, approvedResignation);
 
@@ -340,6 +372,21 @@ const AppContent: React.FC = () => {
           <div className="max-w-7xl mx-auto">{renderPage()}</div>
         </main>
       </div>
+      {role === 'STAFF' && approvedResignation && (
+        <ResignationImportantNoteModal
+          open={showImportantNoteModal}
+          lastWorkingDate={getEffectiveLwd(approvedResignation, staffProfile)}
+          onClose={dismissImportantNote}
+          onOpenExitDocs={
+            effectiveTab !== 'staff-resignation'
+              ? () => {
+                  dismissImportantNote();
+                  setCurrentTab('staff-resignation');
+                }
+              : undefined
+          }
+        />
+      )}
     </div>
   );
 };
