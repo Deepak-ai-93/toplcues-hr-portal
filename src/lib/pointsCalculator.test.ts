@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DEFAULT_POINT_CONFIG, previewPayrollPoints, summarizeStaffPoints } from './pointsCalculator';
+import {
+  DEFAULT_POINT_CONFIG,
+  formatSignedPoints,
+  previewPayrollPoints,
+  summarizeMonthlyPoints,
+  summarizeStaffLeaderboard,
+  summarizeStaffPoints,
+} from './pointsCalculator';
 import type { StaffPoint } from '../types';
 
 test('previewPayrollPoints computes positive and negative points accurately', () => {
@@ -96,4 +103,57 @@ test('summarizeStaffPoints aggregates positive, negative, and category totals', 
   assert.equal(summary.netPoints, 1.5);
   assert.equal(summary.byCategory.OVERTIME, 2.5);
   assert.equal(summary.byCategory.LEAVE_CL, -1);
+});
+
+test('summarizeStaffLeaderboard ranks high to low and excludes outsourced staff', () => {
+  const staff = [
+    { id: 's1', fullName: 'Asha', employeeCode: 'EMP-001', department: 'Design', status: 'Active' as const, isOutsourced: false },
+    { id: 's2', fullName: 'Bala', employeeCode: 'EMP-002', department: 'Dev', status: 'Active' as const, isOutsourced: false },
+    { id: 's3', fullName: 'Cara', employeeCode: 'EMP-003', department: 'Dev', status: 'Active' as const, isOutsourced: true },
+  ];
+  const entries: StaffPoint[] = [
+    { id: '1', staffId: 's1', periodId: '2026-12', pointType: 'POSITIVE', category: 'WITHOUT_LATE', points: 5, createdBy: 'HR', createdAt: '2026-12-20T00:00:00Z' },
+    { id: '2', staffId: 's1', periodId: '2026-12', pointType: 'NEGATIVE', category: 'LATE_ARRIVAL', points: 1, createdBy: 'HR', createdAt: '2026-12-21T00:00:00Z' },
+    { id: '3', staffId: 's2', periodId: '2026-12', pointType: 'NEGATIVE', category: 'LEAVE_LWP', points: 2, createdBy: 'HR', createdAt: '2026-12-22T00:00:00Z' },
+    { id: '4', staffId: 's3', periodId: '2026-12', pointType: 'POSITIVE', category: 'OVERTIME', points: 99, createdBy: 'HR', createdAt: '2026-12-22T00:00:00Z' },
+  ];
+
+  const ranked = summarizeStaffLeaderboard(entries, staff);
+  assert.equal(ranked.length, 2);
+  assert.equal(ranked[0].staffId, 's1');
+  assert.equal(ranked[0].rank, 1);
+  assert.equal(ranked[0].netPoints, 4);
+  assert.equal(ranked[1].staffId, 's2');
+  assert.equal(ranked[1].rank, 2);
+  assert.equal(ranked[1].netPoints, -2);
+  assert.equal(formatSignedPoints(ranked[0].netPoints), '+4.00');
+  assert.equal(formatSignedPoints(ranked[1].netPoints), '-2.00');
+  assert.equal(formatSignedPoints(0), '0.00');
+});
+
+test('summarizeMonthlyPoints aggregates totals and identifies high/low achievers per month', () => {
+  const staff = [
+    { id: 's1', fullName: 'Asha', employeeCode: 'EMP-001', department: 'Design', status: 'Active' as const, isOutsourced: false },
+    { id: 's2', fullName: 'Bala', employeeCode: 'EMP-002', department: 'Dev', status: 'Active' as const, isOutsourced: false },
+  ];
+  const entries: StaffPoint[] = [
+    { id: '1', staffId: 's1', periodId: '2026-12', pointType: 'POSITIVE', category: 'OVERTIME', points: 6, createdBy: 'HR', createdAt: '2026-12-20T00:00:00Z' },
+    { id: '2', staffId: 's2', periodId: '2026-12', pointType: 'NEGATIVE', category: 'LEAVE_LWP', points: 2, createdBy: 'HR', createdAt: '2026-12-21T00:00:00Z' },
+    { id: '3', staffId: 's2', periodId: '2027-01', pointType: 'NEGATIVE', category: 'LEAVE_LWP', points: 2, createdBy: 'HR', createdAt: '2026-12-30T00:00:00Z' },
+  ];
+
+  const monthly = summarizeMonthlyPoints(entries, staff);
+  assert.equal(monthly.length, 2);
+  assert.equal(monthly[0].periodId, '2027-01');
+  assert.equal(monthly[0].netPoints, -2);
+  assert.equal(monthly[0].highAchiever?.staffId, 's2');
+  assert.equal(monthly[0].lowAchiever, null);
+
+  assert.equal(monthly[1].periodId, '2026-12');
+  assert.equal(monthly[1].totalPositive, 6);
+  assert.equal(monthly[1].totalNegative, 2);
+  assert.equal(monthly[1].netPoints, 4);
+  assert.equal(monthly[1].staffCount, 2);
+  assert.equal(monthly[1].highAchiever?.staffId, 's1');
+  assert.equal(monthly[1].lowAchiever?.staffId, 's2');
 });
