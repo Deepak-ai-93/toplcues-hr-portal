@@ -30,6 +30,7 @@ import type {
 } from '../../types';
 
 const MIN_EXTRA_MINUTES = 30;
+const PETROL_RATE_PER_KM = 5;
 
 const STATUS_LABELS: Record<ExpenseClaimStatus, string> = {
   PENDING: 'Pending HR',
@@ -51,7 +52,7 @@ const CLAIM_LABELS: Record<ExpenseClaimType, string> = {
   EXTRA_HOURS: 'Extra Hours / Overtime',
   HOLIDAY_DAY: 'Holiday Work (Full/Half Day)',
   HOLIDAY_HOURS: 'Holiday Work (Hourly)',
-  PETROL_FUEL: 'Petrol / Fuel',
+  PETROL_FUEL: 'Petrol / Fuel (₹5/km)',
   FOOD: 'Food Expense',
   TELECALLER_INCENTIVE: 'Telecaller Incentive',
   OTHER_EXPENSE: 'Other Expense',
@@ -79,6 +80,7 @@ export const ExpenseClaimsPage: React.FC = () => {
   const [extraMinutes, setExtraMinutes] = useState('60');
   const [holidayDays, setHolidayDays] = useState('1');
   const [holidayMinutes, setHolidayMinutes] = useState('60');
+  const [petrolKm, setPetrolKm] = useState('1');
   const [amount, setAmount] = useState('');
   const [description, setDescription] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
@@ -88,6 +90,9 @@ export const ExpenseClaimsPage: React.FC = () => {
   const isExtraHoursClaim = claimType === 'EXTRA_HOURS';
   const isHolidayDayClaim = claimType === 'HOLIDAY_DAY';
   const isHolidayHoursClaim = claimType === 'HOLIDAY_HOURS';
+  const isPetrolClaim = claimType === 'PETROL_FUEL';
+  const parsedPetrolKm = Math.max(0, Number(petrolKm) || 0);
+  const computedPetrolAmount = roundToPaise(parsedPetrolKm * PETROL_RATE_PER_KM);
   const effectiveOutdoorUnits = claimType === 'OUTDOOR_DAY' ? 1 : Number(outdoorUnits) || 0;
   const outdoorRate =
     claimType === 'OUTDOOR_NIGHT_STAY'
@@ -168,6 +173,10 @@ export const ExpenseClaimsPage: React.FC = () => {
       setFormError('Please enter valid holiday work days (e.g. 0.5 or 1).');
       return;
     }
+    if (isPetrolClaim && parsedPetrolKm <= 0) {
+      setFormError('Please enter valid distance in KM (minimum 1 km).');
+      return;
+    }
     const numericAmount = isOutdoorClaim
       ? computedOutdoorAmount
       : isExtraHoursClaim
@@ -176,6 +185,8 @@ export const ExpenseClaimsPage: React.FC = () => {
       ? computedHolidayDayAmount
       : isHolidayHoursClaim
       ? computedHolidayHoursAmount
+      : isPetrolClaim
+      ? computedPetrolAmount
       : Number(amount);
     if (!Number.isFinite(numericAmount) || numericAmount <= 0 || !description.trim()) {
       setFormError('Please enter a valid amount and description.');
@@ -197,6 +208,8 @@ export const ExpenseClaimsPage: React.FC = () => {
         ? `${parsedHolidayDays} day(s) × ${holidayMultiplier}× (₹${selectedPerDaySalary}/day) — ${description.trim()}`
         : isHolidayHoursClaim
         ? `${parsedHolidayMinutes} min (${computedHolidayHours} hr) @ ₹${holidayHourlyRate}/hr — ${description.trim()}`
+        : isPetrolClaim
+        ? `${parsedPetrolKm} km @ ₹${PETROL_RATE_PER_KM}/km — ${description.trim()}`
         : description.trim();
       const created = await submitExpenseClaim({
         claimType,
@@ -212,6 +225,7 @@ export const ExpenseClaimsPage: React.FC = () => {
       setExtraMinutes('60');
       setHolidayDays('1');
       setHolidayMinutes('60');
+      setPetrolKm('1');
       setAmount('');
       setDescription('');
       setFormError(null);
@@ -635,6 +649,22 @@ export const ExpenseClaimsPage: React.FC = () => {
                       className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
                     />
                   </div>
+                ) : isPetrolClaim ? (
+                  <div>
+                    <label className="block font-medium mb-1">Distance (KM) *</label>
+                    <input
+                      type="number"
+                      min="1"
+                      step="0.5"
+                      required
+                      value={petrolKm}
+                      onChange={(e) => {
+                        setPetrolKm(e.target.value);
+                        setFormError(null);
+                      }}
+                      className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                    />
+                  </div>
                 ) : (
                   <div>
                     <label className="block font-medium mb-1">Amount *</label>
@@ -680,6 +710,14 @@ export const ExpenseClaimsPage: React.FC = () => {
                     {parsedHolidayMinutes} min ({computedHolidayHours} hr) × ₹{holidayHourlyRate}/hr (Auto-added to Holiday Work Hours)
                   </span>
                   <span className="font-bold font-mono">{formatIndianCurrency(computedHolidayHoursAmount)}</span>
+                </div>
+              )}
+              {isPetrolClaim && (
+                <div className="p-2.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-900/60 text-[11px] text-indigo-800 dark:text-indigo-200 flex items-center justify-between">
+                  <span>
+                    {parsedPetrolKm} km × ₹{PETROL_RATE_PER_KM}/km (Auto-added to Expenses/Incentives on approval)
+                  </span>
+                  <span className="font-bold font-mono">{formatIndianCurrency(computedPetrolAmount)}</span>
                 </div>
               )}
               <div>
