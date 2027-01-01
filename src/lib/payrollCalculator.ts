@@ -148,12 +148,13 @@ export function calculatePayroll(
   const clDays = Math.max(0, finiteOr(inputs.clDays, 0));
   const elCount = Math.max(0, finiteOr(inputs.elCount, 0));
 
-  // EL is an allowed category within the allowed CL permissions, up to elAllowedWithinCL
+  // CL and EL have independent monthly quotas (CL = clAllowedPerMonth, EL = elAllowedWithinCL).
+  // e.g. 1 EL + 1 CL in the same month results in 0 excess deduction.
   const allowedELWithinCL = Math.min(elCount, elAllowedWithinCL);
-  const excessCLDays = Math.max(0, clDays + allowedELWithinCL - clAllowedPerMonth);
+  const excessCLDays = Math.max(0, clDays - clAllowedPerMonth);
   const excessCLDeduction = roundToPaise(perDaySalary * excessCLDays);
 
-  // Extra EL beyond allowance deducts excessELMultiplier days of per-day salary each
+  // Extra EL beyond monthly EL allowance deducts excessELMultiplier days of per-day salary each
   const extraELCount = Math.max(0, elCount - elAllowedWithinCL);
   const extraELDeduction = roundToPaise(perDaySalary * extraELCount * excessELMultiplier);
 

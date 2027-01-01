@@ -942,6 +942,45 @@ export async function applyLeave(input: {
   };
 }
 
+/**
+ * Atomically submits one or more auto-split leave segments inside a single
+ * Postgres transaction (all segments succeed or all roll back together).
+ */
+export async function applyLeaveSegments(input: {
+  segments: Array<{
+    leaveType: LeaveType;
+    leaveDuration?: LeaveDuration;
+    leaveHours?: number;
+    startDate: string;
+    endDate: string;
+    reason: string;
+  }>;
+  staffId?: string;
+}): Promise<LeaveRequest[]> {
+  const { data, error } = await supabase.rpc('apply_leave_segments', {
+    p_segments: input.segments.map((seg) => ({
+      leave_type: seg.leaveType,
+      leave_duration: seg.leaveDuration ?? 'FULL_DAY',
+      leave_hours: seg.leaveDuration === 'HOURLY' ? (seg.leaveHours ?? 1) : null,
+      start_date: seg.startDate,
+      end_date: seg.endDate,
+      reason: seg.reason,
+    })),
+    p_staff_id: input.staffId ?? null,
+    p_handovers: [],
+  });
+  if (error) throw new Error(error.message);
+  const rows = ((data ?? []) as Record<string, unknown>[]).map((row) =>
+    camelize<LeaveRequest>(row)
+  );
+  rows.forEach((row) => void dispatchNotificationEmails('LEAVE', row.id));
+  return rows.map((row) => ({
+    ...row,
+    days: num(row.days, 0),
+    leaveHours: row.leaveHours != null ? num(row.leaveHours, 0) : undefined,
+  }));
+}
+
 export async function reviewLeave(
   id: string,
   decision: 'APPROVE' | 'REJECT',

@@ -80,7 +80,7 @@ test('summarizes CL and EL balances', () => {
   assert.equal(balance.elDays, 1);
   assert.equal(balance.elWithinCl, 1);
   assert.equal(balance.lwpDays, 3);
-  assert.equal(balance.clRemaining, 4);
+  assert.equal(balance.clRemaining, 5);
   assert.equal(balance.elRemaining, 0);
 
   const oneClOnly = summarizeLeaveBalance(
@@ -101,13 +101,22 @@ test('rejects EL beyond the monthly allowance', () => {
   assert.ok(errors.some((error) => error.includes('EL limit exceeded')));
 });
 
-test('rejects combined CL + EL beyond the CL allowance', () => {
-  const errors = validateLeaveDraft(
+test('tracks CL and EL independently against their own monthly allowances', () => {
+  // Using 7 CL leaves 0 CL remaining, but EL (1) is still independently available.
+  const elAllowed = validateLeaveDraft(
     { leaveType: 'EL', startDate: '2026-11-20', endDate: '2026-11-20', reason: 'Personal' },
     rules,
     [leave({ id: 'cl-7', leaveType: 'CL', days: 7 })]
   );
-  assert.ok(errors.some((error) => error.includes('CL limit exceeded')));
+  assert.deepEqual(elAllowed, []);
+
+  // Exceeding CL allowance itself is rejected.
+  const clExceeded = validateLeaveDraft(
+    { leaveType: 'CL', startDate: '2026-11-20', endDate: '2026-11-20', reason: 'Personal' },
+    rules,
+    [leave({ id: 'cl-7', leaveType: 'CL', days: 7 })]
+  );
+  assert.ok(clExceeded.some((error) => error.includes('CL limit exceeded')));
 });
 
 test('allows LWP without a balance cap and rejects cross-month ranges', () => {
@@ -224,16 +233,18 @@ test('determineAutoLeaveType classifies CL -> EL -> LWP and EL after cutoff', ()
   const afterClExhausted = determineAutoLeaveType('2026-11-15', '2026-11-15', smallRules, usedCl, cutoffCfg);
   assert.equal(afterClExhausted.leaveType, 'LWP');
 
-  // When CL is exhausted on a post-7 PM next-day request -> falls back to LWP and EL is rejected by validation
+  // With independent quotas, CL exhausted does NOT block EL on a post-7 PM next-day request
   const shortNoticeAfterCl = determineAutoLeaveType('2026-11-11', '2026-11-11', smallRules, usedCl, cutoffCfg);
-  assert.equal(shortNoticeAfterCl.leaveType, 'LWP');
-  assert.ok(
+  assert.equal(shortNoticeAfterCl.leaveType, 'EL');
+  // With independent quotas, CL (1) used does NOT block EL (1) for short-notice
+  assert.deepEqual(
     validateLeaveDraft(
       { leaveType: 'EL', startDate: '2026-11-11', endDate: '2026-11-11', reason: 'Urgent' },
       smallRules,
       usedCl,
       cutoffCfg
-    ).length > 0
+    ),
+    []
   );
   assert.deepEqual(
     validateLeaveDraft(
@@ -245,8 +256,8 @@ test('determineAutoLeaveType classifies CL -> EL -> LWP and EL after cutoff', ()
     []
   );
 
-  // Default 1 CL / 1 EL monthly cap:
-  // 0 CL + 1 EL -> EL allowed; 1 CL + 1 EL -> EL blocked and auto-classified as LWP
+  // Default 1 CL / 1 EL independent monthly caps:
+  // 0 CL + 1 EL -> EL allowed; 1 CL + 1 EL -> EL still allowed for short-notice!
   const oneClRules: PayrollRuleConfig = { ...rules, clAllowedPerMonth: 1, elAllowedWithinCL: 1 };
   const zeroClOneEl = determineAutoLeaveType('2026-11-11', '2026-11-11', oneClRules, [], cutoffCfg);
   assert.equal(zeroClOneEl.leaveType, 'EL');
@@ -262,22 +273,28 @@ test('determineAutoLeaveType classifies CL -> EL -> LWP and EL after cutoff', ()
 
   const oneClUsed = [leave({ id: 'c-one', leaveType: 'CL', days: 1 })];
   const oneClPlusEl = determineAutoLeaveType('2026-11-11', '2026-11-11', oneClRules, oneClUsed, cutoffCfg);
-  assert.equal(oneClPlusEl.leaveType, 'LWP');
-  assert.ok(
+  assert.equal(oneClPlusEl.leaveType, 'EL');
+  assert.deepEqual(
     validateLeaveDraft(
       { leaveType: 'EL', startDate: '2026-11-11', endDate: '2026-11-11', reason: 'Urgent' },
       oneClRules,
       oneClUsed,
       cutoffCfg
-    ).length > 0
+    ),
+    []
   );
 
-  // When both CL (1) + EL (1) = 2 are used -> LWP for future dates
+  // When EL (1) is already used -> second short-notice request becomes LWP
+  const oneElUsed = [leave({ id: 'e-one', leaveType: 'EL', days: 1 })];
+  const secondEl = determineAutoLeaveType('2026-11-11', '2026-11-11', oneClRules, oneElUsed, cutoffCfg);
+  assert.equal(secondEl.leaveType, 'LWP');
+
+  // When both CL (1) + EL (1) are used under default 1 CL / 1 EL rules -> LWP for future dates
   const usedAllPaid = [
     leave({ id: 'c1', leaveType: 'CL', days: 1 }),
     leave({ id: 'e1', leaveType: 'EL', days: 1 }),
   ];
-  const lwpRes = determineAutoLeaveType('2026-11-15', '2026-11-15', smallRules, usedAllPaid, cutoffCfg);
+  const lwpRes = determineAutoLeaveType('2026-11-15', '2026-11-15', oneClRules, usedAllPaid, cutoffCfg);
   assert.equal(lwpRes.leaveType, 'LWP');
 });
 
@@ -389,11 +406,9 @@ test('Dec 26-30 full-day range stores all 5 inclusive days (not a single day)', 
 });
 
 test('formatLeaveError translates technical errors into plain-language why & steps', () => {
-  const clErr = formatLeaveError(
-    'CL limit exceeded: 0.5 CL + 1 EL (within CL allowance) exceeds 1 days for 2026-12.'
-  );
-  assert.equal(clErr.title, 'Monthly Paid Leave (CL/EL) Limit Reached');
-  assert.ok(clErr.why.includes('1 paid leave day'));
+  const clErr = formatLeaveError('CL limit exceeded: 1 of 1 day(s) already used/pending in 2026-12.');
+  assert.equal(clErr.title, 'Monthly Casual Leave (CL) Limit Reached');
+  assert.ok(clErr.why.includes('1 Casual Leave'));
   assert.ok(clErr.steps.length >= 2);
 
   const hourlyErr = formatLeaveError('Monthly hourly leave limit (4 per month) exceeded for 2026-12.');
@@ -436,7 +451,44 @@ test('planLeaveSegments splits multi-day FULL_DAY request into CL/EL + LWP inste
   assert.equal(kishanPlan.segments[1].endDate, '2027-01-16');
   assert.equal(kishanPlan.segments[1].effectiveDays, 2);
 
-  // Short-notice multi-day with 0 CL/EL used -> 1 EL + remaining LWP
+  // Today = 1 Jan 2027 morning (09:00 IST), apply 1 Jan to 3 Jan -> 1 EL (1 Jan) + 1 CL (2 Jan) + 1 LWP (3 Jan)
+  const jan1Morning = new Date('2027-01-01T03:30:00Z'); // 09:00 IST
+  const jan1to3Plan = planLeaveSegments(
+    '2027-01-01',
+    '2027-01-03',
+    oneClRules,
+    [],
+    { timeZone: 'Asia/Kolkata', cutoffTime: '19:00', enabled: true, now: jan1Morning }
+  );
+  assert.equal(jan1to3Plan.isSplit, true);
+  assert.equal(jan1to3Plan.totalDays, 3);
+  assert.deepEqual(
+    jan1to3Plan.segments.map((s) => [s.leaveType, s.startDate, s.endDate, s.effectiveDays]),
+    [
+      ['EL', '2027-01-01', '2027-01-01', 1],
+      ['CL', '2027-01-02', '2027-01-02', 1],
+      ['LWP', '2027-01-03', '2027-01-03', 1],
+    ]
+  );
+
+  // Today = 1 Jan 2027 morning, advance 5 Jan to 6 Jan -> 1 CL (5 Jan) + 1 LWP (6 Jan)
+  const jan5to6Plan = planLeaveSegments(
+    '2027-01-05',
+    '2027-01-06',
+    oneClRules,
+    [],
+    { timeZone: 'Asia/Kolkata', cutoffTime: '19:00', enabled: true, now: jan1Morning }
+  );
+  assert.equal(jan5to6Plan.isSplit, true);
+  assert.deepEqual(
+    jan5to6Plan.segments.map((s) => [s.leaveType, s.startDate, s.endDate, s.effectiveDays]),
+    [
+      ['CL', '2027-01-05', '2027-01-05', 1],
+      ['LWP', '2027-01-06', '2027-01-06', 1],
+    ]
+  );
+
+  // Short-notice after 7 PM on 24 Dec, apply 25-26 Dec -> 1 EL (25 Dec) + 1 CL (26 Dec)
   const afterCutoff = new Date('2026-12-24T16:00:00Z'); // 21:30 IST on Dec 24
   const shortPlan = planLeaveSegments(
     '2026-12-25',
@@ -446,8 +498,32 @@ test('planLeaveSegments splits multi-day FULL_DAY request into CL/EL + LWP inste
     { timeZone: 'Asia/Kolkata', cutoffTime: '19:00', enabled: true, now: afterCutoff }
   );
   assert.equal(shortPlan.isSplit, true);
-  assert.equal(shortPlan.segments[0].leaveType, 'EL');
-  assert.equal(shortPlan.segments[1].leaveType, 'LWP');
+  assert.deepEqual(
+    shortPlan.segments.map((s) => [s.leaveType, s.startDate, s.endDate, s.effectiveDays]),
+    [
+      ['EL', '2026-12-25', '2026-12-25', 1],
+      ['CL', '2026-12-26', '2026-12-26', 1],
+    ]
+  );
+
+  // If 1 CL is already used -> short-notice 1 Jan - 2 Jan still gets 1 EL (1 Jan) + 1 LWP (2 Jan)
+  const usedClInJan = [
+    leave({ id: 'used-jan-cl', leaveType: 'CL', days: 1, leaveMonth: '2027-01', startDate: '2027-01-10', endDate: '2027-01-10' }),
+  ];
+  const shortWithClUsed = planLeaveSegments(
+    '2027-01-01',
+    '2027-01-02',
+    oneClRules,
+    usedClInJan,
+    { timeZone: 'Asia/Kolkata', cutoffTime: '19:00', enabled: true, now: jan1Morning }
+  );
+  assert.deepEqual(
+    shortWithClUsed.segments.map((s) => [s.leaveType, s.startDate, s.endDate, s.effectiveDays]),
+    [
+      ['EL', '2027-01-01', '2027-01-01', 1],
+      ['LWP', '2027-01-02', '2027-01-02', 1],
+    ]
+  );
 
   // If 1 CL is already used -> no split, all LWP
   const usedClPlan = planLeaveSegments(

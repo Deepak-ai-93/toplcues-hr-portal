@@ -234,7 +234,7 @@ export const StaffLeavePage: React.FC = () => {
           </div>
           <div className="mt-1 text-2xl font-bold tabular-nums">{balance.clRemaining}</div>
           <div className="text-[11px] text-slate-400 mt-0.5">
-            {balance.clDays} CL + {balance.elWithinCl} EL used of {balance.clAllowed}
+            {balance.clDays} CL used of {balance.clAllowed}
           </div>
         </div>
         <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800">

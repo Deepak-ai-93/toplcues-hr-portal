@@ -127,7 +127,8 @@ export function summarizeLeaveBalance(
   const clDays = sum('CL');
   const elDays = sum('EL');
   const elWithinCl = Math.min(elDays, elAllowed);
-  const clRemaining = Math.max(0, clAllowed - clDays - elWithinCl);
+  // Independent monthly quotas: CL and EL each have their own monthly allowance.
+  const clRemaining = Math.max(0, clAllowed - clDays);
 
   return {
     month,
@@ -220,16 +221,11 @@ export function validateLeaveDraft(
   const elDays = existingEl + (draft.leaveType === 'EL' ? days : 0);
   const { clAllowed, elAllowed } = getLeaveAllowance(rules);
 
+  if (draft.leaveType === 'CL' && clDays > clAllowed) {
+    errors.push(`CL limit exceeded: ${clDays} of ${clAllowed} day(s) for ${month}.`);
+  }
   if (draft.leaveType === 'EL' && elDays > elAllowed) {
     errors.push(`EL limit exceeded: ${elDays} of ${elAllowed} day(s) for ${month}.`);
-  }
-  if (
-    (draft.leaveType === 'CL' || draft.leaveType === 'EL') &&
-    clDays + Math.min(elDays, elAllowed) > clAllowed
-  ) {
-    errors.push(
-      `CL limit exceeded: ${clDays} CL + ${Math.min(elDays, elAllowed)} EL (within CL allowance) exceeds ${clAllowed} days for ${month}.`
-    );
   }
 
   return errors;
@@ -283,7 +279,7 @@ export function determineAutoLeaveType(
       ? Math.max(1, countInclusiveDays(startDate, endDate))
       : 0.5;
   const balance = summarizeLeaveBalance(requests, rules, month);
-  const canUseEl = effectiveDays <= balance.clRemaining && effectiveDays <= balance.elRemaining;
+  const canUseEl = effectiveDays <= balance.elRemaining;
 
   if (isShortNotice && leaveDuration !== 'SECOND_HALF') {
     if (canUseEl) {
@@ -301,7 +297,7 @@ export function determineAutoLeaveType(
         leaveDuration,
         effectiveDays,
         label: 'Emergency Leave (EL)',
-        explanation: `Same-day or post-7 PM next-day leave is classified as Emergency Leave (${balance.clRemaining} CL/EL slot remaining).`,
+        explanation: `Same-day or post-7 PM next-day leave is classified as Emergency Leave (${balance.elRemaining} EL slot remaining).`,
       };
     }
 
@@ -314,7 +310,7 @@ export function determineAutoLeaveType(
           ? 'Full-Day Leave Without Pay (LWP — 1.0 day)'
           : 'Leave Without Pay (LWP)',
       explanation:
-        'Monthly CL/EL allowance is already used (CL + EL cannot exceed monthly allowance); classified as Leave Without Pay.',
+        'Monthly EL allowance is already used; short-notice leave is classified as Leave Without Pay.',
     };
   }
 
@@ -356,9 +352,12 @@ export interface AutoLeavePlan {
 }
 
 /**
- * Plans one or more leave requests for the selected date range so that
- * multi-day FULL_DAY requests automatically consume remaining whole-day
- * CL/EL balance first and place only the excess days into LWP.
+ * Plans one or more leave requests day-by-day for the selected date range:
+ * - Short-notice days (today, or tomorrow after 7 PM IST) consume EL quota first, then LWP.
+ * - Advance/normal future days consume CL quota first, then LWP.
+ * - CL and EL quotas are independent (e.g. 1 Jan -> EL, 2 Jan -> CL, 3 Jan -> LWP;
+ *   5 Jan -> CL, 6 Jan -> LWP).
+ * Consecutive days of the same leaveType are merged into clean segments.
  */
 export function planLeaveSegments(
   startDate: string,
@@ -383,64 +382,73 @@ export function planLeaveSegments(
   const sameMonth = Boolean(startDate && endDate && month === monthOf(endDate));
   const totalDays = leaveDuration === 'FULL_DAY' ? countInclusiveDays(startDate, endDate) : primary.effectiveDays;
 
-  if (leaveDuration === 'FULL_DAY' && sameMonth && totalDays > 1) {
+  if (leaveDuration === 'FULL_DAY' && sameMonth && totalDays >= 1) {
     const balance = summarizeLeaveBalance(requests, rules, month);
-    const isShortNotice = Boolean(cutoffConfig && isNextDayAfterCutoff(startDate, cutoffConfig));
+    let clRem = Math.floor(balance.clRemaining);
+    let elRem = Math.floor(balance.elRemaining);
 
-    // Only whole-day paid slots can split a FULL_DAY multi-day range cleanly
-    const paidType: LeaveType | null = isShortNotice
-      ? Math.floor(Math.min(balance.clRemaining, balance.elRemaining)) >= 1
-        ? 'EL'
-        : null
-      : Math.floor(balance.clRemaining) >= 1
-      ? 'CL'
-      : null;
+    const segments: PlannedLeaveSegment[] = [];
+    for (let i = 0; i < totalDays; i++) {
+      const dateStr = addDaysToIsoDate(startDate, i);
+      const isDayShortNotice = Boolean(cutoffConfig && isNextDayAfterCutoff(dateStr, cutoffConfig));
 
-    const maxPaidDays =
-      paidType === 'EL'
-        ? Math.floor(Math.min(balance.clRemaining, balance.elRemaining))
-        : paidType === 'CL'
-        ? Math.floor(balance.clRemaining)
-        : 0;
+      let dayType: LeaveType;
+      if (isDayShortNotice) {
+        if (elRem >= 1) {
+          dayType = 'EL';
+          elRem -= 1;
+        } else {
+          dayType = 'LWP';
+        }
+      } else {
+        if (clRem >= 1) {
+          dayType = 'CL';
+          clRem -= 1;
+        } else {
+          dayType = 'LWP';
+        }
+      }
 
-    if (paidType && maxPaidDays >= 1 && totalDays > maxPaidDays) {
-      const paidEndDate = addDaysToIsoDate(startDate, maxPaidDays - 1);
-      const lwpStartDate = addDaysToIsoDate(startDate, maxPaidDays);
-      const lwpDays = totalDays - maxPaidDays;
-
-      const paidLabel =
-        paidType === 'EL'
-          ? `Emergency Leave (EL — ${maxPaidDays} day${maxPaidDays === 1 ? '' : 's'})`
-          : `Casual Leave (CL — ${maxPaidDays} day${maxPaidDays === 1 ? '' : 's'})`;
-      const lwpLabel = `Leave Without Pay (LWP — ${lwpDays} day${lwpDays === 1 ? '' : 's'})`;
-
-      return {
-        segments: [
-          {
-            leaveType: paidType,
-            leaveDuration: 'FULL_DAY',
-            startDate,
-            endDate: paidEndDate,
-            effectiveDays: maxPaidDays,
-            label: paidLabel,
-          },
-          {
-            leaveType: 'LWP',
-            leaveDuration: 'FULL_DAY',
-            startDate: lwpStartDate,
-            endDate,
-            effectiveDays: lwpDays,
-            label: lwpLabel,
-          },
-        ],
-        isSplit: true,
-        totalDays,
-        primaryClassification: primary,
-        explanation: isShortNotice
-          ? `Uses your remaining ${maxPaidDays} ${paidType} day${maxPaidDays === 1 ? '' : 's'} first (short notice) and submits the remaining ${lwpDays} day${lwpDays === 1 ? '' : 's'} as LWP.`
-          : `Uses your remaining ${maxPaidDays} ${paidType} day${maxPaidDays === 1 ? '' : 's'} first and submits the remaining ${lwpDays} day${lwpDays === 1 ? '' : 's'} as LWP.`,
-      };
+      const last = segments[segments.length - 1];
+      if (last && last.leaveType === dayType) {
+        last.endDate = dateStr;
+        last.effectiveDays += 1;
+      } else {
+        segments.push({
+          leaveType: dayType,
+          leaveDuration: 'FULL_DAY',
+          startDate: dateStr,
+          endDate: dateStr,
+          effectiveDays: 1,
+          label: '',
+        });
+      }
     }
+
+    const labelFor = (type: LeaveType, days: number) => {
+      const unit = days === 1 ? 'day' : 'days';
+      if (type === 'EL') return `Emergency Leave (EL — ${days} ${unit})`;
+      if (type === 'CL') return `Casual Leave (CL — ${days} ${unit})`;
+      return `Leave Without Pay (LWP — ${days} ${unit})`;
+    };
+    segments.forEach((seg) => {
+      seg.label = labelFor(seg.leaveType, seg.effectiveDays);
+    });
+
+    const isSplit = segments.length > 1;
+    const summaryText = segments
+      .map((s) => `${s.effectiveDays} ${s.leaveType}`)
+      .join(' + ');
+
+    return {
+      segments,
+      isSplit,
+      totalDays,
+      primaryClassification: primary,
+      explanation: isSplit
+        ? `Auto-allocated across separate CL/EL quotas: ${summaryText}.`
+        : primary.explanation,
+    };
   }
 
   return {
@@ -476,13 +484,13 @@ interface LeaveErrorRule {
 
 const LEAVE_ERROR_RULES: LeaveErrorRule[] = [
   {
-    test: (m) => m.includes('cl limit exceeded') || m.includes('monthly cl/el allowance'),
+    test: (m) => m.includes('cl limit exceeded'),
     build: () => ({
-      title: 'Monthly Paid Leave (CL/EL) Limit Reached',
-      why: 'Company policy allows 1 paid leave day total per month (either 1 CL or 1 EL — not both). Your monthly allowance is already used.',
+      title: 'Monthly Casual Leave (CL) Limit Reached',
+      why: 'Company policy allows 1 Casual Leave (CL) per calendar month. Your monthly CL quota is already used.',
       steps: [
-        'Check your monthly balance shown in the info box below.',
-        'Submit this request as Leave Without Pay (LWP) (1× per-day salary deduction), or choose a date in the next month.',
+        'Check your monthly CL balance shown below.',
+        'Submit additional advance leave dates as Leave Without Pay (LWP) (1× per-day salary deduction), or choose a date in the next month.',
       ],
     }),
   },
@@ -490,7 +498,7 @@ const LEAVE_ERROR_RULES: LeaveErrorRule[] = [
     test: (m) => m.includes('el limit exceeded'),
     build: () => ({
       title: 'Monthly Emergency Leave (EL) Limit Reached',
-      why: 'Only 1 Emergency Leave (EL) per month is covered within your monthly paid leave allowance.',
+      why: 'Company policy allows 1 Emergency Leave (EL) per calendar month for short-notice requests.',
       steps: [
         'Additional short-notice leaves must be submitted as Leave Without Pay (LWP).',
         'Re-select your dates so the form classifies the request as LWP, then submit again.',

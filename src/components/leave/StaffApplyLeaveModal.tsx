@@ -5,7 +5,7 @@
 
 import { CalendarDays, CheckCircle2, Info, X } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
-import { applyLeave } from '../../lib/api';
+import { applyLeave, applyLeaveSegments } from '../../lib/api';
 import {
   countHourlyLeavesInMonth,
   formatLeaveError,
@@ -118,33 +118,33 @@ export const StaffApplyLeaveModal: React.FC<StaffApplyLeaveModalProps> = ({
 
     setSaving(true);
     setErrors([]);
-    const submittedLabels: string[] = [];
     try {
-      for (let idx = 0; idx < leavePlan.segments.length; idx++) {
-        const seg = leavePlan.segments[idx];
-        const segReason = leavePlan.isSplit
-          ? `${reason.trim()} [Auto-split ${idx + 1}/${leavePlan.segments.length}: ${seg.leaveType}]`
-          : reason.trim();
+      if (leavePlan.isSplit && leavePlan.segments.length > 1) {
+        await applyLeaveSegments({
+          segments: leavePlan.segments.map((seg, idx) => ({
+            leaveType: seg.leaveType,
+            leaveDuration: seg.leaveDuration,
+            leaveHours: seg.leaveDuration === 'HOURLY' ? seg.leaveHours : undefined,
+            startDate: seg.startDate,
+            endDate: seg.endDate,
+            reason: `${reason.trim()} [Auto-split ${idx + 1}/${leavePlan.segments.length}: ${seg.leaveType}]`,
+          })),
+        });
+      } else {
+        const seg = leavePlan.segments[0];
         await applyLeave({
           leaveType: seg.leaveType,
           leaveDuration: seg.leaveDuration,
           leaveHours: seg.leaveDuration === 'HOURLY' ? seg.leaveHours : undefined,
           startDate: seg.startDate,
           endDate: seg.endDate,
-          reason: segReason,
+          reason: reason.trim(),
         });
-        submittedLabels.push(`${seg.leaveType} (${seg.startDate}${seg.endDate !== seg.startDate ? ` to ${seg.endDate}` : ''})`);
       }
       onSubmitted(startDate);
     } catch (err) {
       const baseMsg = err instanceof Error ? err.message : 'Failed to submit leave request.';
-      if (submittedLabels.length > 0) {
-        setErrors([
-          `Submitted ${submittedLabels.join(', ')}, but the remaining part failed: ${baseMsg}`,
-        ]);
-      } else {
-        setErrors([baseMsg]);
-      }
+      setErrors([baseMsg]);
     } finally {
       setSaving(false);
     }

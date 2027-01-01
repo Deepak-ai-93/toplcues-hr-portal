@@ -78,9 +78,9 @@ I analysed the existing codebase, migrations, payroll calculations, bank storage
   - [x] Create read-only RPC `get_active_payroll_export(p_period_id text)` (role-restricted: `SUPER_ADMIN` for bank account column) that filters `s.status = 'Active'` at the SQL level, deduplicates by `staff_id`, and returns exact counts & totals matching the filtered list.
   - [x] Audit `persistPayrollDraft()` / totals helper so active-only totals match across Dashboard, Reports, Payroll, and Excel.
   - [x] Uses masked bank account number (`account_number_masked`) safely restricted to `SUPER_ADMIN` server-side.
-- [ ] **Atomic Multi-Segment Leave RPC (#6 — SKIPPED pending HR approval):**
-  - [ ] Add transactional RPC (e.g., `apply_leave_segments`) so multi-day auto-split leave requests commit all segments atomically or roll back completely (no partial submissions).
-  - [ ] *(Only if Decision 1 = Option B)* Implement Earned Leave / separate `1 EL + 1 CL` allowance in schema, RPCs, `leaveRules.ts`, `payrollCalculator.ts`, `pointsCalculator.ts`, and `HR_RULES_AND_POLICY.md`.
+- [x] **Atomic Multi-Segment Leave RPC & Independent CL/EL Quotas (#6):**
+  - [x] Added transactional `apply_leave_segments()` RPC so split leaves succeed/roll back atomically.
+  - [x] Updated `apply_leave`, `update_leave_record`, `leaveRules.ts`, `payrollCalculator.ts`, `StaffLeavePage.tsx`, `LeaveRequestsPage.tsx`, and `StaffApplyLeaveModal.tsx` so `CL` (1/month) and `EL` (1/month) are tracked independently (`1–3 Jan` same-day morning → `1 EL + 1 CL + 1 LWP`; `5–6 Jan` advance → `1 CL + 1 LWP`).
 
 ### Phase 2 — Active-Only Filtering, Totals & Excel Export (#1, #2, #3, #5)
 - [x] **[ReportsPage.tsx](file:///D:/Prakash/hr-topclues/src/pages/admin/ReportsPage.tsx):**

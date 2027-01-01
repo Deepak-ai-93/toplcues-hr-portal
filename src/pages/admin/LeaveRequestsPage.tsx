@@ -1143,7 +1143,7 @@ export const LeaveRequestsPage: React.FC = () => {
                   <div className="pt-2 mt-1 border-t border-slate-200 dark:border-slate-700 flex justify-between">
                     <span className="text-slate-500">CL used / allowed</span>
                     <span className="font-mono">
-                      {reviewBalance.clDays} + {reviewBalance.elWithinCl} EL / {reviewBalance.clAllowed}
+                      {reviewBalance.clDays} / {reviewBalance.clAllowed}
                     </span>
                   </div>
                   <div className="flex justify-between">
@@ -1156,12 +1156,16 @@ export const LeaveRequestsPage: React.FC = () => {
                     <span className="text-slate-500">LWP days</span>
                     <span className="font-mono">{reviewBalance.lwpDays}</span>
                   </div>
-                  {(reviewing.leaveType === 'CL' || reviewing.leaveType === 'EL') &&
-                    reviewBalance.clDays + reviewBalance.elWithinCl > reviewBalance.clAllowed && (
-                      <div className="mt-2 p-2 rounded bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-[11px] text-rose-700 dark:text-rose-300">
-                        Combined CL ({reviewBalance.clDays}) + EL ({reviewBalance.elWithinCl}) exceeds the monthly allowance ({reviewBalance.clAllowed}). Approval is blocked.
-                      </div>
-                    )}
+                  {reviewing.leaveType === 'CL' && reviewBalance.clDays > reviewBalance.clAllowed && (
+                    <div className="mt-2 p-2 rounded bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-[11px] text-rose-700 dark:text-rose-300">
+                      CL ({reviewBalance.clDays}) exceeds monthly allowance ({reviewBalance.clAllowed}). Approval is blocked.
+                    </div>
+                  )}
+                  {reviewing.leaveType === 'EL' && reviewBalance.elDays > reviewBalance.elAllowed && (
+                    <div className="mt-2 p-2 rounded bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-[11px] text-rose-700 dark:text-rose-300">
+                      EL ({reviewBalance.elDays}) exceeds monthly allowance ({reviewBalance.elAllowed}). Approval is blocked.
+                    </div>
+                  )}
                 </>
               )}
             </div>
