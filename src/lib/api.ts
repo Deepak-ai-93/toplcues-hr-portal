@@ -501,6 +501,80 @@ export async function listPayrollRecords(periodId: string): Promise<PayrollRecor
   return rows.map(normalizeRecord);
 }
 
+export interface ActivePayrollExportRow {
+  staffId: string;
+  employeeCode: string;
+  fullName: string;
+  department: string;
+  designation: string;
+  accountHolderName: string;
+  bankName: string;
+  accountNumberMasked: string;
+  ifsc: string;
+  mobile: string;
+  email: string;
+  monthlySalary: number;
+  payrollDays: number;
+  lwpDays: number;
+  clDays: number;
+  elCount: number;
+  lateCount: number;
+  extraBreakHours: number;
+  earlyLeaveHours: number;
+  extraPayment: number;
+  extraHours: number;
+  extraHoursClaim: number;
+  holidayWorkingDays: number;
+  holidayWorkingHours: number;
+  outdoorWorkingDays: number;
+  outstationNightStayDays: number;
+  outdoorClaim: number;
+  expenseClaimsTotal: number;
+  grossAdditions: number;
+  totalDeductions: number;
+  netSalary: number;
+  remarks: string;
+}
+
+/**
+ * Fetches active-only payroll export rows directly from Postgres (status = 'Active',
+ * deduplicated by staff_id). Bank account fields are restricted to SUPER_ADMIN server-side.
+ */
+export async function getActivePayrollExport(periodId: string): Promise<ActivePayrollExportRow[]> {
+  const { data, error } = await supabase.rpc('get_active_payroll_export', {
+    p_period_id: periodId,
+  });
+  if (error) throw new Error(error.message);
+  const rows = ((data ?? []) as Record<string, unknown>[]).map((row) =>
+    camelize<ActivePayrollExportRow>(row)
+  );
+  return rows
+    .map((r: ActivePayrollExportRow) => ({
+      ...r,
+      monthlySalary: num(r.monthlySalary),
+      payrollDays: num(r.payrollDays) || 30,
+      lwpDays: num(r.lwpDays),
+      clDays: num(r.clDays),
+      elCount: num(r.elCount),
+      lateCount: num(r.lateCount),
+      extraBreakHours: num(r.extraBreakHours),
+      earlyLeaveHours: num(r.earlyLeaveHours),
+      extraPayment: num(r.extraPayment),
+      extraHours: num(r.extraHours),
+      extraHoursClaim: num(r.extraHoursClaim),
+      holidayWorkingDays: num(r.holidayWorkingDays),
+      holidayWorkingHours: num(r.holidayWorkingHours),
+      outdoorWorkingDays: num(r.outdoorWorkingDays),
+      outstationNightStayDays: num(r.outstationNightStayDays),
+      outdoorClaim: num(r.outdoorClaim),
+      expenseClaimsTotal: num(r.expenseClaimsTotal),
+      grossAdditions: num(r.grossAdditions),
+      totalDeductions: num(r.totalDeductions),
+      netSalary: num(r.netSalary),
+    }))
+    .sort((a, b) => a.employeeCode.localeCompare(b.employeeCode));
+}
+
 export async function getPayrollRecord(periodId: string, staffId: string): Promise<PayrollRecord | null> {
   const { data, error } = await supabase
     .from('payroll_records')

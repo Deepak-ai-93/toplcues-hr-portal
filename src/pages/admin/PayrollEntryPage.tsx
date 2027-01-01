@@ -23,9 +23,11 @@ import {
   Unlock
 } from 'lucide-react';
 import React, { useEffect, useMemo, useState } from 'react';
+import * as XLSX from 'xlsx';
 import { CompanySettings, ExpenseClaim, LeaveRequest, PayrollCalculationBreakdown, PayrollPeriod, PayrollRecord, PayrollRuleConfig, StaffProfile, TermsVersion } from '../../types';
 import {
   calculateStaffPointsForPeriod,
+  getActivePayrollExport,
   getCompanySettings,
   getLatestPublishedTerms,
   getPayrollPeriod,
@@ -67,8 +69,11 @@ export const PayrollEntryPage: React.FC = () => {
 
   const [periodId, setPeriodId] = useState<string>(() => getCurrentIstPeriodId());
   const [knownPeriodIds, setKnownPeriodIds] = useState<string[]>([]);
+  const [payrollTab, setPayrollTab] = useState<'current' | 'old'>('current');
   const [period, setPeriod] = useState<PayrollPeriod | null>(null);
   const [records, setRecords] = useState<PayrollRecord[]>([]);
+  const [oldStaffRecords, setOldStaffRecords] = useState<PayrollRecord[]>([]);
+  const [oldStaffList, setOldStaffList] = useState<StaffProfile[]>([]);
   const [staffList, setStaffList] = useState<StaffProfile[]>([]);
   const [companySettings, setCompanySettings] = useState<CompanySettings | null>(null);
   const [terms, setTerms] = useState<TermsVersion | null>(null);
@@ -165,14 +170,13 @@ export const PayrollEntryPage: React.FC = () => {
         listPayrollPeriods().catch(() => [] as PayrollPeriod[]),
       ]);
       setKnownPeriodIds(allPeriods.map((p) => p.id));
-      const existingRecordIds = new Set(existingRecords.map((r) => r.staffId));
-      const payrollEligibleStaff = allStaff.filter((s) => {
-        if (s.status === 'Active') return true;
-        if (existingRecordIds.has(s.id)) return true;
-        if (s.leavingDate && s.leavingDate.slice(0, 7) >= pId) return true;
-        return false;
-      });
-      setStaffList(payrollEligibleStaff);
+      const activeStaffOnly = allStaff.filter((s) => s.status === 'Active');
+      const inactiveStaffOnly = allStaff.filter((s) => s.status !== 'Active');
+      const inactiveIds = new Set(inactiveStaffOnly.map((s) => s.id));
+      setStaffList(activeStaffOnly);
+      setOldStaffList(inactiveStaffOnly);
+      setOldStaffRecords(existingRecords.filter((r) => inactiveIds.has(r.staffId)));
+      const payrollEligibleStaff = activeStaffOnly;
 
       // 4. Load Period definition or create if missing
       const existingPeriod = allPeriods.find((p) => p.id === pId) || (await getPayrollPeriod(pId));
@@ -476,17 +480,19 @@ export const PayrollEntryPage: React.FC = () => {
     let sumDed = 0;
     let sumNet = 0;
 
-    const recordsToSave = records.map((r) => {
-      sumBase += r.monthlySalary || 0;
-      sumAdd += r.grossAdditions || 0;
-      sumDed += r.totalDeductions || 0;
-      sumNet += r.netSalary || 0;
-      return {
-        ...r,
-        ruleVersionId: rules.id,
-        updatedAt: now,
-      };
-    });
+    const recordsToSave = records
+      .filter((r) => staffList.some((s) => s.id === r.staffId && s.status === 'Active'))
+      .map((r) => {
+        sumBase += r.monthlySalary || 0;
+        sumAdd += r.grossAdditions || 0;
+        sumDed += r.totalDeductions || 0;
+        sumNet += r.netSalary || 0;
+        return {
+          ...r,
+          ruleVersionId: rules.id,
+          updatedAt: now,
+        };
+      });
 
     const nextStatus = period.status === 'Draft' ? 'Calculated' : period.status;
     await savePayrollRecords(recordsToSave);
@@ -669,21 +675,97 @@ export const PayrollEntryPage: React.FC = () => {
     setTimeout(() => setSaveStatus(null), 3500);
   }
 
-  function handleDownloadPayrollCSV() {
-    if (records.length === 0) return;
-    const days = period?.daysInMonth || getDaysInPeriod(periodId);
-    const header =
-      'Employee Code,Full Name,Department,Base Salary,Present Days,LWP,CL,EL,Late,Extra Break Hrs,Early Leave Hrs,Extra Pay,OT Hrs,Extra Hours Claim,Hol Days,Outdoor Days,Night Stay Days,Outdoor Claim,Hol Hrs,Expenses/Incentives,+Additions,-Deductions,Net Payout,Remarks';
-    const rows = records.map((r) => {
-      const presentDays = Math.max(0, roundToPaise(days - (r.lwpDays || 0) - (r.clDays || 0) - (r.elCount || 0)));
-      const safeRemarks = (r.remarks || '').replace(/"/g, '""');
-      return `"${r.employeeCode}","${r.fullName}","${r.department}",${r.monthlySalary},${presentDays},${r.lwpDays || 0},${r.clDays || 0},${r.elCount || 0},${r.lateCount || 0},${r.extraBreakHours || 0},${r.earlyLeaveHours || 0},${r.extraPayment || 0},${r.extraHours || 0},${r.extraHoursClaim || 0},${r.holidayWorkingDays || 0},${r.outdoorWorkingDays || 0},${r.outstationNightStayDays || 0},${r.outdoorClaim || 0},${r.holidayWorkingHours || 0},${r.expenseClaimsTotal || 0},${r.grossAdditions || 0},${r.totalDeductions || 0},${r.netSalary || 0},"${safeRemarks}"`;
+  async function handleDownloadPayrollExcel() {
+    if (!periodId) return;
+    try {
+      const activeRows = await getActivePayrollExport(periodId);
+      if (activeRows.length === 0) {
+        alert('No active employees found for this payroll period.');
+        return;
+      }
+      const header = [
+        'Employee Code',
+        'Full Name',
+        'Department',
+        ...(isSuperAdmin ? ['Bank Account Number'] : []),
+        'Base Salary',
+        'Present Days',
+        'LWP',
+        'CL',
+        'EL',
+        'Late',
+        'Extra Break Hrs',
+        'Early Leave Hrs',
+        'Extra Pay',
+        'OT Hrs',
+        'Extra Hours Claim',
+        'Hol Days',
+        'Outdoor Days',
+        'Night Stay Days',
+        'Outdoor Claim',
+        'Hol Hrs',
+        'Expenses/Incentives',
+        '+Additions',
+        '-Deductions',
+        'Net Payout',
+        'Remarks',
+      ];
+      const dataRows = activeRows.map((r) => {
+        const presentDays = Math.max(0, roundToPaise((r.payrollDays || 30) - (r.lwpDays || 0) - (r.clDays || 0) - (r.elCount || 0)));
+        return [
+          r.employeeCode,
+          r.fullName,
+          r.department,
+          ...(isSuperAdmin ? [r.accountNumberMasked || ''] : []),
+          r.monthlySalary,
+          presentDays,
+          r.lwpDays || 0,
+          r.clDays || 0,
+          r.elCount || 0,
+          r.lateCount || 0,
+          r.extraBreakHours || 0,
+          r.earlyLeaveHours || 0,
+          r.extraPayment || 0,
+          r.extraHours || 0,
+          r.extraHoursClaim || 0,
+          r.holidayWorkingDays || 0,
+          r.outdoorWorkingDays || 0,
+          r.outstationNightStayDays || 0,
+          r.outdoorClaim || 0,
+          r.holidayWorkingHours || 0,
+          r.expenseClaimsTotal || 0,
+          r.grossAdditions || 0,
+          r.totalDeductions || 0,
+          r.netSalary || 0,
+          r.remarks || '',
+        ];
+      });
+      const ws = XLSX.utils.aoa_to_sheet([header, ...dataRows]);
+      ws['!cols'] = header.map((col) => ({ wch: Math.max(12, Math.min(28, col.length + 4)) }));
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Active Payroll');
+      XLSX.writeFile(wb, `Topclues_Payroll_${periodId}_Active.xlsx`);
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Failed to export active payroll Excel.');
+    }
+  }
+
+  function handleDownloadOldStaffSlip(record: PayrollRecord) {
+    if (!companySettings) return;
+    const monthName = period?.month || 'Period';
+    const year = period?.year || Number(periodId.slice(0, 4)) || new Date().getFullYear();
+    const slipNumber = `TCS-${periodId}-${record.employeeCode}-v${record.slipVersion || 1}`;
+    const doc = generateSalarySlipPDF({
+      record,
+      monthName,
+      year,
+      company: companySettings,
+      terms: terms || undefined,
+      slipNumber,
+      version: record.slipVersion || 1,
+      rules,
     });
-    const blob = new Blob([`${header}\n${rows.join('\n')}`], { type: 'text/csv;charset=utf-8;' });
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    link.download = `Topclues_Payroll_${periodId}.csv`;
-    link.click();
+    doc.save(getSalarySlipFileName(record.fullName, monthName, year));
   }
 
   // Batch Generate Salary Slips
@@ -940,12 +1022,12 @@ export const PayrollEntryPage: React.FC = () => {
           )}
 
           <button
-            onClick={handleDownloadPayrollCSV}
+            onClick={handleDownloadPayrollExcel}
             disabled={records.length === 0}
             className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 disabled:opacity-50"
           >
             <Download className="w-3.5 h-3.5" />
-            <span>Payroll Report</span>
+            <span>Payroll Report (Excel)</span>
           </button>
 
           <button
@@ -999,7 +1081,136 @@ export const PayrollEntryPage: React.FC = () => {
         </div>
       )}
 
-      {/* Main High-Density Calculation Grid */}
+      {/* Current Active Payroll vs Old Staff Tab Switcher (matches Staff Directory) */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <button
+            type="button"
+            onClick={() => setPayrollTab('current')}
+            className={`px-3 py-1.5 rounded-lg font-medium transition-colors ${
+              payrollTab === 'current'
+                ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
+                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            Active Payroll ({records.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setPayrollTab('old')}
+            className={`px-3 py-1.5 rounded-lg font-medium transition-colors ${
+              payrollTab === 'old'
+                ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
+                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            Old Staff ({oldStaffList.length})
+          </button>
+        </div>
+        <div className="text-xs text-slate-500 dark:text-slate-400">
+          {payrollTab === 'current' ? (
+            <>
+              Active Base Total:{' '}
+              <span className="font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+                {formatIndianCurrency(records.reduce((s, r) => s + (r.monthlySalary || 0), 0))}
+              </span>
+            </>
+          ) : (
+            <span>Read-only historical payroll &amp; slips (excluded from current monthly totals)</span>
+          )}
+        </div>
+      </div>
+
+      {payrollTab === 'old' ? (
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-xs">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-slate-500 uppercase tracking-wider text-[11px]">
+                <tr>
+                  <th className="py-3 px-4 font-semibold">Employee</th>
+                  <th className="py-3 px-4 font-semibold">Status</th>
+                  <th className="py-3 px-4 font-semibold">Leaving Date</th>
+                  <th className="py-3 px-4 font-semibold text-right">Last Base</th>
+                  <th className="py-3 px-4 font-semibold text-right">{period?.month || periodId} Net</th>
+                  <th className="py-3 px-4 font-semibold">Slip Status</th>
+                  <th className="py-3 px-4 font-semibold text-right">Historical Slip</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {oldStaffList.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-8 text-center text-slate-400">
+                      No old / inactive staff records found.
+                    </td>
+                  </tr>
+                ) : (
+                  oldStaffList.map((member) => {
+                    const rec = oldStaffRecords.find((r) => r.staffId === member.id);
+                    return (
+                      <tr key={member.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40">
+                        <td className="py-3 px-4">
+                          <div className="font-semibold text-slate-900 dark:text-slate-100">{member.fullName}</div>
+                          <div className="text-[11px] font-mono text-slate-400">
+                            {member.employeeCode} · {member.department}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                              member.status === 'Left'
+                                ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300'
+                                : 'bg-rose-100 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300'
+                            }`}
+                          >
+                            {member.status}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-slate-600 dark:text-slate-300 font-mono text-[11px]">
+                          {member.leavingDate ? member.leavingDate.slice(0, 10) : '-'}
+                        </td>
+                        <td className="py-3 px-4 text-right tabular-nums text-slate-700 dark:text-slate-300">
+                          {formatIndianCurrency(rec ? rec.monthlySalary : member.monthlySalary || 0)}
+                        </td>
+                        <td className="py-3 px-4 text-right tabular-nums font-semibold text-slate-900 dark:text-slate-100">
+                          {rec ? formatIndianCurrency(rec.netSalary) : <span className="text-slate-400 font-normal">No record</span>}
+                        </td>
+                        <td className="py-3 px-4 text-[11px] text-slate-600 dark:text-slate-300">
+                          {rec ? `${rec.slipStatus} (v${rec.slipVersion || 1})` : '—'}
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          {rec ? (
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setPreviewRecord(rec)}
+                                className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+                                title="View Historical Breakdown"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDownloadOldStaffSlip(rec)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700"
+                              >
+                                <Download className="w-3 h-3" />
+                                PDF
+                              </button>
+                            </div>
+                          ) : (
+                            <span className="text-[11px] text-slate-400">No slip</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : (
+      /* Main High-Density Calculation Grid */
       <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-xs">
         <div className="overflow-auto max-h-[72vh]">
           <table className="w-full text-left text-xs whitespace-nowrap border-separate border-spacing-0">
@@ -1562,6 +1773,7 @@ export const PayrollEntryPage: React.FC = () => {
           </div>
         </div>
       </div>
+      )}
 
       {/* DETAILED FORMULA BREAKDOWN MODAL */}
       {previewRecord && (

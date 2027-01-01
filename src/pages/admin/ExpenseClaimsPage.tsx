@@ -13,7 +13,14 @@ import {
   submitExpenseClaim,
 } from '../../lib/api';
 import { useAuth } from '../../lib/authContext';
-import { DEFAULT_PAYROLL_RULES, formatIndianCurrency, getDaysInPeriod, roundToPaise } from '../../lib/payrollCalculator';
+import {
+  DEFAULT_PAYROLL_RULES,
+  formatIndianCurrency,
+  getCurrentIstMonthRange,
+  getDaysInPeriod,
+  isDateInCurrentIstMonth,
+  roundToPaise,
+} from '../../lib/payrollCalculator';
 import type {
   ExpenseClaim,
   ExpenseClaimStatus,
@@ -66,9 +73,8 @@ export const ExpenseClaimsPage: React.FC = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedStaffId, setSelectedStaffId] = useState('');
   const [claimType, setClaimType] = useState<ExpenseClaimType>('OUTDOOR_DAY');
-  const [expenseDate, setExpenseDate] = useState(() =>
-    new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
-  );
+  const monthRange = useMemo(() => getCurrentIstMonthRange(), []);
+  const [expenseDate, setExpenseDate] = useState(() => getCurrentIstMonthRange().today);
   const [outdoorUnits, setOutdoorUnits] = useState('1');
   const [extraMinutes, setExtraMinutes] = useState('60');
   const [holidayDays, setHolidayDays] = useState('1');
@@ -150,6 +156,12 @@ export const ExpenseClaimsPage: React.FC = () => {
     }
     if (isHolidayHoursClaim && parsedHolidayMinutes < MIN_EXTRA_MINUTES) {
       setFormError('Minimum 30 minutes (0.5 hr) is required to claim holiday work hours.');
+      return;
+    }
+    if (!isDateInCurrentIstMonth(expenseDate)) {
+      setFormError(
+        `Expense date must be within the current month (${monthRange.firstDate} to ${monthRange.lastDate}).`
+      );
       return;
     }
     if (isHolidayDayClaim && parsedHolidayDays <= 0) {
@@ -545,10 +557,15 @@ export const ExpenseClaimsPage: React.FC = () => {
                   <input
                     type="date"
                     required
+                    min={monthRange.firstDate}
+                    max={monthRange.lastDate}
                     value={expenseDate}
                     onChange={(e) => setExpenseDate(e.target.value)}
                     className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
                   />
+                  <p className="text-[10px] text-slate-400 mt-0.5">
+                    Allowed: {monthRange.firstDate} to {monthRange.lastDate}
+                  </p>
                 </div>
                 {isOutdoorClaim ? (
                   <div>

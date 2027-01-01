@@ -31,7 +31,7 @@ export const SalarySlipsPage: React.FC = () => {
   const [periodId, setPeriodId] = useState<string>('');
   const [records, setRecords] = useState<PayrollRecord[]>([]);
   const [staffById, setStaffById] = useState<Map<string, StaffProfile>>(new Map());
-  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'INACTIVE'>('ALL');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'INACTIVE'>('ACTIVE');
   const [company, setCompanySettings] = useState<CompanySettings | null>(null);
   const [terms, setTerms] = useState<TermsVersion | null>(null);
   const [rules, setRules] = useState<PayrollRuleConfig>(DEFAULT_PAYROLL_RULES);

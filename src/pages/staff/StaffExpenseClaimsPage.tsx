@@ -13,7 +13,14 @@ import {
   updateExpenseClaim,
 } from '../../lib/api';
 import { useAuth } from '../../lib/authContext';
-import { DEFAULT_PAYROLL_RULES, formatIndianCurrency, getDaysInPeriod, roundToPaise } from '../../lib/payrollCalculator';
+import {
+  DEFAULT_PAYROLL_RULES,
+  formatIndianCurrency,
+  getCurrentIstMonthRange,
+  getDaysInPeriod,
+  isDateInCurrentIstMonth,
+  roundToPaise,
+} from '../../lib/payrollCalculator';
 import type { ExpenseClaim, ExpenseClaimStatus, ExpenseClaimType, PayrollRuleConfig } from '../../types';
 
 const STATUS_LABELS: Record<ExpenseClaimStatus, string> = {
@@ -60,8 +67,9 @@ export const StaffExpenseClaimsPage: React.FC = () => {
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingClaim, setEditingClaim] = useState<ExpenseClaim | null>(null);
+  const monthRange = useMemo(() => getCurrentIstMonthRange(), []);
   const [claimType, setClaimType] = useState<ExpenseClaimType>('OUTDOOR_DAY');
-  const [expenseDate, setExpenseDate] = useState(new Date().toISOString().slice(0, 10));
+  const [expenseDate, setExpenseDate] = useState(() => getCurrentIstMonthRange().today);
   const [outdoorUnits, setOutdoorUnits] = useState('1');
   const [extraMinutes, setExtraMinutes] = useState('60');
   const [holidayDays, setHolidayDays] = useState('1');
@@ -142,7 +150,7 @@ export const StaffExpenseClaimsPage: React.FC = () => {
   function openNewModal() {
     setEditingClaim(null);
     setClaimType('OUTDOOR_DAY');
-    setExpenseDate(new Date().toISOString().slice(0, 10));
+    setExpenseDate(getCurrentIstMonthRange().today);
     setOutdoorUnits('1');
     setExtraMinutes('60');
     setHolidayDays('1');
@@ -195,6 +203,12 @@ export const StaffExpenseClaimsPage: React.FC = () => {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setFormError(null);
+    if (!isDateInCurrentIstMonth(expenseDate)) {
+      setFormError(
+        `Expense date must be within the current month (${monthRange.firstDate} to ${monthRange.lastDate}).`
+      );
+      return;
+    }
     if (isExtraHoursClaim && parsedExtraMinutes < MIN_EXTRA_MINUTES) {
       setFormError('Minimum 30 minutes (0.5 hr) is required to claim extra hours. Claims below 30 minutes are not allowed.');
       return;
@@ -482,10 +496,15 @@ export const StaffExpenseClaimsPage: React.FC = () => {
                   <input
                     type="date"
                     required
+                    min={monthRange.firstDate}
+                    max={monthRange.lastDate}
                     value={expenseDate}
                     onChange={(e) => setExpenseDate(e.target.value)}
                     className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
                   />
+                  <p className="text-[10px] text-slate-400 mt-0.5">
+                    Allowed: {monthRange.firstDate} to {monthRange.lastDate}
+                  </p>
                 </div>
                 {isOutdoorClaim ? (
                   <div>

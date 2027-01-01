@@ -375,6 +375,35 @@ export function getCurrentIstPeriodId(now: Date = new Date()): string {
   return now.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }).slice(0, 7);
 }
 
+export interface IstMonthDateRange {
+  today: string;
+  firstDate: string;
+  lastDate: string;
+  periodId: string;
+}
+
+/**
+ * Returns today's date plus the first and last calendar date of the current
+ * month in Asia/Kolkata timezone (auto-updates on the 1st of every month).
+ */
+export function getCurrentIstMonthRange(now: Date = new Date()): IstMonthDateRange {
+  const today = now.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const periodId = today.slice(0, 7);
+  const days = getDaysInPeriod(periodId);
+  return {
+    today,
+    firstDate: `${periodId}-01`,
+    lastDate: `${periodId}-${String(days).padStart(2, '0')}`,
+    periodId,
+  };
+}
+
+export function isDateInCurrentIstMonth(isoDate: string, now: Date = new Date()): boolean {
+  if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return false;
+  const { firstDate, lastDate } = getCurrentIstMonthRange(now);
+  return isoDate >= firstDate && isoDate <= lastDate;
+}
+
 export function formatPayrollPeriodLabel(periodId: string): string {
   const match = PERIOD_ID_RE.exec(periodId);
   if (!match) return periodId;

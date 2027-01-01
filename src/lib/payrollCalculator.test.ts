@@ -11,7 +11,9 @@ import {
   calculatePayroll,
   computeDailyExtraBreakMinutes,
   formatIndianCurrency,
+  getCurrentIstMonthRange,
   getDaysInPeriod,
+  isDateInCurrentIstMonth,
   minutesToDecimalHours,
   roundToPaise
 } from './payrollCalculator.ts';
@@ -468,5 +470,28 @@ test('buildPayrollPeriodOptions starts from December 2026 and rolls forward acro
     order: 'asc',
   });
   assert.equal(leapFeb[1]?.label, 'February 2028 (29 Days)');
+});
+
+test('getCurrentIstMonthRange and isDateInCurrentIstMonth enforce current IST month', () => {
+  const janNow = new Date('2027-01-15T10:00:00+05:30');
+  assert.deepEqual(getCurrentIstMonthRange(janNow), {
+    today: '2027-01-15',
+    firstDate: '2027-01-01',
+    lastDate: '2027-01-31',
+    periodId: '2027-01',
+  });
+  assert.equal(isDateInCurrentIstMonth('2026-12-31', janNow), false);
+  assert.equal(isDateInCurrentIstMonth('2027-01-01', janNow), true);
+  assert.equal(isDateInCurrentIstMonth('2027-01-31', janNow), true);
+  assert.equal(isDateInCurrentIstMonth('2027-02-01', janNow), false);
+
+  // Automatic rollover on UTC 2027-01-31T20:00:00Z = IST 2027-02-01T01:30:00+05:30
+  const febRollover = new Date('2027-01-31T20:00:00Z');
+  assert.deepEqual(getCurrentIstMonthRange(febRollover), {
+    today: '2027-02-01',
+    firstDate: '2027-02-01',
+    lastDate: '2027-02-28',
+    periodId: '2027-02',
+  });
 });
 

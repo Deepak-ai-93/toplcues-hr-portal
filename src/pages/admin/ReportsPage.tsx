@@ -16,7 +16,7 @@ import {
 import React, { useEffect, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { PayrollPeriod, PayrollRecord, StaffProfile } from '../../types';
-import { listPayrollPeriods, listPayrollRecords, listStaff } from '../../lib/api';
+import { getActivePayrollExport, listPayrollPeriods, listPayrollRecords, listStaff } from '../../lib/api';
 import { logAuditEvent } from '../../lib/auditLogger';
 import { formatIndianCurrency } from '../../lib/payrollCalculator';
 import { useAuth } from '../../lib/authContext';
@@ -85,30 +85,43 @@ export const ReportsPage: React.FC = () => {
     URL.revokeObjectURL(url);
   }
 
-  // Export Standard CSV (Masked bank details)
+  const activeStaffIdSet = new Set(
+    staffList.filter((s) => s.status === 'Active').map((s) => s.id)
+  );
+  const activeRecordsMap = new Map<string, PayrollRecord>();
+  for (const r of records) {
+    if (staffList.length > 0 && !activeStaffIdSet.has(r.staffId)) continue;
+    if (!activeRecordsMap.has(r.staffId)) activeRecordsMap.set(r.staffId, r);
+  }
+  const activeRecords = Array.from(activeRecordsMap.values());
+
+  // Export Standard CSV (Active employees only; Bank Account Number restricted to Super Admin)
   function handleExportStandardCSV() {
     let header = '';
     let rows: string[] = [];
+    const bankHeader = isSuperAdmin ? ',Bank Account Number' : '';
+    const bankCell = (r: PayrollRecord) =>
+      isSuperAdmin ? `,"${String(r.accountNumberMasked || '').replace(/"/g, '""')}"` : '';
 
     if (activeReport === 'SUMMARY' || activeReport === 'LEDGER') {
-      header = 'Employee Code,Employee Name,Department,Designation,Monthly Base,LWP Deduct,Excess CL Deduct,Extra EL Deduct,Late Deduct,Break Deduct,Early Leave Deduct,Extra Payment,Overtime,Extra Hours Claim,Holiday Day Pymt,Holiday Hourly Pymt,Outdoor Pymt,Night Stay Pymt,Outdoor Claim,Expenses/Incentives,Gross Additions,Total Deductions,Net Salary';
-      rows = records.map((r) =>
-        `"${r.employeeCode}","${r.fullName}","${r.department}","${r.designation}",${r.monthlySalary},${r.lwpDeduction},${r.excessCLDeduction},${r.extraELDeduction},${r.lateDeduction},${r.extraBreakDeduction},${r.earlyLeaveDeduction},${r.extraPayment || 0},${r.extraHoursPayment},${r.extraHoursClaim || 0},${r.holidayDayPayment},${r.holidayHourlyPayment || 0},${r.outdoorPayment},${r.outstationNightStayPayment || 0},${r.outdoorClaim || 0},${r.expenseClaimsTotal || 0},${r.grossAdditions},${r.totalDeductions},${r.netSalary}`
+      header = `Employee Code,Employee Name,Department,Designation,Monthly Base,LWP Deduct,Excess CL Deduct,Extra EL Deduct,Late Deduct,Break Deduct,Early Leave Deduct,Extra Payment,Overtime,Extra Hours Claim,Holiday Day Pymt,Holiday Hourly Pymt,Outdoor Pymt,Night Stay Pymt,Outdoor Claim,Expenses/Incentives,Gross Additions,Total Deductions,Net Salary${bankHeader}`;
+      rows = activeRecords.map((r) =>
+        `"${r.employeeCode}","${r.fullName}","${r.department}","${r.designation}",${r.monthlySalary},${r.lwpDeduction},${r.excessCLDeduction},${r.extraELDeduction},${r.lateDeduction},${r.extraBreakDeduction},${r.earlyLeaveDeduction},${r.extraPayment || 0},${r.extraHoursPayment},${r.extraHoursClaim || 0},${r.holidayDayPayment},${r.holidayHourlyPayment || 0},${r.outdoorPayment},${r.outstationNightStayPayment || 0},${r.outdoorClaim || 0},${r.expenseClaimsTotal || 0},${r.grossAdditions},${r.totalDeductions},${r.netSalary}${bankCell(r)}`
       );
     } else if (activeReport === 'ADDITIONS') {
-      header = 'Employee Code,Employee Name,Department,Extra Payment,OT Hrs,OT Pymt,Extra Hours Claim,Holiday Days,Holiday Day Pymt,Holiday Hrs,Holiday Hourly Pymt,Outdoor Days,Outdoor Pymt,Night Stay Days,Night Stay Pymt,Outdoor Claim,Expenses/Incentives,Gross Additions';
-      rows = records.map((r) =>
-        `"${r.employeeCode}","${r.fullName}","${r.department}",${r.extraPayment || 0},${r.extraHours || 0},${r.extraHoursPayment || 0},${r.extraHoursClaim || 0},${r.holidayWorkingDays || 0},${r.holidayDayPayment || 0},${r.holidayWorkingHours || 0},${r.holidayHourlyPayment || 0},${r.outdoorWorkingDays || 0},${r.outdoorPayment || 0},${r.outstationNightStayDays || 0},${r.outstationNightStayPayment || 0},${r.outdoorClaim || 0},${r.expenseClaimsTotal || 0},${r.grossAdditions || 0}`
+      header = `Employee Code,Employee Name,Department,Extra Payment,OT Hrs,OT Pymt,Extra Hours Claim,Holiday Days,Holiday Day Pymt,Holiday Hrs,Holiday Hourly Pymt,Outdoor Days,Outdoor Pymt,Night Stay Days,Night Stay Pymt,Outdoor Claim,Expenses/Incentives,Gross Additions${bankHeader}`;
+      rows = activeRecords.map((r) =>
+        `"${r.employeeCode}","${r.fullName}","${r.department}",${r.extraPayment || 0},${r.extraHours || 0},${r.extraHoursPayment || 0},${r.extraHoursClaim || 0},${r.holidayWorkingDays || 0},${r.holidayDayPayment || 0},${r.holidayWorkingHours || 0},${r.holidayHourlyPayment || 0},${r.outdoorWorkingDays || 0},${r.outdoorPayment || 0},${r.outstationNightStayDays || 0},${r.outstationNightStayPayment || 0},${r.outdoorClaim || 0},${r.expenseClaimsTotal || 0},${r.grossAdditions || 0}${bankCell(r)}`
       );
     } else if (activeReport === 'ATTENDANCE') {
-      header = 'Employee Code,Employee Name,Department,LWP Days,CL Days,EL Count,Late Count,Extra Break Hrs,Early Leave Hrs,OT Hrs,Holiday Days,Holiday Hrs,Outdoor Days,Night Stay Days';
-      rows = records.map((r) =>
-        `"${r.employeeCode}","${r.fullName}","${r.department}",${r.lwpDays || 0},${r.clDays || 0},${r.elCount || 0},${r.lateCount || 0},${r.extraBreakHours || 0},${r.earlyLeaveHours || 0},${r.extraHours || 0},${r.holidayWorkingDays || 0},${r.holidayWorkingHours || 0},${r.outdoorWorkingDays || 0},${r.outstationNightStayDays || 0}`
+      header = `Employee Code,Employee Name,Department,LWP Days,CL Days,EL Count,Late Count,Extra Break Hrs,Early Leave Hrs,OT Hrs,Holiday Days,Holiday Hrs,Outdoor Days,Night Stay Days${bankHeader}`;
+      rows = activeRecords.map((r) =>
+        `"${r.employeeCode}","${r.fullName}","${r.department}",${r.lwpDays || 0},${r.clDays || 0},${r.elCount || 0},${r.lateCount || 0},${r.extraBreakHours || 0},${r.earlyLeaveHours || 0},${r.extraHours || 0},${r.holidayWorkingDays || 0},${r.holidayWorkingHours || 0},${r.outdoorWorkingDays || 0},${r.outstationNightStayDays || 0}${bankCell(r)}`
       );
     } else {
-      header = 'Employee Code,Employee Name,Department,Monthly Base,Gross Additions,Total Deductions,Net Salary';
-      rows = records.map((r) =>
-        `"${r.employeeCode}","${r.fullName}","${r.department}",${r.monthlySalary},${r.grossAdditions},${r.totalDeductions},${r.netSalary}`
+      header = `Employee Code,Employee Name,Department,Monthly Base,Gross Additions,Total Deductions,Net Salary${bankHeader}`;
+      rows = activeRecords.map((r) =>
+        `"${r.employeeCode}","${r.fullName}","${r.department}",${r.monthlySalary},${r.grossAdditions},${r.totalDeductions},${r.netSalary}${bankCell(r)}`
       );
     }
 
@@ -117,6 +130,7 @@ export const ReportsPage: React.FC = () => {
   }
 
   // Super Admin Only: Export Bank Salary Excel (.xlsx) in exact bank upload format
+  // Strictly Active employees fetched from backend SQL RPC (get_active_payroll_export).
   function formatBankMobile(mobile?: string): string {
     const digits = (mobile || '').replace(/\D/g, '');
     if (digits.length > 10 && digits.startsWith('91')) return digits.slice(2);
@@ -125,11 +139,13 @@ export const ReportsPage: React.FC = () => {
   }
 
   async function handleExportBankSalaryExcel() {
-    if (!isSuperAdmin) return;
+    if (!isSuperAdmin || !periodId) return;
 
-    const recordByStaffId = new Map(records.map((r) => [r.staffId, r]));
-    const activeStaff = staffList.filter((s) => s.status === 'Active');
-    const sourceList = activeStaff.length > 0 ? activeStaff : staffList;
+    const activeExportRows = await getActivePayrollExport(periodId);
+    if (activeExportRows.length === 0) {
+      alert('No active employees found for this payroll period.');
+      return;
+    }
 
     const header = [
       'Name As per bank pass book',
@@ -143,21 +159,17 @@ export const ReportsPage: React.FC = () => {
       'Remark',
     ];
 
-    const dataRows = sourceList.map((s) => {
-      const rec = recordByStaffId.get(s.id);
-      const totalSalary = rec ? rec.netSalary : s.monthlySalary || 0;
-      return [
-        s.accountHolderName || s.fullName,
-        s.accountNumberMasked || '',
-        s.ifsc || '',
-        totalSalary,
-        '',
-        '',
-        formatBankMobile(s.mobile),
-        s.personalEmail || s.googleEmail || '',
-        'Salary',
-      ];
-    });
+    const dataRows = activeExportRows.map((row) => [
+      row.accountHolderName || row.fullName,
+      row.accountNumberMasked || '',
+      row.ifsc || '',
+      row.netSalary,
+      '',
+      '',
+      formatBankMobile(row.mobile),
+      row.email || '',
+      'Salary',
+    ]);
 
     const ws = XLSX.utils.aoa_to_sheet([header, ...dataRows]);
     ws['!cols'] = [
@@ -174,7 +186,7 @@ export const ReportsPage: React.FC = () => {
     const selectedPeriod = periods.find((p) => p.id === periodId);
     const periodLabel = selectedPeriod
       ? `${selectedPeriod.month}_${selectedPeriod.year}`.replace(/[^a-zA-Z0-9_-]+/g, '_')
-      : (periodId || 'All_Staff').replace(/[^a-zA-Z0-9_-]+/g, '_');
+      : (periodId || 'Active_Staff').replace(/[^a-zA-Z0-9_-]+/g, '_');
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Salary Payout');
     XLSX.writeFile(wb, `Topclues_Salary_Bank_Payout_${periodLabel}.xlsx`);
@@ -185,20 +197,22 @@ export const ReportsPage: React.FC = () => {
       actorRole: 'SUPER_ADMIN',
       action: 'EXPORT_BANK_SALARY_EXCEL',
       entityType: 'BANK',
-      entityId: periodId || 'ALL_STAFF',
+      entityId: periodId,
       details: {
         periodId,
         employeeCount: dataRows.length,
+        activeOnly: true,
       },
     }).catch(() => {});
   }
 
-  // Audited Bank Payment Export (Super Admin Only)
+  // Audited Bank Payment Export (Super Admin Only, Active Employees Only)
   async function handleConfirmBankPaymentExport() {
-    if (!isSuperAdmin || !bankExportReason.trim() || records.length === 0) return;
+    if (!isSuperAdmin || !bankExportReason.trim() || activeRecords.length === 0) return;
 
     setExportingBank(true);
     try {
+      const exportRows = await getActivePayrollExport(periodId);
       await logAuditEvent({
         actorUid: userProfile?.uid || 'SUPER_ADMIN',
         actorEmail: userProfile?.email || 'ceo@topclues.in',
@@ -208,15 +222,16 @@ export const ReportsPage: React.FC = () => {
         entityId: periodId,
         details: {
           periodId,
-          recordCount: records.length,
-          totalNetPayout: records.reduce((s, r) => s + r.netSalary, 0),
+          recordCount: exportRows.length,
+          totalNetPayout: exportRows.reduce((s, r) => s + r.netSalary, 0),
+          activeOnly: true,
           reason: bankExportReason.trim(),
         },
       });
 
       const header = 'Beneficiary Name,Account Number (Masked),IFSC Code,Amount,Payment Mode,Remarks';
-      const rows = records.map((r) => {
-        const safeName = String(r.fullName || '').replace(/"/g, '""');
+      const rows = exportRows.map((r) => {
+        const safeName = String(r.accountHolderName || r.fullName || '').replace(/"/g, '""');
         const safeAcc = String(r.accountNumberMasked || 'Not configured').replace(/"/g, '""');
         const safeIfsc = String(r.ifsc || 'Not configured').replace(/"/g, '""');
         return `"${safeName}","${safeAcc}","${safeIfsc}",${r.netSalary},"NEFT","Salary ${periodId}"`;
@@ -234,10 +249,10 @@ export const ReportsPage: React.FC = () => {
     }
   }
 
-  const totalBase = records.reduce((s, r) => s + (r.monthlySalary || 0), 0);
-  const totalAdd = records.reduce((s, r) => s + (r.grossAdditions || 0), 0);
-  const totalDed = records.reduce((s, r) => s + (r.totalDeductions || 0), 0);
-  const totalNet = records.reduce((s, r) => s + (r.netSalary || 0), 0);
+  const totalBase = activeRecords.reduce((s, r) => s + (r.monthlySalary || 0), 0);
+  const totalAdd = activeRecords.reduce((s, r) => s + (r.grossAdditions || 0), 0);
+  const totalDed = activeRecords.reduce((s, r) => s + (r.totalDeductions || 0), 0);
+  const totalNet = activeRecords.reduce((s, r) => s + (r.netSalary || 0), 0);
 
   return (
     <div className="space-y-6">
@@ -353,14 +368,14 @@ export const ReportsPage: React.FC = () => {
                     Loading report data...
                   </td>
                 </tr>
-              ) : records.length === 0 ? (
+              ) : activeRecords.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-8 text-center text-slate-400">
-                    No records found.
+                    No active employee records found.
                   </td>
                 </tr>
               ) : (
-                records.map((r) => (
+                activeRecords.map((r) => (
                   <tr key={r.staffId} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40">
                     <td className="py-3 px-4">
                       <div className="font-semibold text-slate-900 dark:text-slate-100">{r.fullName}</div>
@@ -397,7 +412,7 @@ export const ReportsPage: React.FC = () => {
             <tfoot className="bg-slate-50 dark:bg-slate-800/80 border-t-2 border-slate-300 dark:border-slate-700 font-bold text-slate-900 dark:text-slate-100">
               <tr>
                 <td className="py-3 px-4" colSpan={2}>
-                  Period Grand Totals ({records.length} Staff)
+                  Period Grand Totals ({activeRecords.length} Active Staff)
                 </td>
                 <td className="py-3 px-4 text-right tabular-nums">
                   {formatIndianCurrency(totalBase)}

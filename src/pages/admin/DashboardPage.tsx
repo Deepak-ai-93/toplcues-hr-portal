@@ -111,18 +111,28 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
   const inactiveStaffCount = staffList.filter((s) => s.status !== 'Active').length;
   const loginSummary = summarizeStaffLogins(buildStaffLoginRows(staffList, profiles));
 
-  const totalBaseSalary = records.reduce((sum, r) => sum + (r.monthlySalary || 0), 0);
-  const totalAdditions = records.reduce((sum, r) => sum + (r.grossAdditions || 0), 0);
-  const totalDeductions = records.reduce((sum, r) => sum + (r.totalDeductions || 0), 0);
-  const totalNetPayout = records.reduce((sum, r) => sum + (r.netSalary || 0), 0);
+  const activeStaffIdSet = new Set(
+    staffList.filter((s) => s.status === 'Active').map((s) => s.id)
+  );
+  const activeRecordsMap = new Map<string, PayrollRecord>();
+  for (const r of records) {
+    if (staffList.length > 0 && !activeStaffIdSet.has(r.staffId)) continue;
+    if (!activeRecordsMap.has(r.staffId)) activeRecordsMap.set(r.staffId, r);
+  }
+  const activeRecords = Array.from(activeRecordsMap.values());
 
-  const slipsGeneratedCount = records.filter((r) => r.slipStatus === 'Generated' || r.slipStatus === 'Published').length;
-  const emailsSentCount = records.filter((r) => r.emailStatus === 'Sent').length;
-  const emailsFailedCount = records.filter((r) => r.emailStatus === 'Failed').length;
+  const totalBaseSalary = activeRecords.reduce((sum, r) => sum + (r.monthlySalary || 0), 0);
+  const totalAdditions = activeRecords.reduce((sum, r) => sum + (r.grossAdditions || 0), 0);
+  const totalDeductions = activeRecords.reduce((sum, r) => sum + (r.totalDeductions || 0), 0);
+  const totalNetPayout = activeRecords.reduce((sum, r) => sum + (r.netSalary || 0), 0);
 
-  // Department-wise breakdown
+  const slipsGeneratedCount = activeRecords.filter((r) => r.slipStatus === 'Generated' || r.slipStatus === 'Published').length;
+  const emailsSentCount = activeRecords.filter((r) => r.emailStatus === 'Sent').length;
+  const emailsFailedCount = activeRecords.filter((r) => r.emailStatus === 'Failed').length;
+
+  // Department-wise breakdown (Active employees only)
   const deptTotals: Record<string, number> = {};
-  records.forEach((r) => {
+  activeRecords.forEach((r) => {
     const dept = r.department || 'General';
     deptTotals[dept] = (deptTotals[dept] || 0) + (r.netSalary || 0);
   });
