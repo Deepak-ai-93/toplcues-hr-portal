@@ -1,140 +1,133 @@
-# Topclues Solutions – Payroll & Salary Slip Management System
+# Topclues Solutions – HR & Payroll Portal
 
-Production-ready enterprise payroll calculation, role-based access management, server-side salary slip PDF generation, and compliance ledger for Topclues Solutions.
-
----
-
-## 1. System Overview & Technology Stack
-
-- **Frontend**: React 19, TypeScript, Vite, Tailwind CSS v4, Lucide Icons
-- **Authentication**: Supabase Auth with strictly Google Sign-In only
-- **Database**: Supabase Postgres with Row Level Security (RLS) policies and helper functions
-- **Hosting**: Vercel (static Vite build)
-- **PDF Generation**: Deterministic A4 vector PDF engine (`jspdf`) with company branding, table breakdowns, masked bank numbers, and Indian rupee words
-- **Email Delivery**: Idempotent email job records with retry handling. Actual SMTP/Resend transport is a pending adapter (jobs are recorded, not delivered)
-- **Server-only vault**: `staff_private` table has RLS enabled with no client policies; service-role access only
+Internal HR, Leave, Attendance, Expense Claims, Exit Management, and Payroll Portal for **Topclues Solutions**, built with React 19, TypeScript, Vite, Supabase, and Vercel.
 
 ---
 
-## 2. Bootstrapped Management Roles & Access Policy
-
-| Email | Role | Scope of Authority |
-|---|---|---|
-| `ceo@topclues.in` | `SUPER_ADMIN` | Full control over all staff, payroll cycles, company settings, calculation rules, terms versions, reopenings, and bank reveals. |
-| `dbagada910@gmail.com` | `SUPER_ADMIN` | Same full control as the CEO account. |
-| `unicorn@topclues.in` | `HR` | Add/edit staff, enter attendance/payroll inputs, generate slips, dispatch emails, view reports. Cannot modify terms or rules. |
-| `marketing@topclues.in` | `HR` | Add/edit staff, enter attendance/payroll inputs, generate slips, dispatch emails, view reports. Cannot modify terms or rules. |
-| *Active Staff Profiles* | `STAFF` | Self-service access strictly limited to own profile, masked bank details, published salary slips, and terms. |
-
-> **Security Rule**: Management roles are stored in `public.user_roles` and resolved server-side by `public.my_role()`. Any unknown Google account attempting to sign in is immediately denied access, signed out, and presented with: *"Your account is not authorized. Please contact Topclues Solutions HR."*
-
----
-
-## 3. Deterministic Payroll Calculation Service
-
-Salaries are calculated purely by deterministic TypeScript logic (no LLM or floating-point rounding errors):
+## How the Portal Works
 
 ```text
-perDaySalary = monthlySalary / payrollDays
-lwpDeduction = perDaySalary * lwpDays
-allowedELWithinCL = min(elCount, 1)
-excessCLDays = max(0, clDays + allowedELWithinCL - 2)
-excessCLDeduction = perDaySalary * excessCLDays
-extraELCount = max(0, elCount - 1)
-extraELDeduction = perDaySalary * extraELCount * 1.5
-chargeableLateDays = floor(max(0, lateCount - 2) / 2) * 0.5
-lateDeduction = perDaySalary * chargeableLateDays
-extraBreakDeduction = extraBreakHours * 50
-earlyLeaveDeduction = earlyLeaveHours * 50
-extraHoursPayment = extraHours * 100
-holidayDayPayment = holidayWorkingDays * perDaySalary * 1.5
-outdoorPayment = outdoorWorkingDays * 500
-holidayHourlyPayment = holidayWorkingHours * 150
-
-grossAdditions = extraPayment + extraHoursPayment + holidayDayPayment + outdoorPayment + holidayHourlyPayment
-grossEarnings = monthlySalary + grossAdditions
-totalDeductions = lwpDeduction + excessCLDeduction + extraELDeduction + lateDeduction + extraBreakDeduction + earlyLeaveDeduction
-netSalary = max(0, grossEarnings - totalDeductions)
+Staff applies / punches / submits claims
+              │
+              ▼
+   Step 1: HR Review (PENDING → HR_APPROVED / REJECTED)
+              │
+              ▼
+   Step 2: CEO Final Approval (HR_APPROVED → APPROVED / REJECTED)
+              │
+              ▼
+ Auto-sync to Monthly Payroll (Active Employees Only) + Points + Notifications
+              │
+              ▼
+ Finalize Period → Generate A4 PDF Salary Slips → Dispatch Emails / Bank Excel
 ```
 
-Automated unit tests cover:
-- Late counts: 0, 2, 3, 4, 5, 6
-- CL/EL combinations: CL 2 + EL 0, CL 1 + EL 1, CL 2 + EL 1, CL 2 + EL 2
-- Leap year (Feb 2024 / 2028: 29 days) vs non-leap year (Feb 2025: 28 days)
-- July 2026: 31 calendar days
-- Decimal hour increments and rounding to paise (`₹1,25,000.00`)
-- Indian currency words converter (`Rupees Forty-Five Thousand Two Hundred Only`)
+### Roles & Access
+Roles are stored in `public.user_roles` and enforced server-side with **Supabase Row Level Security (RLS)** and `security definer` RPCs:
 
-Run tests anytime with:
-```bash
-npm run test
-# or: npx tsx --test src/lib/payrollCalculator.test.ts
-```
+| Role | Access |
+|---|---|
+| **Super Admin (CEO)** | Full control over staff, payroll periods (finalize/reopen), rules, terms, final approvals, bank-account exports, and audit logs. |
+| **HR** | Manage staff, attendance, draft payroll, first-step approvals (leaves, claims, resignations, bank change requests, handovers), and reports. Cannot change system rules/terms or reopen finalized payroll. |
+| **Staff** | Self-service access strictly to their own profile, attendance, leave requests/handovers, expense claims, live salary estimate, published salary slips, points, terms, and resignation/exit documents. |
 
 ---
 
-## 4. Local Development & Deployment
+## Core Modules
 
-### Supabase setup (one time)
-1. Create/select your Supabase project.
-2. Apply the migration:
-   ```bash
-   npx supabase db push --db-url "<session-pooler-connection-string>"
-   ```
-   Or paste [`supabase/migrations/20261102162000_init_schema.sql`](supabase/migrations/20261102162000_init_schema.sql) into the **SQL Editor** and run it. This creates every table, helper function, grant, and RLS policy.
-   > If `db.<ref>.supabase.co` is IPv6-only on your network, use the **Session pooler** string from the dashboard (IPv4, port 5432).
-3. Enable Google sign-in: **Authentication → Providers → Google** → add your Google OAuth **Client ID** and **Client Secret**. In Google Cloud Console, add the authorized redirect URI:
-   `https://<your-project-ref>.supabase.co/auth/v1/callback`
-4. Set **Authentication → URL Configuration**:
-   - Site URL: `http://localhost:3000` (or your production URL)
-   - Redirect URLs: `http://localhost:3000/**` and `https://<your-vercel-domain>/**`
+- **Staff Management** — Active staff directory, department management, **Old Staff** archive, CV & documents, outsourcing flag (excluded from points leaderboard), and bank change request workflow.
+- **Monthly Payroll & Old Staff Archive** — Active-only monthly payroll entry (`December 2026` onward, auto-rolling forward every month), deterministic calculations, separate **Old Staff** tab for read-only historical payroll & slips, **Finalize / Reopen** locking, and **Active-Only `.xlsx` Excel export** (with `Bank Account Number` column restricted to `SUPER_ADMIN`, masked at rest).
+- **Salary Slips & Email** — A4 vector PDF slips (`jspdf`) with company branding, earnings/deductions breakdown, Indian currency words, bulk ZIP download, and Brevo SMTP delivery via `/api/send-email`.
+- **Leave Management** — Two-step `HR → CEO` approval, 7:00 PM IST short-notice cutoff, automatic multi-day split into paid slot + LWP, hourly leaves (0.5–4 hrs, max 4/month), colleague handover assignments/reminders, leave calendar, and two-step cancellation requests.
+- **Expense & Incentive Claims** — Supports overtime/extra hours, holiday days/hours, outdoor days, night stays, fuel, food, incentives, and other expenses. Date selection is locked to the **current month (IST)** on both frontend and backend while keeping historical claims unchanged.
+- **Topclues WorkTime (PWA Attendance)** — Mobile-friendly face-recognition attendance punching (`@vladmandic/face-api`) with PIN fallback, daily attendance summaries, late/break/OT tracking, and HR review flags.
+- **Performance Points** — Automated positive/negative point tracking for on-time days, overtime, outdoor/holiday duty, EL/LWP, late days, and early/extra break hours (outsourced staff excluded).
+- **Resignation, Exit Docs & Rejoin** — HR → CEO Last Working Date (LWD) approval, 5-day IST exit document download window (enforced by UI and RLS/Storage), automatic post-LWD restricted exit-portal mode, and cooldown-gated rejoin requests.
+- **Notifications & Web Push** — Real-time in-app notifications, email notifications, and background browser push via PWA service worker.
 
-### Database migrations
-```bash
-npx supabase migration new <change_name>
-npx supabase db push --db-url "<session-pooler-connection-string>"
-npx supabase migration list --db-url "<session-pooler-connection-string>"
-```
+---
 
-### Development
+## Active Payroll Rules Summary
+
+All calculations live deterministically in [`src/lib/payrollCalculator.ts`](src/lib/payrollCalculator.ts):
+
+- **Per-day salary:** `Monthly Salary ÷ Days in Month (28/29/30/31)`
+- **Paid leave:** `1 day/month` total shared slot (`CL` or `EL` — subject to HR policy updates)
+- **LWP deduction:** `1× per-day salary` per day
+- **Excess EL deduction:** `1.5× per-day salary` per day
+- **Late arrivals:** `10 min` daily grace, `2` free lates/month, `0.5 day` deducted per `2` extra lates
+- **Extra break / early leave / hourly leave:** `₹50/hr`
+- **Overtime (extra hours):** `₹100/hr` (min 30 min)
+- **Holiday duty:** `1.5× per-day salary` (full/half day) or `₹150/hr` (hourly)
+- **Outdoor / outstation:** `₹250/day` + `₹500/night stay`
+
+See [`HR_RULES_AND_POLICY.md`](HR_RULES_AND_POLICY.md) and [`PAYROLL_CALCULATION_GUIDE.md`](PAYROLL_CALCULATION_GUIDE.md) for full details.
+
+---
+
+## Tech Stack
+
+- **Frontend:** React 19, TypeScript, Vite, Tailwind CSS v4, Lucide Icons, PWA (`vite-plugin-pwa`)
+- **Backend / Database:** Supabase (Postgres, Auth, RLS, RPCs, Storage, Edge Functions)
+- **Exports & Mail:** `jspdf`, `xlsx`, `jszip`, Brevo SMTP (`api/send-email.ts`)
+- **Hosting:** Vercel
+
+---
+
+## Local Development
+
 ```bash
 npm install
 npm run dev
 ```
 
-`.env` must contain:
-```
+Create a local `.env` from [`.env.example`](.env.example):
+
+```env
 VITE_SUPABASE_URL="https://<project-ref>.supabase.co"
 VITE_SUPABASE_ANON_KEY="sb_publishable_..."
 SUPABASE_DB_URL="postgresql://postgres.<project-ref>:<password>@<region>.pooler.supabase.com:5432/postgres"
+VITE_VAPID_PUBLIC_KEY="<vapid-public-key>"
 ```
 
-The publishable/anon key is safe in the browser **only because RLS is enabled on every table** (see `supabase/schema.sql`).
+Server/email variables (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`) are configured in Vercel / Supabase secrets and never committed.
 
-### Production Build
+### Common Commands
+
 ```bash
-npm run build
+npm run lint    # TypeScript check (tsc --noEmit)
+npm test        # Unit tests (payroll, leave, points, attendance, resignation, etc.)
+npm run build   # Production build + PWA service worker
+
+# Supabase migrations
+npx supabase db push --db-url "$SUPABASE_DB_URL"
+npx supabase migration new <change_name>
 ```
 
-### Vercel deployment
-1. Push this repository to GitHub and import it in Vercel.
-2. Framework preset: **Vite** · Build: `npm run build` · Output: `dist`.
-3. Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` as environment variables in Vercel.
-4. Add the deployed Vercel domain (and custom domain) to the Supabase redirect URLs.
-5. First sign-in as `ceo@topclues.in` seeds default company settings, payroll rules, and terms only (no demo staff or demo payroll). Add real staff manually or import them from the Excel/CSV page.
+---
 
-### Client demo environment
+## Deployment (Vercel)
 
-To let a client explore the portal without touching real payroll, deploy a **separate demo build** pointed at a **separate Supabase project** and enable demo login for that build only:
+1. Push to `main` on GitHub — Vercel builds automatically with Vite (`npm run build` → `dist`).
+2. Configure environment variables in Vercel (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_VAPID_PUBLIC_KEY`, `SMTP_*`).
+3. Add your production domain to **Supabase → Authentication → URL Configuration**.
+4. For a separate client demo instance, see [`supabase/demo/README.md`](supabase/demo/README.md) (never enable `VITE_ENABLE_DEMO_LOGIN` on production).
 
-```env
-VITE_ENABLE_DEMO_LOGIN="true"
-VITE_DEMO_SUPER_ADMIN_EMAIL="demo.superadmin@topclues.in"
-VITE_DEMO_SUPER_ADMIN_PASSWORD="<demo-password>"
-VITE_DEMO_HR_EMAIL="demo.hr@topclues.in"
-VITE_DEMO_HR_PASSWORD="<demo-password>"
-VITE_DEMO_STAFF_EMAIL="demo.staff@topclues.in"
-VITE_DEMO_STAFF_PASSWORD="<demo-password>"
+---
+
+## Project Structure
+
+```text
+api/            # Serverless email endpoint (Brevo SMTP)
+public/         # Static assets, PWA icons, face-api model weights
+src/
+  components/   # Shared UI, modals, layouts, leave/staff/payroll components
+  lib/          # Supabase API layer + pure deterministic calculators & unit tests
+  pages/
+    admin/      # Super Admin & HR portal pages
+    staff/      # Staff self-service portal pages
+    worktime/   # WorkTime face-attendance kiosk/PWA pages
+supabase/
+  functions/    # Supabase Edge Functions (email & push notifications)
+  migrations/   # Postgres schema, RLS policies, and RPC migrations
 ```
-
-The login page then shows one-click **Demo Access** buttons (Super Admin / HR / Staff) and the navbar shows a **Demo Mode** badge. Full setup, including creating the demo auth users and seeding six sample staff, is in [`supabase/demo/README.md`](supabase/demo/README.md). Never set these variables on the production deployment — without them the demo UI is not rendered.
