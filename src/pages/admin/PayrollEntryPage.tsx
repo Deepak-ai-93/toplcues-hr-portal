@@ -33,6 +33,7 @@ import {
   getTerm,
   listExpenseClaims,
   listLeaveRequests,
+  listPayrollPeriods,
   listPayrollRecords,
   listStaff,
   reopenPayrollPeriod,
@@ -47,10 +48,12 @@ import { logAuditEvent } from '../../lib/auditLogger';
 import { queueOrSendSalarySlipEmail } from '../../lib/emailService';
 import { generateSalarySlipPDF, getSalarySlipFileName } from '../../lib/pdfGenerator';
 import {
+  buildPayrollPeriodOptions,
   calculatePayroll,
   computeDailyExtraBreakMinutes,
   DEFAULT_PAYROLL_RULES,
   formatIndianCurrency,
+  getCurrentIstPeriodId,
   getDaysInPeriod,
   minutesToDecimalHours,
   roundToPaise
@@ -62,9 +65,8 @@ export const PayrollEntryPage: React.FC = () => {
   const { userProfile, role } = useAuth();
   const isSuperAdmin = role === 'SUPER_ADMIN';
 
-  const [periodId, setPeriodId] = useState<string>(() =>
-    new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }).slice(0, 7)
-  );
+  const [periodId, setPeriodId] = useState<string>(() => getCurrentIstPeriodId());
+  const [knownPeriodIds, setKnownPeriodIds] = useState<string[]>([]);
   const [period, setPeriod] = useState<PayrollPeriod | null>(null);
   const [records, setRecords] = useState<PayrollRecord[]>([]);
   const [staffList, setStaffList] = useState<StaffProfile[]>([]);
@@ -155,12 +157,14 @@ export const PayrollEntryPage: React.FC = () => {
       setRules(loadedRules);
 
       // 3. Load Staff (active + any exited/inactive staff who left during/after this period or already have a record)
-      const [allStaff, existingRecords, allLeaveRequests, allExpenseClaims] = await Promise.all([
+      const [allStaff, existingRecords, allLeaveRequests, allExpenseClaims, allPeriods] = await Promise.all([
         listStaff(),
         listPayrollRecords(pId),
         listLeaveRequests().catch(() => [] as LeaveRequest[]),
         listExpenseClaims().catch(() => [] as ExpenseClaim[]),
+        listPayrollPeriods().catch(() => [] as PayrollPeriod[]),
       ]);
+      setKnownPeriodIds(allPeriods.map((p) => p.id));
       const existingRecordIds = new Set(existingRecords.map((r) => r.staffId));
       const payrollEligibleStaff = allStaff.filter((s) => {
         if (s.status === 'Active') return true;
@@ -171,8 +175,8 @@ export const PayrollEntryPage: React.FC = () => {
       setStaffList(payrollEligibleStaff);
 
       // 4. Load Period definition or create if missing
-      const existingPeriod = await getPayrollPeriod(pId);
-      const days = pId === '2026-07' ? 31 : getDaysInPeriod(pId);
+      const existingPeriod = allPeriods.find((p) => p.id === pId) || (await getPayrollPeriod(pId));
+      const days = getDaysInPeriod(pId);
 
       let currentPeriod: PayrollPeriod;
       if (existingPeriod) {
@@ -850,6 +854,11 @@ export const PayrollEntryPage: React.FC = () => {
     );
   }
 
+  const periodOptions = useMemo(
+    () => buildPayrollPeriodOptions([...knownPeriodIds, periodId], { order: 'asc' }),
+    [knownPeriodIds, periodId]
+  );
+
   return (
     <div className="space-y-6">
       {/* Top Header */}
@@ -882,12 +891,11 @@ export const PayrollEntryPage: React.FC = () => {
             onChange={(e) => setPeriodId(e.target.value)}
             className="text-xs px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-medium"
           >
-            <option value="2026-12">December 2026 (31 Days)</option>
-            <option value="2026-11">November 2026 (30 Days)</option>
-            <option value="2026-10">October 2026 (31 Days)</option>
-            <option value="2026-09">September 2026 (30 Days)</option>
-            <option value="2026-08">August 2026 (31 Days)</option>
-            <option value="2026-07">July 2026 (31 Days)</option>
+            {periodOptions.map((opt) => (
+              <option key={opt.id} value={opt.id}>
+                {opt.label}
+              </option>
+            ))}
           </select>
 
           {!isLocked ? (

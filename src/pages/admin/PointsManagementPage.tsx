@@ -26,6 +26,7 @@ import {
   listStaffPoints,
 } from '../../lib/api';
 import { DEFAULT_COMPANY_TIMEZONE, getLocalDateAndTime } from '../../lib/leaveRules';
+import { FIRST_PAYROLL_PERIOD_ID } from '../../lib/payrollCalculator';
 import {
   POINT_CATEGORY_LABELS,
   formatPointCategory,
@@ -131,7 +132,9 @@ export const PointsManagementPage: React.FC = () => {
       ...periods.map((p) => p.id),
       ...allPoints.map((pt) => pt.periodId),
     ]);
-    return Array.from(ids).filter(Boolean).sort((a, b) => b.localeCompare(a));
+    return Array.from(ids)
+      .filter((id) => Boolean(id) && id >= FIRST_PAYROLL_PERIOD_ID)
+      .sort((a, b) => b.localeCompare(a));
   }, [periods, allPoints]);
 
   const staffById = useMemo(() => new Map(staffList.map((s) => [s.id, s])), [staffList]);

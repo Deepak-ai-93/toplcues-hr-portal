@@ -356,6 +356,96 @@ export function getDaysInPeriod(periodId: string): number {
   return new Date(year, month, 0).getDate();
 }
 
+export const FIRST_PAYROLL_PERIOD_ID = '2026-12';
+
+const PAYROLL_MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+] as const;
+
+export interface PayrollPeriodOption {
+  id: string;
+  label: string;
+  daysInMonth: number;
+}
+
+const PERIOD_ID_RE = /^(\d{4})-(0[1-9]|1[0-2])$/;
+
+export function getCurrentIstPeriodId(now: Date = new Date()): string {
+  return now.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }).slice(0, 7);
+}
+
+export function formatPayrollPeriodLabel(periodId: string): string {
+  const match = PERIOD_ID_RE.exec(periodId);
+  if (!match) return periodId;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const daysInMonth = getDaysInPeriod(periodId);
+  const monthName = PAYROLL_MONTH_NAMES[month - 1] || periodId;
+  return `${monthName} ${year} (${daysInMonth} Days)`;
+}
+
+function nextPeriodId(periodId: string): string {
+  const match = PERIOD_ID_RE.exec(periodId);
+  if (!match) return periodId;
+  let year = Number(match[1]);
+  let month = Number(match[2]) + 1;
+  if (month > 12) {
+    month = 1;
+    year += 1;
+  }
+  return `${year}-${String(month).padStart(2, '0')}`;
+}
+
+/**
+ * Builds consecutive payroll period options starting from December 2026
+ * through the latest of current IST month or any existing period >= start.
+ */
+export function buildPayrollPeriodOptions(
+  existingPeriodIds: string[] = [],
+  options?: {
+    startPeriodId?: string;
+    currentPeriodId?: string;
+    order?: 'asc' | 'desc';
+  }
+): PayrollPeriodOption[] {
+  const startId =
+    options?.startPeriodId && PERIOD_ID_RE.test(options.startPeriodId)
+      ? options.startPeriodId
+      : FIRST_PAYROLL_PERIOD_ID;
+  const currentId =
+    options?.currentPeriodId && PERIOD_ID_RE.test(options.currentPeriodId)
+      ? options.currentPeriodId
+      : getCurrentIstPeriodId();
+  const order = options?.order ?? 'asc';
+
+  let endId = currentId >= startId ? currentId : startId;
+  for (const id of existingPeriodIds) {
+    if (PERIOD_ID_RE.test(id) && id >= startId && id > endId) {
+      endId = id;
+    }
+  }
+
+  const ids: string[] = [];
+  let cursor = startId;
+  let safety = 0;
+  while (cursor <= endId && safety < 240) {
+    ids.push(cursor);
+    cursor = nextPeriodId(cursor);
+    safety += 1;
+  }
+
+  if (order === 'desc') {
+    ids.reverse();
+  }
+
+  return ids.map((id) => ({
+    id,
+    label: formatPayrollPeriodLabel(id),
+    daysInMonth: getDaysInPeriod(id),
+  }));
+}
+
 /**
  * Format Date to DD/MM/YYYY in Asia/Kolkata timezone
  */

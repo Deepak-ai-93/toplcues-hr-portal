@@ -41,6 +41,7 @@ import {
   formatIndianCurrency,
   formatKolkataDate,
   formatKolkataDateTime,
+  getCurrentIstPeriodId,
   getDaysInPeriod,
 } from '../../lib/payrollCalculator';
 import { useAuth } from '../../lib/authContext';
@@ -101,7 +102,7 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({ onOpenLi
       const targetPeriodId =
         selectedPeriodId && loadedPeriods.some((p) => p.id === selectedPeriodId)
           ? selectedPeriodId
-          : loadedPeriods[0]?.id || selectedPeriodId || '2026-07';
+          : loadedPeriods[0]?.id || selectedPeriodId || currentMonthKey;
 
       if (targetPeriodId !== selectedPeriodId) {
         setSelectedPeriodId(targetPeriodId);
@@ -166,15 +167,15 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({ onOpenLi
     };
   }, [loadStaffPortalData]);
 
-  const effectivePeriodId = selectedPeriodId || periods[0]?.id || '2026-07';
+  const effectivePeriodId = selectedPeriodId || periods[0]?.id || getCurrentIstPeriodId();
   const activePeriod = periods.find((p) => p.id === effectivePeriodId);
   const monthNames = [
     'January', 'February', 'March', 'April', 'May', 'June',
     'July', 'August', 'September', 'October', 'November', 'December',
   ];
   const [yrStr, moStr] = effectivePeriodId.split('-');
-  const displayMonth = activePeriod?.month || monthNames[parseInt(moStr, 10) - 1] || 'July';
-  const displayYear = activePeriod?.year || parseInt(yrStr, 10) || 2026;
+  const displayMonth = activePeriod?.month || monthNames[parseInt(moStr, 10) - 1] || 'Current';
+  const displayYear = activePeriod?.year || parseInt(yrStr, 10) || new Date().getFullYear();
   const displayDays = activePeriod?.daysInMonth || latestRecord?.payrollDays || getDaysInPeriod(effectivePeriodId);
 
   const canDownloadLatestSlip = Boolean(

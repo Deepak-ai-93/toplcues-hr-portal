@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   amountToIndianWords,
+  buildPayrollPeriodOptions,
   calculatePayroll,
   computeDailyExtraBreakMinutes,
   formatIndianCurrency,
@@ -435,5 +436,37 @@ test('Break timing minute-to-decimal-hour conversion and ₹50/hr deduction', ()
     30
   );
   assert.equal(fortyMin.extraBreakDeduction, 33.5);
+});
+
+test('buildPayrollPeriodOptions starts from December 2026 and rolls forward across years', () => {
+  const jan2027 = buildPayrollPeriodOptions(['2026-07', '2026-11', '2026-12', '2027-01'], {
+    currentPeriodId: '2027-01',
+    order: 'asc',
+  });
+  assert.deepEqual(jan2027, [
+    { id: '2026-12', label: 'December 2026 (31 Days)', daysInMonth: 31 },
+    { id: '2027-01', label: 'January 2027 (31 Days)', daysInMonth: 31 },
+  ]);
+
+  const withFuture = buildPayrollPeriodOptions(['2026-07', '2027-03'], {
+    currentPeriodId: '2027-01',
+    order: 'asc',
+  });
+  assert.deepEqual(
+    withFuture.map((p) => p.label),
+    [
+      'December 2026 (31 Days)',
+      'January 2027 (31 Days)',
+      'February 2027 (28 Days)',
+      'March 2027 (31 Days)',
+    ]
+  );
+
+  const leapFeb = buildPayrollPeriodOptions([], {
+    startPeriodId: '2028-01',
+    currentPeriodId: '2028-02',
+    order: 'asc',
+  });
+  assert.equal(leapFeb[1]?.label, 'February 2028 (29 Days)');
 });
 

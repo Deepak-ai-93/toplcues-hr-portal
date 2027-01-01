@@ -19,6 +19,7 @@ import {
   calculatePayroll,
   DEFAULT_PAYROLL_RULES,
   formatIndianCurrency,
+  getCurrentIstPeriodId,
   getDaysInPeriod,
 } from '../../lib/payrollCalculator';
 import { useAuth } from '../../lib/authContext';
@@ -54,7 +55,8 @@ export const StaffSalaryHistoryPage: React.FC = () => {
       setRules(effectiveRules);
       setPeriods(loadedPeriods);
 
-      const periodIds = loadedPeriods.length > 0 ? loadedPeriods.map((p) => p.id) : ['2026-07'];
+      const periodIds =
+        loadedPeriods.length > 0 ? loadedPeriods.map((p) => p.id) : [getCurrentIstPeriodId()];
       const fetched = await Promise.all(
         periodIds.map(async (pId) => {
           const rec = await getPayrollRecord(pId, staffProfile.id);

@@ -50,7 +50,12 @@ import type {
   UserRoleEntry,
   WorkTimeRosterResponse
 } from '../types';
-import { amountToIndianWords, calculatePayroll, DEFAULT_PAYROLL_RULES } from './payrollCalculator';
+import {
+  amountToIndianWords,
+  calculatePayroll,
+  DEFAULT_PAYROLL_RULES,
+  FIRST_PAYROLL_PERIOD_ID,
+} from './payrollCalculator';
 import { summarizeStaffPoints } from './pointsCalculator';
 import { supabase } from './supabase';
 
@@ -472,7 +477,7 @@ export async function addSalaryHistory(entry: SalaryHistoryEntry): Promise<void>
 
 export async function listPayrollPeriods(): Promise<PayrollPeriod[]> {
   const rows = await fetchAll<PayrollPeriod>('payroll_periods', { column: 'id', ascending: false });
-  return rows.map(normalizePeriod);
+  return rows.map(normalizePeriod).filter((p) => p.id >= FIRST_PAYROLL_PERIOD_ID);
 }
 
 export async function getPayrollPeriod(id: string): Promise<PayrollPeriod | null> {
